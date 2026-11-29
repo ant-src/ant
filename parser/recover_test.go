@@ -241,3 +241,35 @@ func TestRecoverCases(t *testing.T) {
 		})
 	}
 }
+
+// TestRecoverKeywordNames checks that a field or key named by a keyword that begins a statement
+// does not end its list when it starts a line (section 2): the recovering parser builds the tree
+// the strict one does, in every brace list that takes such a name.
+func TestRecoverKeywordNames(t *testing.T) {
+	positions := []struct{ name, src string }{
+		{"record type", "type T = {\n  KW: int,\n  n: int,\n  KW: string,\n}"},
+		{"record type in a block", "func f() {\n  type T = {\n    KW: int,\n    n: int,\n    KW: string,\n  }\n}"},
+		{"parameter record type", "func f(e: {\n  KW: int,\n  n: int,\n  KW: string,\n}) {}"},
+		{"record literal", "var e = T{\n  KW: 1,\n  n: 1,\n  KW: \"a\",\n}"},
+		{"map literal", "var m = Map{\n  KW: 1,\n  n: 1,\n  KW: 2,\n}"},
+		{"record destructuring", "func f() {\n  var {\n    KW: a,\n    n,\n    KW: b,\n  } = e\n}"},
+	}
+	for kw := range statementStart {
+		for _, pos := range positions {
+			src := strings.ReplaceAll(pos.src, "KW", kw)
+			t.Run(kw+" in "+pos.name, func(t *testing.T) {
+				f, err := Parse("test", src, Program)
+				if err != nil {
+					t.Fatalf("strict parser fails: %v", err)
+				}
+				rf, _, errs := ParseRecover("test", src)
+				if len(errs) > 0 {
+					t.Fatalf("recovering parser reports %v", errs[0])
+				}
+				if got, want := ast.Sprint(rf), ast.Sprint(f); got != want {
+					t.Errorf("trees differ:\n%s\n%s", got, want)
+				}
+			})
+		}
+	}
+}

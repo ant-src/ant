@@ -442,7 +442,7 @@ func (p *parser) sync(close string, list bool, from int) {
 // before when that line ended in an operator or an open bracket (section 2). A keyword that
 // also begins an expression does not, where an expression is what comes next: func before (,
 // which begins a function literal, and if or select as an item of a list, after its opening
-// bracket or a comma.
+// bracket or a comma. Nor does a keyword before :, which names a field or a key.
 func (p *parser) statementStarts(j int) bool {
 	t := p.toks[j]
 	if t.Kind != token.Keyword || !statementStart[t.Text] {
@@ -450,6 +450,9 @@ func (p *parser) statementStarts(j int) bool {
 	}
 	if t.Text == "func" && j+1 < len(p.toks) && p.toks[j+1].Is("(") {
 		return false
+	}
+	if j+1 < len(p.toks) && p.toks[j+1].Is(":") {
+		return false // a field or key named by a keyword (section 2), not a statement
 	}
 	for k := j - 1; k >= 0; k-- {
 		switch prev := p.toks[k]; {
