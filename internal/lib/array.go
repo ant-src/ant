@@ -82,10 +82,13 @@ func init() {
 				return v
 			}),
 			fn("Array.slice", "xs, from, to", func(g *interp.Goroutine, who string, a []value.Value) value.Value {
-				vals := arrayArg(g, who, a[0]).Values()
+				xs := arrayArg(g, who, a[0])
 				from, to := intArg(g, who, a[1]), intArg(g, who, a[2])
-				sliceBounds(g, who, from, to, len(vals))
-				return value.NewArray(append([]value.Value(nil), vals[from:to]...))
+				vals, ok := xs.Range(int(from), int(to))
+				if !ok {
+					g.Panic("%s: the range %d..%d is not within 0 ..= %d", who, from, to, xs.Len())
+				}
+				return value.NewArray(vals)
 			}),
 			fn("Array.concat", "xs, ys", func(g *interp.Goroutine, who string, a []value.Value) value.Value {
 				xs := arrayArg(g, who, a[0]).Values()

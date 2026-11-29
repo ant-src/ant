@@ -147,3 +147,17 @@ func (a *Array) Values() []Value {
 	}
 	return out
 }
+
+// Range copies the elements from from up to but excluding to, from one consistent header, or
+// reports false when the bounds are outside 0 ..= n or from > to.
+func (a *Array) Range(from, to int) ([]Value, bool) {
+	h := a.h.Load()
+	if from < 0 || to > h.n || from > to {
+		return nil, false
+	}
+	out := make([]Value, to-from)
+	for i := range out {
+		out[i] = h.elems[from+i].Load()
+	}
+	return out, true
+}
