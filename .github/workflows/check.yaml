@@ -105,6 +105,8 @@ jobs:
         with:
           node-version: 24
           package-manager-cache: false
+      # Repometry reads dependency licenses from the module cache; it never downloads them itself.
+      - run: go mod download
       # Fails when the tests did, as there is then no profile to review with.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -112,7 +114,7 @@ jobs:
           path: ${{ runner.temp }}/coverage
       - name: review
         run: >-
-          npx --yes repometry@0.16.8 review "origin/$GITHUB_BASE_REF"
+          npx --yes repometry@0.16.16 review "origin/$GITHUB_BASE_REF"
           --import "go-cover=$RUNNER_TEMP/coverage/cover.out"
           --ci github --markdown "$RUNNER_TEMP/review.md"
       # One comment per pull request, updated on every push. When the run ends before its review,
@@ -186,17 +188,19 @@ jobs:
         with:
           node-version: 24
           package-manager-cache: false
+      # Repometry reads dependency licenses from the module cache; it never downloads them itself.
+      - run: go mod download
       # Commits whose report never ran, was replaced in the queue or failed are analyzed here,
       # without coverage: --import describes one checkout and cannot be used with a range.
       # Exit code 2 means some of them could not be analyzed in full. That must not hold back the
       # report for this commit, so it only warns.
       - name: catch up
         run: |
-          npx --yes repometry@0.16.8 analyze "$GITHUB_SHA~20..$GITHUB_SHA~1" --store .repometry --skip-saved ||
+          npx --yes repometry@0.16.16 analyze "$GITHUB_SHA~20..$GITHUB_SHA~1" --store .repometry --skip-saved ||
             { [ "$?" = 2 ] && echo "::warning::Repometry could not analyze every earlier commit in full. See the log of this step."; }
       - name: analyze
         run: >-
-          npx --yes repometry@0.16.8 analyze --store .repometry
+          npx --yes repometry@0.16.16 analyze --store .repometry
           --import "go-cover=$RUNNER_TEMP/coverage/cover.out"
       - name: save the data
         working-directory: .repometry
@@ -209,7 +213,7 @@ jobs:
           git push -q "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:refs/heads/repometry
       - name: build the report
         run: >-
-          npx --yes repometry@0.16.8 report "html=$RUNNER_TEMP/site" --store .repometry
+          npx --yes repometry@0.16.16 report "html=$RUNNER_TEMP/site" --store .repometry
           --source github --branch master --title ant
       # gh-pages holds a single commit, replaced each time: the report is generated from the data.
       - name: publish the report
