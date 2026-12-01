@@ -184,18 +184,21 @@ false
 
 ### Save a record as JSON
 
-Create the directory first, then write the text with a final line break:
+Create the directory first, then write the text with a final line break.
+[Json.encode](../Json/encode.md) writes the record as its type describes it, so
+[Json.decode](../Json/decode.md) reads it back:
 
 ```ant
 type Config = { name: string, port: int, debug: bool }
 
 func saveConfig(path: string, config: Config): Result[void, Error] {
   try File.mkdir(Path.dir(path))
-  File.write(path, Json.stringify(config, indent: "  ") + "\n")
+  File.write(path, Json.encode(type(Config), config, indent: "  ") + "\n")
 }
 
 try saveConfig("app/config.json", Config{ name: "api", port: 8080, debug: false })
 print(try File.read("app/config.json"))
+println(Json.decode(try File.read("app/config.json"), type(Config)))
 ```
 
 ```text
@@ -204,6 +207,7 @@ print(try File.read("app/config.json"))
   "port": 8080,
   "debug": false
 }
+Ok{ value: Config{ name: "api", port: 8080, debug: false } }
 ```
 
 ### Write a CSV file
@@ -387,4 +391,4 @@ let r = File.write("data.bin", data) // error: cannot use Bytes where string is 
 [File.writeBytes](writeBytes.md) · [File.read](read.md) · [File.append](append.md) ·
 [File.create](create.md) · [File.writeLine](writeLine.md) · [File.writeText](writeText.md) ·
 [File.tempFile](tempFile.md) · [File.rename](rename.md) · [File.sync](sync.md) ·
-[File.mkdir](mkdir.md) · [Path.dir](../Path/dir.md)
+[File.mkdir](mkdir.md) · [Path.dir](../Path/dir.md) · [Json.encode](../Json/encode.md)

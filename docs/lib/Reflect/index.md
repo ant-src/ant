@@ -5,8 +5,9 @@
 
 Reflect holds reflection: types as values, written type(T), taken apart one level at a time with
 Reflect.shape, and values boxed with a type they belong to, Reflect.Value, read along that type and
-built from checked parts. With these, typed decoding and encoding for a data format are ordinary
-library code, and the format keeps every policy.
+built from checked parts. With these functions, typed decoding and encoding for a data format are
+ordinary library code, and the format keeps every policy. [`Json.decode`](../Json/decode.md) and
+[`Json.encode`](../Json/encode.md) are the library's own, for JSON.
 
 <!-- end generated -->
 

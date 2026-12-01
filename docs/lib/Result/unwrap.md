@@ -109,15 +109,18 @@ for line in ["order 66", "no number", "room 101"] {
 101
 ```
 
-Read a configuration written into the program, where a parse error is a mistake of the programmer:
+Read a configuration written into the program, where a parse error or a field that does not fit is a
+mistake of the programmer:
 
 ```ant
-let defaults = Json.parse("{\"port\": 8080, \"debug\": false}").unwrap()
+type Defaults = { port: int, debug: bool }
+
+let defaults = Json.decode("{\"port\": 8080, \"debug\": false}", type(Defaults)).unwrap()
 println(defaults)
 ```
 
 ```text
-Map{ "port": 8080.0, "debug": false }
+Defaults{ port: 8080, debug: false }
 ```
 
 Parse a fixed list of dates with [Result.all](all.md), and unwrap once for the whole list:

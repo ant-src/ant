@@ -6,8 +6,9 @@ Reflection in Ant starts from a type the program writes, never from a value. The
 `type(T)` makes the type `T` a value of type `Reflect.Type[T]`. The `Reflect` namespace takes such a
 value apart one level at a time, boxes a value together with its type, reads a box along that type,
 and builds new values from boxed parts. With these, a typed decoder or encoder for a data format is
-ordinary library code. A few functions elsewhere take a type value too, to choose what to read or
-write.
+ordinary library code. JSON has its own, [Json.decode](../Json/decode.md) and
+[Json.encode](../Json/encode.md); reflection is for another format or another policy. A few
+functions elsewhere take a type value too, to choose what to read or write.
 
 ```ant
 type Point = { x: int, y: int }
@@ -85,6 +86,23 @@ func listOf[T](t: Reflect.Type[T]): Reflect.Type[Array[T]] {
 listOf(type(int)) == type(Array[int]) // true
 ```
 
+A generic helper passes its type value on, here to `Json.decode`, which reads a list of whatever
+type the caller names:
+
+```ant
+type User = { id: int, login: string }
+
+func decodeList[T](body: string, t: Reflect.Type[T]): Result[Array[T], Error] {
+  Json.decode(body, Reflect.arrayOf(t))
+}
+
+println(decodeList(`[{"id": 1, "login": "ann"}]`, type(User)))
+```
+
+```text
+Ok{ value: [User{ id: 1, login: "ann" }] }
+```
+
 ### Taking a type apart
 
 - [Reflect.shape](../Reflect/shape.md): one level of a type's structure, as a `Reflect.Shape`
@@ -136,8 +154,11 @@ listOf(type(int)) == type(Array[int]) // true
 - [Bytes.write](../Bytes/write.md): overwrite bytes with a number of the given type
 - [Bytes.append](../Bytes/append.md): append a number of the given type
 - [Bytes.sizeOf](../Bytes/sizeOf.md): how many bytes a number type takes
+- [Json.decode](../Json/decode.md): JSON text read as a value of the given type
+- [Json.encode](../Json/encode.md): a value written as JSON the way its type describes it
 
-The type value picks the width and the kind of number, and fixes the static type of the result:
+For the `Bytes` functions, the type value picks the width and the kind of number, and fixes the
+static type of the result:
 
 ```ant
 let b = Bytes.new()
@@ -145,6 +166,19 @@ b.append(type(uint16), uint16(513), Bytes.BigEndian{})
 b                                          // Bytes(02 01)
 b.read(type(uint16), 0, Bytes.BigEndian{}) // 513
 Bytes.sizeOf(type(float32))                // 4
+```
+
+For `Json.decode` it names the type the text is read into, and fixes the static type of the
+`Result`. For `Json.encode` it says how the value is written, so a record in a union of two or more
+records is written under its name, which `Json.stringify`, taking no type, cannot know:
+
+```ant
+type Circle = { radius: float64 }
+type Empty = {}
+type Shape = Circle | Empty
+Json.decode("[1, 2]", type(Array[int]))                           // Ok{ value: [1, 2] }
+Json.encode(type(Array[Shape]), [Circle{ radius: 2.0 }, Empty{}]) // "[{\"Circle\":{\"radius\":2.0}},\"Empty\"]"
+Json.stringify([Circle{ radius: 2.0 }, Empty{}])                  // "[{\"radius\":2.0},{}]"
 ```
 
 ## See also

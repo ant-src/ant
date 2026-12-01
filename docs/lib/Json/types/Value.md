@@ -129,51 +129,8 @@ port(Result.unwrap(Json.parse("\"80\""))) // null
 
 ## Applications
 
-Decode a document into records, narrowing each value and passing a path along so an error says where
-it is:
-
-```ant
-type Server = { host: string, port: int }
-
-func decodeServer(v: Json.Value, path: string): Result[Server, Error] {
-  if !(v is Map) {
-    return Result.fail("${path}: want an object")
-  }
-  let host = v["host"]
-  if !(host is string) {
-    return Result.fail("${path}.host: want a string")
-  }
-  let port = v["port"]
-  let n = if port is float64 { Math.toInt(port) } else { null }
-  if n == null {
-    return Result.fail("${path}.port: want an integer")
-  }
-  Result.ok(Server{ host, port: n })
-}
-
-func decodeServers(v: Json.Value): Result[Array[Server], Error] {
-  let list = if v is Map { v["servers"] } else { null }
-  if !(list is Array) {
-    return Result.fail("$.servers: want an array")
-  }
-  let servers: Array[Server] = []
-  for { index, value } in list.entries() {
-    servers.push(try decodeServer(value, "$.servers[${index}]"))
-  }
-  Result.ok(servers)
-}
-
-let good = "{\"servers\": [{\"host\": \"a\", \"port\": 80}, {\"host\": \"b\", \"port\": 8080}]}"
-let bad = "{\"servers\": [{\"host\": \"a\", \"port\": 80}, {\"host\": \"b\", \"port\": 80.5}]}"
-for text in [good, bad] {
-  println(Json.parse(text) | Result.unwrap() | decodeServers())
-}
-```
-
-```text
-Ok{ value: [Server{ host: "a", port: 80 }, Server{ host: "b", port: 8080 }] }
-Err{ error: Error{ message: "$.servers[1].port: want an integer", kind: null } }
-```
+For a document whose shape you can name, read it with [`Json.decode`](../decode.md). A `Json.Value`
+is for the rest.
 
 Rewrite a document of unknown shape, here hiding every `password` at any depth:
 
@@ -286,10 +243,12 @@ A `Set` is not a member, though `Json.stringify` writes one as an array:
 let s: Json.Value = Set.of(["a"]) // error: cannot use Set[string] where Json.Value is expected
 ```
 
-Integers beyond 2^53 lose precision, since every number is a `float64`:
+Integers beyond 2^53 lose precision, since every number is a `float64`. `Json.decode` at `int` reads
+them exactly:
 
 ```ant
-Json.parse("9007199254740993") // Ok{ value: 9007199254740992.0 }
+Json.parse("9007199254740993")             // Ok{ value: 9007199254740992.0 }
+Json.decode("9007199254740993", type(int)) // Ok{ value: 9007199254740993 }
 ```
 
 Building a `Json.Value` by hand to write out typed data is not needed. `Json.stringify` writes a
@@ -302,6 +261,6 @@ Json.stringify(Server{ host: "a", port: 80 }) // "{\"host\":\"a\",\"port\":80}"
 
 ## See also
 
-[Json.parse](../parse.md), [Json.stringify](../stringify.md), [Math.toInt](../../Math/toInt.md),
-[Map.has](../../Map/has.md), [is](../../../language/operators/is.md),
-[Unions](../../../guide/unions.md)
+[Json.parse](../parse.md), [Json.decode](../decode.md), [Json.stringify](../stringify.md),
+[Math.toInt](../../Math/toInt.md), [Map.has](../../Map/has.md),
+[is](../../../language/operators/is.md), [Unions](../../../guide/unions.md)

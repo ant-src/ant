@@ -60,23 +60,24 @@ A few things to notice:
 
 ## What carries over
 
-| Python                           | Ant                                            |
-| -------------------------------- | ---------------------------------------------- |
-| `None`                           | `null`                                         |
-| `a and not b`                    | `a && !b`                                      |
-| `x if cond else y`               | `if cond { x } else { y }`                     |
-| `def area(w, h=1): return w * h` | `func area(w: int, h: int = 1): int { w * h }` |
-| `area(3, h=2)`                   | `area(3, h: 2)`                                |
-| `lambda x: x * 2`                | `{ x * 2 }`                                    |
-| `f"{name}: {n}"`                 | `"${name}: ${n}"`                              |
-| `len(s)`, `s.strip()`            | `s.length()`, `s.trim()`                       |
-| `xs.append(3)`                   | `xs.push(3)`                                   |
-| `[x * 2 for x in xs if x > 0]`   | `xs.filter({ x > 0 }).map({ x * 2 })`          |
-| `for i, x in enumerate(xs)`      | `for { index, value } in xs.entries()`         |
-| `d = {"a": 1}`, `d.get(k, 0)`    | `let d = Map{ a: 1 }`, `d[k] ?? 0`             |
-| `open(p).read()`                 | `try File.read(p)`                             |
-| `json.loads(text)`               | `try Json.parse(text)`                         |
-| `from util import f`             | `import "./util.ant" { f }`                    |
+| Python                           | Ant                                                        |
+| -------------------------------- | ---------------------------------------------------------- |
+| `None`                           | `null`                                                     |
+| `a and not b`                    | `a && !b`                                                  |
+| `x if cond else y`               | `if cond { x } else { y }`                                 |
+| `def area(w, h=1): return w * h` | `func area(w: int, h: int = 1): int { w * h }`             |
+| `area(3, h=2)`                   | `area(3, h: 2)`                                            |
+| `lambda x: x * 2`                | `{ x * 2 }`                                                |
+| `f"{name}: {n}"`                 | `"${name}: ${n}"`                                          |
+| `len(s)`, `s.strip()`            | `s.length()`, `s.trim()`                                   |
+| `xs.append(3)`                   | `xs.push(3)`                                               |
+| `[x * 2 for x in xs if x > 0]`   | `xs.filter({ x > 0 }).map({ x * 2 })`                      |
+| `for i, x in enumerate(xs)`      | `for { index, value } in xs.entries()`                     |
+| `d = {"a": 1}`, `d.get(k, 0)`    | `let d = Map{ a: 1 }`, `d[k] ?? 0`                         |
+| `open(p).read()`                 | `try File.read(p)`                                         |
+| `json.loads(text)`               | `try Json.parse(text)`                                     |
+| `Config(**json.loads(text))`     | `try Json.decode(text, type(Config), rejectUnknown: true)` |
+| `from util import f`             | `import "./util.ant" { f }`                                |
 
 ## What works differently
 

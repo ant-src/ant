@@ -509,8 +509,9 @@ GET /a
 
 ### Send and receive JSON
 
-Encode a record with [Json.stringify](../Json/stringify.md), say what the body is in `Content-Type`,
-and parse the answer with [Json.parse](../Json/parse.md). Here the server sends the document back:
+Encode a record with [Json.encode](../Json/encode.md), say what the body is in `Content-Type`, and
+decode the answer at the record's type with [Json.decode](../Json/decode.md). Here the server sends
+the document back:
 
 <!-- test: before
 func handle(req: Http.Request): Http.Reply {
@@ -536,18 +537,18 @@ type Note = { title: string, done: bool }
 
 let note = Note{ title: "buy milk", done: false }
 let headers = Map{ "Content-Type": "application/json" }
-let res = try Http.request("PUT", "${base}/echo", body: Json.stringify(note), headers: headers)
+let res = try Http.request("PUT", "${base}/echo", body: Json.encode(type(Note), note), headers: headers)
 if res.status != 200 {
   panic("unexpected status ${res.status}")
 }
-let doc = try Json.parse(res.text())
+let doc = try Json.decode(res.text(), type(Note))
 println(res.headers["Content-Type"])
 println(doc)
 ```
 
 ```text
 application/json
-Map{ "title": "buy milk", "done": false }
+Note{ title: "buy milk", done: false }
 ```
 
 ### Follow redirects
@@ -830,5 +831,6 @@ get /a
 
 [Http.get](get.md) · [Http.post](post.md) · [Http.serve](serve.md) ·
 [Http.Response](types/Response.md) · [Net.listen](../Net/listen.md) ·
-[Context.new](../Context/new.md) · [Json.stringify](../Json/stringify.md) ·
-[Url.escape](../Url/escape.md) · [Url.stringifyQuery](../Url/stringifyQuery.md)
+[Context.new](../Context/new.md) · [Json.encode](../Json/encode.md) ·
+[Json.decode](../Json/decode.md) · [Url.escape](../Url/escape.md) ·
+[Url.stringifyQuery](../Url/stringifyQuery.md)

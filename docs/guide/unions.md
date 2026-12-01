@@ -399,9 +399,10 @@ members.
   `[]` fixes no element type:
   `let circles: Array[Circle] = shapes.flatMap({ if x is Circle { [x] } else { [] } })`.
 - **A field path does not narrow.** Bind the field to a `let`, test the `let`.
-- **JSON drops the tag.** `Json.stringify` writes a record without its type name, so every member of
-  an enumeration writes as `{}`. Map each member to a string with an `if ... is` chain, such as
-  `if s is Pending { "pending" } else { "shipped" }`, and write that string instead.
+- **Write JSON at the union's type.** `Json.stringify` writes a record without its type name, so
+  every member of an enumeration writes as `{}`. `Json.encode` at a type that holds a union of two
+  or more records writes each record under its name, and a record with no fields as its name alone,
+  so an enumeration is written as its names. `Json.decode` at the same type reads them back.
 
 ```ant
 type Pending = {}
@@ -446,6 +447,27 @@ println(shipped)
 [Shipped{ tracking: "Z-9" }]
 ```
 
+```ant
+type Pending = {}
+type Shipped = { tracking: string }
+type Status = Pending | Shipped
+type Order = { id: int, status: Status }
+
+let orders = [Order{ id: 1, status: Pending{} }, Order{ id: 2, status: Shipped{ tracking: "Z-9" } }]
+let text = Json.encode(type(Array[Order]), orders)
+println(text)
+println(Json.stringify(orders))
+println(Json.decode(text, type(Array[Order])))
+println(Json.decode(`[{"id": 3, "status": "Lost"}]`, type(Array[Order])))
+```
+
+```text
+[{"id":1,"status":"Pending"},{"id":2,"status":{"Shipped":{"tracking":"Z-9"}}}]
+[{"id":1,"status":{}},{"id":2,"status":{"tracking":"Z-9"}}]
+Ok{ value: [Order{ id: 1, status: Pending{} }, Order{ id: 2, status: Shipped{ tracking: "Z-9" } }] }
+Err{ error: Error{ message: "$[0].status: Status has no member named \"Lost\" at line 1, column 22", kind: null } }
+```
+
 ## See also
 
 - [Tour: Unions](../tour/11-unions.md)
@@ -455,3 +477,5 @@ println(shipped)
 - [Interfaces](interfaces.md), for open sets
 - [Records](records.md)
 - [Errors](errors.md), for `Result`
+- [Json.encode](../lib/Json/encode.md) and [Json.decode](../lib/Json/decode.md), for writing a union
+  under its member names

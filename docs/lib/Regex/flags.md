@@ -82,7 +82,7 @@ true
 /x/i
 ```
 
-Save a pattern as data, with its source and flags, and compile it back:
+Hand a pattern to a program that is not Ant, which takes its source and flags apart:
 
 ```ant
 type Rule = { source: string, flags: string }
@@ -98,6 +98,10 @@ println(restored == Ok{ value: date })
 {"source":"^\\d+/\\d+$","flags":"m"}
 true
 ```
+
+An Ant program that reads the text back needs no split: a `Regex.Pattern` field is written as its
+rendering, and [Json.decode](../Json/decode.md) at a record type with that field reads the pattern
+back.
 
 ## Properties and relations
 
@@ -159,4 +163,4 @@ Regex.compile("a", "ii") // Err{ error: Error{ message: "the flag i is repeated"
 ## See also
 
 [Regex.source](source.md) · [Regex.compile](compile.md) · [Regex.Pattern](types/Pattern.md) ·
-[Regex literals](../../language/literals/regex.md)
+[Regex literals](../../language/literals/regex.md) · [Json.decode](../Json/decode.md)

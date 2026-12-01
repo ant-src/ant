@@ -372,6 +372,28 @@ failed | Result.wrapErr("load")          // Err{ error: Error{ message: "load: u
 Result.ok(8080) | Result.wrapErr("load") // Ok{ value: 8080 }
 ```
 
+A loader wraps what it was doing around the decode. The decode error already names the place in the
+document, so the context adds only which file:
+
+<!-- test: file app.json
+{"name": "a", "port": "x"}
+-->
+
+```ant
+type Config = { name: string, port: int = 8080 }
+
+func loadConfig(path: string): Result[Config, Error] {
+  let text = try File.read(path)
+  Json.decode(text, type(Config), rejectUnknown: true) | Result.wrapErr("parse ${path}")
+}
+
+println(loadConfig("app.json"))
+```
+
+```text
+Err{ error: Error{ message: "parse app.json: $.port: want int, got \"x\" at line 1, column 23", kind: null } }
+```
+
 Each layer adds one piece, and the final message reads as one line:
 `load config: parse app.json: unexpected end of JSON input`. A few habits keep it that way:
 
@@ -601,5 +623,6 @@ reminds them to.
 [`Result.mapErr`](../lib/Result/mapErr.md), [`Result.all`](../lib/Result/all.md),
 [`Result.unwrap`](../lib/Result/unwrap.md), [`Error.wrap`](../lib/Error/wrap.md),
 [`panic`](../lib/prelude/panic.md), [`assert`](../lib/prelude/assert.md),
-[`Panic.catch`](../lib/Panic/catch.md), [`Panic.raise`](../lib/Panic/raise.md), and the tour pages
-[Errors](../tour/13-errors.md) and [Panics](../tour/14-panics.md).
+[`Panic.catch`](../lib/Panic/catch.md), [`Panic.raise`](../lib/Panic/raise.md),
+[`Json.decode`](../lib/Json/decode.md), and the tour pages [Errors](../tour/13-errors.md) and
+[Panics](../tour/14-panics.md).

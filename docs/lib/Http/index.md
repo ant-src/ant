@@ -319,22 +319,22 @@ go { _ = Http.serve(listener, handle) }
 -->
 
 ```ant
-func fetchName(base: string, path: string): Result[string, Error] {
+type User = { name: string, age: int }
+
+func fetchUser(base: string, path: string): Result[User, Error] {
   let res = try (Http.get("${base}${path}") | Result.wrapErr("get ${path}"))
   if res.status != 200 {
     return Result.fail("get ${path}: status ${res.status}")
   }
-  let user = try (Json.parse(res.text()) | Result.wrapErr("parse ${path}"))
-  let name = if user is Map { user["name"] } else { null }
-  Result.ok(if name is string { name } else { "unknown" })
+  Json.decode(res.text(), type(User)) | Result.wrapErr("parse ${path}")
 }
 
-println(fetchName(base, "/user"))
-println(fetchName(base, "/nobody"))
+println(fetchUser(base, "/user"))
+println(fetchUser(base, "/nobody"))
 ```
 
 ```text
-Ok{ value: "Ann" }
+Ok{ value: User{ name: "Ann", age: 31 } }
 Err{ error: Error{ message: "get /nobody: status 404", kind: null } }
 ```
 
@@ -566,4 +566,4 @@ on Ctrl-C.
 [Http.get](get.md) · [Http.post](post.md) · [Http.request](request.md) · [Http.serve](serve.md) ·
 [Http.Response](types/Response.md) · [Http.Request](types/Request.md) · [Http.Reply](types/Reply.md)
 · [Net.listen](../Net/listen.md) · [Net.address](../Net/address.md) · [Context](../Context/index.md)
-· [Url](../Url/index.md) · [Json.parse](../Json/parse.md)
+· [Url](../Url/index.md) · [Json.parse](../Json/parse.md) · [Json.decode](../Json/decode.md)

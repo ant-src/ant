@@ -152,6 +152,15 @@ int(id)        // 7
 String.from(255) // "255"
 ```
 
+`Json.decode` at an integer type reads a JSON number exactly, also above 2^53, and takes only a
+number in the type's range with no fraction or exponent; a string such as `"80"` is not converted:
+
+```ant
+Json.decode("[1, 2, 9007199254740993]", type(Array[int])) // Ok{ value: [1, 2, 9007199254740993] }
+Json.decode("1.5", type(int))                             // Err{ error: Error{ message: "$: want int, got 1.5 at line 1, column 1", kind: null } }
+Json.decode("300", type(uint8))                           // Err{ error: Error{ message: "$: want byte, got 300 at line 1, column 1", kind: null } }
+```
+
 ## Applications
 
 ### A 32-bit hash with wrapping arithmetic
@@ -333,4 +342,5 @@ letters[int(i)] // "b"
 - [Bits.wrapAdd](../../lib/Bits/wrapAdd.md)
 - [Bits.wrapMul](../../lib/Bits/wrapMul.md)
 - [String.toInt](../../lib/String/toInt.md)
+- [Json.decode](../../lib/Json/decode.md)
 - [Generics](../../guide/generics.md)

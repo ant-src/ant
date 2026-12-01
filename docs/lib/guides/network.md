@@ -78,10 +78,12 @@ whatever case the server sent.
   and the client's address
 - [Http.Reply](../Http/types/Reply.md): what a handler returns: status, headers, and a body of text
   or `Bytes`
+- [Json.encode](../Json/encode.md): the JSON text of a typed value, for a reply body
 
 ### Reading a body
 
 - [Http.text](../Http/text.md): the body of a response or a request, decoded as text
+- [Json.decode](../Json/decode.md): a JSON body, from its text, as a value of the type you name
 
 ### Listening for connections
 

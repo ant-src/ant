@@ -30,6 +30,10 @@ print(try File.read("todo.txt"))
 For a file too large to hold in memory, read it a line at a time instead:
 [Read a large file line by line](lines.md).
 
+For a JSON file, decode the text into your own type with [Json.decode](../../lib/Json/decode.md), as
+in `Json.decode(try File.read("app.json"), type(Config))`, and write a value back with
+[Json.encode](../../lib/Json/encode.md).
+
 ## Write a new file without replacing one
 
 Pass `replace: false` to create the file only when nothing is at the path. When something is, the
@@ -162,5 +166,6 @@ name.txt is not UTF-8
 [Path.join](../../lib/Path/join.md) · [Result.wrapErr](../../lib/Result/wrapErr.md) ·
 [String.replace](../../lib/String/replace.md) · [String.fields](../../lib/String/fields.md) ·
 [String.fromBytes](../../lib/String/fromBytes.md) · [Bytes.fromArray](../../lib/Bytes/fromArray.md)
-· [Bytes.startsWith](../../lib/Bytes/startsWith.md) · [Read a large file line by line](lines.md) ·
+· [Bytes.startsWith](../../lib/Bytes/startsWith.md) · [Json.decode](../../lib/Json/decode.md) ·
+[Json.encode](../../lib/Json/encode.md) · [Read a large file line by line](lines.md) ·
 [Replace a file without a partial write](replace-safely.md)

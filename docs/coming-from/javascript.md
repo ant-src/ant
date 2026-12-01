@@ -53,23 +53,24 @@ editor do it with the [Ant extension](/vscode).
 
 ## What carries over
 
-| JavaScript or TypeScript             | Ant                             |
-| ------------------------------------ | ------------------------------- |
-| `const limit = 10`                   | `let limit = 10`                |
-| `let count = 0`                      | `var count = 0`                 |
-| `count++`                            | `count += 1`                    |
-| `a === b`                            | `a == b`                        |
-| `ok ? a : b`                         | `if ok { a } else { b }`        |
-| `(x) => x * 2`                       | `{ x * 2 }`                     |
-| `function add(a: number, b: number)` | `func add(a: int, b: int): int` |
-| `xs.length`, `xs.includes(v)`        | `xs.length()`, `xs.contains(v)` |
-| `for (const x of xs)`                | `for x in xs`                   |
-| `const { x, y } = point`             | `let { x, y } = point`          |
-| `new Map([["a", 1]])`                | `Map{ a: 1 }`                   |
-| `undefined`                          | `null`                          |
-| `console.log(x)`                     | `println(x)`                    |
-| `import { a } from "./m.js"`         | `import "./m.ant" { a }`        |
-| `export function f()`                | `export func f()`               |
+| JavaScript or TypeScript             | Ant                                   |
+| ------------------------------------ | ------------------------------------- |
+| `const limit = 10`                   | `let limit = 10`                      |
+| `let count = 0`                      | `var count = 0`                       |
+| `count++`                            | `count += 1`                          |
+| `a === b`                            | `a == b`                              |
+| `ok ? a : b`                         | `if ok { a } else { b }`              |
+| `(x) => x * 2`                       | `{ x * 2 }`                           |
+| `function add(a: number, b: number)` | `func add(a: int, b: int): int`       |
+| `xs.length`, `xs.includes(v)`        | `xs.length()`, `xs.contains(v)`       |
+| `for (const x of xs)`                | `for x in xs`                         |
+| `const { x, y } = point`             | `let { x, y } = point`                |
+| `new Map([["a", 1]])`                | `Map{ a: 1 }`                         |
+| `undefined`                          | `null`                                |
+| `console.log(x)`                     | `println(x)`                          |
+| `JSON.parse(text) as Config`         | `try Json.decode(text, type(Config))` |
+| `import { a } from "./m.js"`         | `import "./m.ant" { a }`              |
+| `export function f()`                | `export func f()`                     |
 
 ## Five things that work differently
 
@@ -195,7 +196,13 @@ println(p.norm())
 ```
 
 `p.norm()` calls `Point.norm(p)`: the receiver is the first parameter, so there is no `this` to
-lose. See [Records instead of classes](../design/records-not-classes.md).
+lose.
+
+A record type is also how JSON gets a shape. `JSON.parse(text) as Config` only tells the compiler
+what the text holds; in Ant, text becomes a `Config` through [Json.decode](../lib/Json/decode.md),
+which checks every field, as zod would.
+
+See [Records instead of classes](../design/records-not-classes.md).
 
 ## Where to go next
 

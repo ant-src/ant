@@ -115,8 +115,10 @@ Reflect.makeMap(t: Reflect.erase(type(Map[int, int])), entries: []) // Reflect.V
 
 ## Applications
 
-Decode a JSON object into a map whose type is known only at run time. `Reflect.shape` gives the key
-and value types, and `Reflect.makeScalar` boxes each leaf at its slot, converting numbers:
+At a type the program names, [Json.decode](../Json/decode.md) reads a JSON object into a map:
+`Json.decode(text, type(Map[string, int]))`. A decoder that holds only an erased type, as a walker
+of another format does, builds the map itself. `Reflect.shape` gives the key and value types, and
+`Reflect.makeScalar` boxes each leaf at its slot, converting numbers:
 
 ```ant
 // decodeObject builds a map of the map type t from a JSON object whose values are scalars.
@@ -237,4 +239,4 @@ shape is Reflect.Map && Reflect.assignable(Reflect.type(v), shape.value) // fals
 
 [Reflect.entries](entries.md), [Reflect.makeArray](makeArray.md), [Reflect.makeSet](makeSet.md),
 [Reflect.makeScalar](makeScalar.md), [Reflect.mapOf](mapOf.md), [Reflect.to](to.md),
-[Map.fromEntries](../Map/fromEntries.md)
+[Map.fromEntries](../Map/fromEntries.md), [Json.decode](../Json/decode.md)

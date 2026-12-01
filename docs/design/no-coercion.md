@@ -181,6 +181,15 @@ panics at that line instead of producing `"items: 3"`, and the same holds for an
 condition. `==` across kinds is `false`, never `true` by conversion. An unchecked program never
 carries a converted value on.
 
+Data read at a type follows the same rule. `Json.decode` at `int` takes only a number written with
+no fraction and no exponent, so `1.0` is an error there too, and a string that holds digits is an
+error that names where it is:
+
+```ant
+type Config = { name: string, port: int = 8080 }
+Json.decode(`{"name": "a", "port": "80"}`, type(Config)) // Err{ error: Error{ message: "$.port: want int, got \"80\" at line 1, column 23", kind: null } }
+```
+
 ## What it costs
 
 - **More conversions in mixed arithmetic.** Code that mixes integer counts and float measurements
@@ -204,5 +213,6 @@ Reference: [arithmetic operators](../language/operators/arithmetic.md),
 [logical operators](../language/operators/logical.md),
 [`??`](../language/operators/null-coalescing.md), [`bool`](../language/types/bool.md),
 [`int`](../lib/prelude/int.md), [`float64`](../lib/prelude/float64.md),
-[`String.toInt`](../lib/String/toInt.md), [`String.from`](../lib/String/from.md). The design note
+[`String.toInt`](../lib/String/toInt.md), [`String.from`](../lib/String/from.md),
+[`Json.decode`](../lib/Json/decode.md). The design note
 [Why everything is an expression](expressions.md) covers a related decision.

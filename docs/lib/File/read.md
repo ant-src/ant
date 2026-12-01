@@ -170,24 +170,33 @@ for { index, value } in text.lines().entries() {
 
 ### Load a configuration file
 
-Read, parse, and say which file failed with `Result.wrapErr`:
+Read the file, decode it into the record type with [Json.decode](../Json/decode.md), and say which
+file failed with `Result.wrapErr`:
 
 <!-- test: file settings.json
 {"name": "demo", "debug": true}
 -->
 
+<!-- test: file bad.json
+{"name": "demo", "debug": "yes"}
+-->
+
 ```ant
-func loadSettings(path: string): Result[Json.Value, Error] {
+type Settings = { name: string, debug: bool = false }
+
+func loadSettings(path: string): Result[Settings, Error] {
   let text = try (File.read(path) | Result.wrapErr("load settings"))
-  Json.parse(text) | Result.wrapErr("parse ${path}")
+  Json.decode(text, type(Settings), rejectUnknown: true) | Result.wrapErr("parse ${path}")
 }
 
-println(loadSettings("settings.json").isOk())
+println(loadSettings("settings.json"))
+println(loadSettings("bad.json"))
 println(loadSettings("other.json"))
 ```
 
 ```text
-true
+Ok{ value: Settings{ name: "demo", debug: true } }
+Err{ error: Error{ message: "parse bad.json: $.debug: want bool, got \"yes\" at line 1, column 27", kind: null } }
 Err{ error: Error{ message: "load settings: open other.json: no such file or directory", kind: Error.NotExist{} } }
 ```
 

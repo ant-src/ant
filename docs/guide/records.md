@@ -173,6 +173,15 @@ A default belongs to literals only. It does not change the type: every `Server` 
 `s.workers` is a plain `int`, with no `null` to check. Ant has no zero values either: a field
 without a default must be given in every literal, unlike Go, which fills in `0` or `""`.
 
+`Json.decode` builds a record as a literal does, so a field the JSON leaves out takes its default,
+and one with no default is an `Err`:
+
+```ant
+type Server = { addr: string, workers: int = 4, verbose: bool = false, tags: Array[string] = [] }
+Json.decode(`{"addr": ":8080"}`, type(Server)) // Ok{ value: Server{ addr: ":8080", workers: 4, verbose: false, tags: [] } }
+Json.decode(`{}`, type(Server))                // Err{ error: Error{ message: "$: missing field addr at line 1, column 1", kind: null } }
+```
+
 A default runs in the scope where the type is declared, so it sees top-level names and imports but
 not the record's other fields:
 
@@ -384,3 +393,4 @@ When the names of the keys come from input, such as headers or word counts, use 
 - [Unions](unions.md), for a value that is one of several records
 - [Values](values.md), for how sharing works for every kind of value
 - [Errors](errors.md), for `Result`, `Error`, and `Panic`
+- [Json.decode](../lib/Json/decode.md), for reading JSON into a record

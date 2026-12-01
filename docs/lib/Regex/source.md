@@ -105,7 +105,8 @@ keywords                           // "if|else|for"
 Regex.compile("^(?:${keywords})$") // Ok{ value: /^(?:if|else|for)$/ }
 ```
 
-Store a pattern as data, with its source and flags in separate fields, and build it again later:
+Store a pattern for a reader that is not Ant, such as a Go or JavaScript program, with its source
+and flags in separate fields. `Regex.compile` builds an equal pattern from the two:
 
 ```ant
 type SavedRule = { name: string, source: string, flags: string }
@@ -120,6 +121,22 @@ println(restored == rule)
 ```text
 {"name":"id","source":"^[a-z]+/\\d+$","flags":"i"}
 true
+```
+
+An Ant program that reads the text back keeps the pattern in one field;
+[Json.decode](../Json/decode.md) reads it from its rendering:
+
+```ant
+type Rule = { name: string, pattern: Regex.Pattern }
+
+let text = Json.encode(type(Array[Rule]), [Rule{ name: "id", pattern: /^[a-z]+\/\d+$/i }])
+println(text)
+println(Json.decode(text, type(Array[Rule])))
+```
+
+```text
+[{"name":"id","pattern":"/^[a-z]+\\/\\d+$/i"}]
+Ok{ value: [Rule{ name: "id", pattern: /^[a-z]+\/\d+$/i }] }
 ```
 
 ## Properties and relations
@@ -172,4 +189,4 @@ src.length() // 2
 ## See also
 
 [Regex.flags](flags.md), [Regex.compile](compile.md), [Regex.escape](escape.md),
-[Regex.Pattern](types/Pattern.md), [Regex](index.md)
+[Regex.Pattern](types/Pattern.md), [Json.decode](../Json/decode.md), [Regex](index.md)

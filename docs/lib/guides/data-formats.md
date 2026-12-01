@@ -96,10 +96,29 @@ Each one works on values in memory. Read the text with [File.read](../File/read.
 
 ## Applications
 
-### Read a field from JSON
+### Read JSON into a record
 
-Parse the text, then narrow the `Json.Value` with `is` before using it. `is` takes `Map` without
-type arguments:
+Name the type and decode. A missing field takes its default; a value of the wrong kind is an `Err`
+that names its path, and with `rejectUnknown: true` so is a member the type does not have:
+
+```ant
+type Server = { host: string, port: int = 8080 }
+type Config = { name: string, servers: Array[Server] }
+
+let text = `{"name": "prod", "servers": [{"host": "a.example"}]}`
+println(Json.decode(text, type(Config), rejectUnknown: true))
+println(Json.decode(`{"name": "x", "servers": [{"host": "a", "port": "80"}]}`, type(Config)))
+```
+
+```text
+Ok{ value: Config{ name: "prod", servers: [Server{ host: "a.example", port: 8080 }] } }
+Err{ error: Error{ message: "$.servers[0].port: want int, got \"80\" at line 1, column 49", kind: null } }
+```
+
+### Read a document of unknown shape
+
+When the program does not name the shape, parse the text and narrow the `Json.Value` with `is`
+before using it. `is` takes `Map` without type arguments:
 
 ```ant
 let doc = try Json.parse("{\"name\": \"Ann\"}")
@@ -257,13 +276,29 @@ with [Json.decode](../Json/decode.md):
 Json.decode(Json.stringify(Map{ "n": 1 }), type(Map[string, int])) // Ok{ value: Map{ "n": 1 } }
 ```
 
-### `Bytes` and `Html` have no JSON form
-
-`Json.stringify` panics on them. Write the base64 of the bytes and the rendered markup instead:
+### Json.stringify drops the tag of a union member
 
 ```ant
-Json.stringify("hi".toBytes()) // panic: Json.stringify: Bytes has no JSON form; write Encoding.toBase64 of it
-Json.stringify(<p>hi</p>)      // panic: Json.stringify: Html has no JSON form; write String.from of it
+type Circle = { radius: float64 }
+type Empty = {}
+type Shape = Circle | Empty
+Json.stringify([Circle{ radius: 2.0 }, Empty{}])                  // "[{\"radius\":2.0},{}]"
+Json.encode(type(Array[Shape]), [Circle{ radius: 2.0 }, Empty{}]) // "[{\"Circle\":{\"radius\":2.0}},\"Empty\"]"
+```
+
+Write values you read back with `Json.encode` at their type, so `Json.decode` can tell the members
+apart.
+
+### `Bytes` and `Html` have no JSON form
+
+`Json.stringify` panics on them, and `Json.decode` and `Json.encode` panic on a type that holds one.
+Write the base64 of the bytes and the rendered markup instead, as a `string` field:
+
+```ant
+type Upload = { name: string, data: Bytes }
+Json.stringify("hi".toBytes())                                       // panic: Json.stringify: Bytes has no JSON form; write Encoding.toBase64 of it
+Json.stringify(<p>hi</p>)                                            // panic: Json.stringify: Html has no JSON form; write String.from of it
+Json.encode(type(Upload), Upload{ name: "a", data: "hi".toBytes() }) // panic: Json.encode: Upload.data: Bytes has no JSON form
 ```
 
 ### CSV fields stay strings

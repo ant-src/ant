@@ -200,6 +200,18 @@ PT2M
 PT30S
 ```
 
+A duration field in a config record is read from JSON in either notation by
+[`Json.decode`](../../Json/decode.md), which reads it with `Time.parseDuration`, and a field default
+covers a missing member. Text that is not a duration is an `Err` naming the field, where
+`timeoutFrom` falls back to a default:
+
+```ant
+type Job = { name: string, timeout: Time.Duration = 30s }
+let text = `[{"name": "a", "timeout": "500ms"}, {"name": "b", "timeout": "PT2M"}, {"name": "c"}]`
+Json.decode(text, type(Array[Job]))                        // Ok{ value: [Job{ name: "a", timeout: PT0.5S }, Job{ name: "b", timeout: PT2M }, Job{ name: "c", timeout: PT30S }] }
+Json.decode(`{"name": "a", "timeout": "soon"}`, type(Job)) // Err{ error: Error{ message: "$.timeout: want Time.Duration, got \"soon\" at line 1, column 26", kind: null } }
+```
+
 Sort durations by length with [`Time.compareDuration`](../compareDuration.md):
 
 ```ant
@@ -317,4 +329,4 @@ Time.parseDuration("5")      // Err{ error: Error{ message: "not a duration: \"5
 [Time.addDuration](../addDuration.md), [Time.negate](../negate.md),
 [Time.compareDuration](../compareDuration.md), [Time.roundDuration](../roundDuration.md),
 [Time.total](../total.md), [Time.part](../part.md), [Time.Unit](Unit.md),
-[Duration literals](../../../language/literals/durations.md)
+[Duration literals](../../../language/literals/durations.md), [Json.decode](../../Json/decode.md)

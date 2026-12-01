@@ -79,7 +79,8 @@ through `.`, as in `h.writeLine(line)`.
 
 ## Data formats
 
-- [Json](Json/index.md): converts between JSON text and values.
+- [Json](Json/index.md): reads JSON text into the types you name and writes values back, or works
+  with JSON of any shape.
 - [Csv](Csv/index.md): converts between CSV text and rows of fields.
 - [Encoding](Encoding/index.md): converts bytes to and from base64 and hex text.
 - [Crypto](Crypto/index.md): cryptographic hashes, HMACs, a constant-time comparison, and secure
@@ -105,4 +106,5 @@ Each guide shows how the namespaces of one area work together and when to pick w
 - [Network](guides/network.md): HTTP, TCP, and URLs.
 - [Data formats](guides/data-formats.md): JSON, CSV, encodings, and hashes.
 - [Testing](guides/testing.md): test files, `assert`, and `ant test`.
-- [Reflection](guides/reflection.md): typed decoding and encoding with `Reflect`.
+- [Reflection](guides/reflection.md): types as values, taken apart to read, build, and compare
+  values, for formats and policies `Json.decode` does not cover.

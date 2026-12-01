@@ -74,23 +74,24 @@ A few things to notice:
 
 ## What carries over
 
-| Go                                   | Ant                                       |
-| ------------------------------------ | ----------------------------------------- |
-| `x := 1`                             | `var x = 1`, or `let x = 1` if it stays   |
-| `type Point struct { X, Y float64 }` | `type Point = { x: float64, y: float64 }` |
-| `func (p Point) Norm() float64`      | `func Point.norm(p: Point): float64`      |
-| `[]int{1, 2, 3}`                     | `[1, 2, 3]`                               |
-| `xs = append(xs, 4)`                 | `xs.push(4)`                              |
-| `map[string]int{"a": 1}`             | `Map{ a: 1 }`                             |
-| `for _, x := range xs`               | `for x in xs`                             |
-| `for cond { ... }`                   | `while cond { ... }`                      |
-| `fmt.Sprintf("%d items", n)`         | `"${n} items"`                            |
-| `2 * time.Second`                    | `2s`                                      |
-| `go f(x)`                            | `go { f(x) }`                             |
-| `ch := make(chan int)`               | `let ch: Channel[int] = Channel.new()`    |
-| `ch <- v`, `v := <-ch`               | `ch.send(v)`, `let v = ch.receive()`      |
-| `defer f.Close()`                    | `defer { f.close() }`                     |
-| `go run`, `go test`, `gofmt`         | `ant run`, `ant test`, `ant fmt`          |
+| Go                                   | Ant                                             |
+| ------------------------------------ | ----------------------------------------------- |
+| `x := 1`                             | `var x = 1`, or `let x = 1` if it stays         |
+| `type Point struct { X, Y float64 }` | `type Point = { x: float64, y: float64 }`       |
+| `func (p Point) Norm() float64`      | `func Point.norm(p: Point): float64`            |
+| `[]int{1, 2, 3}`                     | `[1, 2, 3]`                                     |
+| `xs = append(xs, 4)`                 | `xs.push(4)`                                    |
+| `map[string]int{"a": 1}`             | `Map{ a: 1 }`                                   |
+| `for _, x := range xs`               | `for x in xs`                                   |
+| `for cond { ... }`                   | `while cond { ... }`                            |
+| `fmt.Sprintf("%d items", n)`         | `"${n} items"`                                  |
+| `2 * time.Second`                    | `2s`                                            |
+| `json.Unmarshal(data, &cfg)`         | `let cfg = try Json.decode(text, type(Config))` |
+| `go f(x)`                            | `go { f(x) }`                                   |
+| `ch := make(chan int)`               | `let ch: Channel[int] = Channel.new()`          |
+| `ch <- v`, `v := <-ch`               | `ch.send(v)`, `let v = ch.receive()`            |
+| `defer f.Close()`                    | `defer { f.close() }`                           |
+| `go run`, `go test`, `gofmt`         | `ant run`, `ant test`, `ant fmt`                |
 
 ## Concurrency feels like home
 
@@ -194,6 +195,10 @@ println(double("21")) // error: cannot use string where int is expected
 
 - `export func` exports a name. A capital letter means nothing.
 - Fields have no zero value. A record literal gives every field, unless the type declares a default.
+- [`Json.decode`](../lib/Json/decode.md) builds a record as a literal does: a field the JSON leaves
+  out takes its default, and one with no default is an `Err`, where `encoding/json` leaves the zero
+  value. As in Go, `"80"` is not an `int`, and an `int` field reads every `int` exactly, above 2^53
+  too.
 - Integer overflow panics instead of wrapping around.
 - `defer` runs when its block ends, not when the function returns.
 - A map keeps the order its keys were inserted in.

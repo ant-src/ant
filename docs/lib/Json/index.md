@@ -77,15 +77,17 @@ Each kind of JSON text parses to its own member of `Json.Value`:
 Json.parse(`[null, true, 2, "s", [], {}]`) // Ok{ value: [null, true, 2.0, "s", [], Map{}] }
 ```
 
-Typed values write as the JSON they hold, and read back as plain `Json.Value`:
+Typed values write as the JSON they hold. `Json.parse` reads them back as plain `Json.Value`, and
+`Json.decode` at the type reads them back as they were:
 
 ```ant
 type Sku = string
 type Item = { sku: Sku, tags: Set[string], qty: int, note: string | null }
 let item = Item{ sku: Sku("a-1"), tags: Set.of(["new"]), qty: 2, note: null }
 let text = Json.stringify(item)
-text                      // "{\"sku\":\"a-1\",\"tags\":[\"new\"],\"qty\":2,\"note\":null}"
-Json.parse(text).unwrap() // Map{ "sku": "a-1", "tags": ["new"], "qty": 2.0, "note": null }
+text                                   // "{\"sku\":\"a-1\",\"tags\":[\"new\"],\"qty\":2,\"note\":null}"
+Json.parse(text).unwrap()              // Map{ "sku": "a-1", "tags": ["new"], "qty": 2.0, "note": null }
+Json.decode(text, type(Item)).unwrap() // Item{ sku: Sku("a-1"), tags: Set.of(["new"]), qty: 2, note: null }
 ```
 
 A `Result` is a tagged union of records, so it writes as the fields of its member:
@@ -145,17 +147,16 @@ Ok{ value: Config{ name: "api", port: 8080, debug: true } }
 
 ### Read JSON Lines
 
-Parse each line on its own, and name the line of the first bad one:
+Decode each line on its own at a record type, and name the line of the first bad one:
 
 ```ant
+type Timing = { ms: float64 = 0.0 }
+
 func total(text: string): Result[float64, Error] {
   var sum = 0.0
   for { index, value } in text.lines().entries() {
-    let doc = try (Json.parse(value) | Result.wrapErr("line ${index + 1}"))
-    let ms = if doc is Map { doc["ms"] } else { null }
-    if ms is float64 {
-      sum += ms
-    }
+    let timing = try (Json.decode(value, type(Timing)) | Result.wrapErr("line ${index + 1}"))
+    sum += timing.ms
   }
   Result.ok(sum)
 }
@@ -187,37 +188,28 @@ Err{ error: Error{ message: "$.servers[1].port: want int, got \"x\" at line 1, c
 ### Decode a union named the way another program names it
 
 `Json.decode` reads a union of records written as `{"Circle": {...}}`. A document from elsewhere
-often names the member in a field of its own instead. Read that field, then build the record:
+often names the member in a field of its own instead. Decode the document's own form into a record,
+then build the member:
 
 ```ant
 type Circle = { radius: float64 }
 type Square = { side: float64 }
 type Shape = Circle | Square
+type ShapeDoc = { kind: string, size: float64 }
 
-func decodeShape(v: Json.Value): Result[Shape, Error] {
-  if !(v is Map) {
-    return Result.fail("want an object")
+func toShape(d: ShapeDoc): Result[Shape, Error] {
+  if d.kind == "circle" {
+    Result.ok(Circle{ radius: d.size })
+  } else if d.kind == "square" {
+    Result.ok(Square{ side: d.size })
+  } else {
+    Result.fail("kind: want \"circle\" or \"square\", got ${Json.stringify(d.kind)}")
   }
-  let kind = v["kind"]
-  let size = v["size"]
-  if !(size is float64) {
-    return Result.fail("size: want a number")
-  }
-  if kind == "circle" {
-    return Result.ok(Circle{ radius: size })
-  }
-  if kind == "square" {
-    return Result.ok(Square{ side: size })
-  }
-  Result.fail("kind: want \"circle\" or \"square\", got ${Json.stringify(kind)}")
 }
 
 let text = `[{"kind": "circle", "size": 1}, {"kind": "square", "size": 2}, {"kind": "star", "size": 3}]`
-let doc = Json.parse(text).unwrap()
-if doc is Array {
-  for v in doc {
-    println(decodeShape(v))
-  }
+for d in Json.decode(text, type(Array[ShapeDoc])).unwrap() {
+  println(toShape(d))
 }
 ```
 
@@ -257,6 +249,15 @@ assert(Json.parse(Json.stringify(v)).unwrap() == v)
 assert(Json.parse(Json.stringify(v, indent: "\t")).unwrap() == v)
 ```
 
+`Json.decode` reads back what `Json.encode` writes, at the same type:
+
+```ant
+type Sku = string
+type Item = { sku: Sku, tags: Set[string], qty: int, note: string | null }
+let item = Item{ sku: Sku("a-1"), tags: Set.of(["new"]), qty: 2, note: null }
+assert(Json.decode(Json.encode(type(Item), item), type(Item)).unwrap() == item)
+```
+
 A record writes the same text as a map from its field names to its values:
 
 ```ant
@@ -291,10 +292,14 @@ let a = doc["a"] // error: Json.Value cannot be indexed
 
 ### Integers come back as floats
 
+`Json.parse` reads every number as a `float64`; decoding at a type with `int` in it keeps the
+integer:
+
 ```ant
 let text = Json.stringify(Map{ "n": 1 })
-text                      // "{\"n\":1}"
-Json.parse(text).unwrap() // Map{ "n": 1.0 }
+text                                               // "{\"n\":1}"
+Json.parse(text).unwrap()                          // Map{ "n": 1.0 }
+Json.decode(text, type(Map[string, int])).unwrap() // Map{ "n": 1 }
 ```
 
 ### The tag is lost
@@ -317,6 +322,13 @@ Json.encode(type(Array[Level]), levels) // "[\"Low\",\"High\"]"
 Json.stringify(Map{ 1: "gold" }) // panic: Json.stringify: a map key must be a string, got int
 Json.stringify([0.0 / 0.0])      // panic: Json.stringify: NaN has no JSON form
 Json.stringify("hi".toBytes())   // panic: Json.stringify: Bytes has no JSON form; write Encoding.toBase64 of it
+```
+
+So does a type with no JSON form, before anything is read:
+
+```ant
+type UserId = string
+Json.decode(`"u"`, type(UserId | string)) // panic: Json.decode: UserId | string: UserId and string are both read from a JSON string
 ```
 
 ### `unwrap` on text from outside

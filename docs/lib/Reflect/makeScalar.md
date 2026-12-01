@@ -138,8 +138,10 @@ let level = Reflect.erase(type(byte))
 
 ## Applications
 
-A JSON decoder handles the records it knows and gives every leaf to `Reflect.makeScalar`, which is
-the whole test that the leaf fits its field:
+[Json.decode](../Json/decode.md) reads JSON into a record with the library's policy, which takes an
+integer only as written, with no fraction and no exponent. A decoder with a looser policy handles
+the records it knows and gives every leaf to `Reflect.makeScalar`, which is the whole test that the
+leaf fits its field and takes any number whose value fits, `3.0` at an `int16` included:
 
 ```ant
 type Point = { x: int16, y: int16, label: string }
@@ -168,6 +170,7 @@ let inputs = [
   `{"x": 3.5, "y": 0, "label": "b"}`,
   `{"x": 40000, "y": 0, "label": "c"}`,
   `{"x": 1, "y": 2, "label": 3}`,
+  `{"x": 3.0, "y": 0, "label": "d"}`,
 ]
 for text in inputs {
   let d = decode(point, Json.parse(text).unwrap())
@@ -184,6 +187,7 @@ Point{ x: 3, y: -4, label: "a" }
 rejected {"x": 3.5, "y": 0, "label": "b"}
 rejected {"x": 40000, "y": 0, "label": "c"}
 rejected {"x": 1, "y": 2, "label": 3}
+Point{ x: 3, y: 0, label: "d" }
 ```
 
 Read a setting written as text into a slot of any scalar type. Parse the text by the slot's shape,
@@ -301,4 +305,4 @@ Reflect.Value(7: int)
 
 [Reflect.scalar](scalar.md), [Reflect.valueOf](valueOf.md), [Reflect.makeTagged](makeTagged.md),
 [Reflect.makeRecord](makeRecord.md), [Reflect.shape](shape.md), [Reflect.erase](erase.md),
-[Reflect.Scalar](types/Scalar.md)
+[Reflect.Scalar](types/Scalar.md), [Json.decode](../Json/decode.md)

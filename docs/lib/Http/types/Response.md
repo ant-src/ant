@@ -381,7 +381,7 @@ Ok{ value: "hello" }
 true
 ```
 
-Parse a JSON body with [Json.parse](../../Json/parse.md):
+Decode a JSON body at a record type with [Json.decode](../../Json/decode.md):
 
 <!-- test: before
 func handle(req: Http.Request): Http.Reply {
@@ -409,11 +409,11 @@ let url = "http://${Net.address(server)}"
 -->
 
 ```ant
+type User = { name: string, admin: bool }
+
 let res = try Http.get("${url}/user")
-let user = try Json.parse(res.text())
-if user is Map {
-  println(user["name"])
-}
+let user = try Json.decode(res.text(), type(User))
+println(user.name)
 ```
 
 ```text
@@ -621,4 +621,4 @@ Bytes(ef bf bd 00 68)
 
 [Http.get](../get.md) · [Http.post](../post.md) · [Http.request](../request.md) ·
 [Http.Request](Request.md) · [Http.Reply](Reply.md) · [Http.serve](../serve.md) ·
-[String.fromBytesLossy](../../String/fromBytesLossy.md) · [Json.parse](../../Json/parse.md)
+[String.fromBytesLossy](../../String/fromBytesLossy.md) · [Json.decode](../../Json/decode.md)

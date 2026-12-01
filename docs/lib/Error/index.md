@@ -126,18 +126,19 @@ This script writes `parse input: unexpected end of JSON input` to standard error
 
 ## Applications
 
-Add context at each level, so the final message says what the program was doing:
+Add context at each level, so the final message says what the program was doing. A decode error for
+a value that does not fit the type already names the path and the position, so each context names
+only its own step:
 
 ```ant
-func readPort(text: string): Result[float64, Error] {
-  let json = try (Json.parse(text) | Result.wrapErr("parse settings"))
-  if !(json is float64) {
-    return Result.fail("port is not a number")
-  }
-  Result.ok(json)
+type Settings = { port: int = 8080 }
+
+func readPort(text: string): Result[int, Error] {
+  let settings = try (Json.decode(text, type(Settings)) | Result.wrapErr("parse settings"))
+  Result.ok(settings.port)
 }
 
-for text in ["8080", "true", "{"] {
+for text in [`{"port": 9000}`, `{}`, `{"port": "80"}`, "{"] {
   let r = readPort(text) | Result.wrapErr("load config")
   if r is Ok {
     println("port ${r.value}")
@@ -148,8 +149,9 @@ for text in ["8080", "true", "{"] {
 ```
 
 ```text
-port 8080.0
-load config: port is not a number
+port 9000
+port 8080
+load config: parse settings: $.port: want int, got "80" at line 1, column 10
 load config: parse settings: unexpected end of JSON input
 ```
 
@@ -259,4 +261,5 @@ if caught is Err {
 
 [Error.wrap](wrap.md), [Error.Kind](types/Kind.md), [Result](../Result/index.md),
 [Result.wrapErr](../Result/wrapErr.md), [Result.mapErr](../Result/mapErr.md),
-[Panic](../Panic/index.md), [try](../../language/keywords/try.md), [Errors](../guides/errors.md)
+[Json.decode](../Json/decode.md), [Panic](../Panic/index.md), [try](../../language/keywords/try.md),
+[Errors](../guides/errors.md)

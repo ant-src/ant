@@ -74,18 +74,21 @@ In a pipe, pass it as a function value:
 
 ## Applications
 
-Store times in UTC, whatever zone they were entered in:
+Store times in UTC, whatever zone they were entered in, and read them back:
 
 ```ant
 type Booking = { room: string, start: Time.Instant }
 
 let start = Time.parseZoned("2026-10-22T09:30:00-04:00[America/New_York]").unwrap()
 let booking = Booking{ room: "B2", start: start.toInstant() }
-println(Json.stringify(booking))
+let text = Json.encode(type(Booking), booking)
+println(text)
+println(Json.decode(text, type(Booking)))
 ```
 
 ```text
 {"room":"B2","start":"2026-10-22T13:30:00Z"}
+Ok{ value: Booking{ room: "B2", start: 2026-10-22T13:30:00Z } }
 ```
 
 Drop duplicate reports of one event that servers in different zones logged:

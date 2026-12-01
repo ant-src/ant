@@ -285,7 +285,10 @@ println(circles.length())
 ```
 
 Ant has no `any`. A function that takes every type is [generic](generics.md), and data whose shape
-you learn at run time is a union you narrow with `is`, such as `Json.Value`.
+you learn at run time is a union you narrow with `is`, such as `Json.Value`. Data whose shape you
+know goes straight into your types: [`Json.decode(text, type(Config))`](../lib/Json/decode.md) reads
+JSON into a `Config` and says where it does not fit; [Types at run time](runtime-types.md) shows
+how.
 
 ## Inference
 

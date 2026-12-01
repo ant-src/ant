@@ -81,7 +81,7 @@ Math.toInt(x: 4.0) // 4
 
 ## Applications
 
-Read an integer from JSON, whose numbers are all `float64`:
+`Json.parse` gives every JSON number as a `float64`, so read an integer out of a parsed value:
 
 ```ant
 func readCount(text: string): int | null {
@@ -99,6 +99,15 @@ func readCount(text: string): int | null {
 readCount("8080")   // 8080
 readCount("80.5")   // null
 readCount("\"80\"") // null
+```
+
+When the program names the type, [Json.decode](../Json/decode.md) at `int` reads the integer itself.
+It reads exactly above 2^53, and it refuses a fraction or a string rather than giving `null`:
+
+```ant
+Json.decode("8080", type(int))             // Ok{ value: 8080 }
+Json.decode("80.5", type(int))             // Err{ error: Error{ message: "$: want int, got 80.5 at line 1, column 1", kind: null } }
+Json.decode("9007199254740993", type(int)) // Ok{ value: 9007199254740993 }
 ```
 
 Find the side of a square from a small tile count, or `null` when the tiles do not form a square:
@@ -204,4 +213,5 @@ Math.toInt(2.5) // null
 ## See also
 
 [Math.trunc](trunc.md) · [Math.round](round.md) · [Math.floor](floor.md) · [Math.ceil](ceil.md) ·
-[Math.isFinite](isFinite.md) · [String.toInt](../String/toInt.md) · [int](../prelude/int.md)
+[Math.isFinite](isFinite.md) · [String.toInt](../String/toInt.md) · [int](../prelude/int.md) ·
+[Json.decode](../Json/decode.md)

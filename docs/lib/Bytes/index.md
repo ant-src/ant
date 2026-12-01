@@ -26,8 +26,9 @@ each.
   copy.
 - What a library function returns is new and the caller's to change, and a function that takes
   `Bytes` only reads it during the call.
-- `Json.stringify` panics on `Bytes`. Put `Encoding.toBase64(b)` or `Encoding.toHex(b)` in the JSON
-  instead.
+- `Bytes` has no JSON form: `Json.stringify`, `Json.encode` and `Json.decode` panic on it, and
+  `decode` and `encode` panic on a record with a `Bytes` field too. Put `Encoding.toBase64(b)` or
+  `Encoding.toHex(b)` in the JSON instead, and give the field type `string`.
 
 ## Basic examples
 
@@ -289,6 +290,20 @@ let b = Bytes.fromArray([1, 2])
 b | Encoding.toBase64() | Json.stringify() // "\"AQI=\""
 ```
 
+A record with a `Bytes` field has no JSON form either. `Json.decode` panics before it reads
+anything. Declare the field as a `string` and decode the Base64 after:
+
+```ant
+type Upload = { name: string, data: Bytes }
+Json.decode(`{"name": "a", "data": "AQI="}`, type(Upload)) // panic: Json.decode: Upload.data: Bytes has no JSON form
+```
+
+```ant
+type Upload = { name: string, data: string }
+let u = Json.decode(`{"name": "a", "data": "AQI="}`, type(Upload)).unwrap()
+Encoding.fromBase64(u.data) // Ok{ value: Bytes(01 02) }
+```
+
 `Bytes.fromArray` panics on an element outside `0 ..= 255`, which int arithmetic can produce:
 
 ```ant
@@ -308,6 +323,7 @@ Bytes.fromArray([0x89])  // Bytes(89)
   [String.fromBytesLossy](../String/fromBytesLossy.md): text to bytes and back
 - [Encoding.toHex](../Encoding/toHex.md), [Encoding.toBase64](../Encoding/toBase64.md): bytes as
   text
+- [Json.decode](../Json/decode.md): a JSON text read at a type, where a `Bytes` field has no form
 - [Crypto.sha256](../Crypto/sha256.md): the SHA-256 digest of bytes
 - [File.readBytes](../File/readBytes.md), [File.writeBytes](../File/writeBytes.md): bytes from and
   to files

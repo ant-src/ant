@@ -351,7 +351,7 @@ Err{ error: Error{ message: "cancelled", kind: null } }
 
 ## Applications
 
-Send a record as JSON and read the JSON reply:
+Send a record as JSON and decode the JSON reply back into a `Note`:
 
 <!-- test: before
 func echo(req: Http.Request): Http.Reply {
@@ -375,14 +375,14 @@ type Note = { title: string, done: bool }
 
 let note = Note{ title: "buy milk", done: false }
 let headers = Map{ "Content-Type": "application/json" }
-let res = try Http.post("${url}/json", Json.stringify(note), headers: headers)
+let res = try Http.post("${url}/json", Json.encode(type(Note), note), headers: headers)
 println(res.status)
-println(try Json.parse(res.text()))
+println(try Json.decode(res.text(), type(Note)))
 ```
 
 ```text
 201
-Map{ "title": "buy milk", "done": false }
+Note{ title: "buy milk", done: false }
 ```
 
 Post a form, encoded with [Url.stringifyQuery](../Url/stringifyQuery.md):
@@ -596,5 +596,6 @@ Err{ error: Error{ message: "post \"http://example.com/%zz\": invalid URL escape
 ## See also
 
 [Http.request](request.md) · [Http.get](get.md) · [Http.serve](serve.md) ·
-[Http.Response](types/Response.md) · [Json.stringify](../Json/stringify.md) ·
-[Url.stringifyQuery](../Url/stringifyQuery.md) · [Context.new](../Context/new.md)
+[Http.Response](types/Response.md) · [Json.encode](../Json/encode.md) ·
+[Json.decode](../Json/decode.md) · [Url.stringifyQuery](../Url/stringifyQuery.md) ·
+[Context.new](../Context/new.md)

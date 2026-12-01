@@ -341,16 +341,16 @@ it is run is reported with the same event, and the run goes on to its `"done"` e
 
 ### Summarize failures for a CI job
 
-Run `ant test -json` from a script and print one line per failure:
+Run `ant test -json` from a script, decode each line into a record, and print one line per failure:
 
 ```ant
+type Event = { action: string, file: string = "", test: string = "", message: string = "" }
+
 let run = try Cmd.capture(Cmd.new("ant", ["test", "-json", "hex_test.ant", "broken_test.ant"]))
 for line in run.stdout.lines() {
-  let event = try Json.parse(line)
-  if !(event is Map) { continue }
-  let message = event["message"]
-  if event["action"] == "fail" && message is string {
-    println("${event["file"]}: ${event["test"]}: ${message.lines()[0]}")
+  let event = try Json.decode(line, type(Event))
+  if event.action == "fail" && event.message != "" {
+    println("${event.file}: ${event.test}: ${event.message.lines()[0]}")
   }
 }
 println("exit status ${run.status}")
@@ -360,6 +360,10 @@ println("exit status ${run.status}")
 broken_test.ant: parse/0X1F: assertion failed: parse(input) == 31 (null == 31)
 exit status 1
 ```
+
+[Json.decode](../lib/Json/decode.md) skips the members `Event` does not name, such as `elapsed` and
+the counts of `"done"`, and fields an event leaves out take their defaults, so the parent `"fail"`
+event without a message is passed over.
 
 ## Exit status
 

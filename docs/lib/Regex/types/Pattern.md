@@ -85,6 +85,8 @@ Json.stringify(/a\/b/i)          // "\"/a\\\\/b/i\""
 Json.stringify(Map{ id: /\d+/ }) // "{\"id\":\"/\\\\d+/\"}"
 ```
 
+[Json.decode](../../Json/decode.md) at `Regex.Pattern` reads that string back into the pattern.
+
 ### In collections and records
 
 A pattern serves as a map key and a set member. Equal patterns are one key:
@@ -104,6 +106,22 @@ type Rule = { name: string, pattern: Regex.Pattern }
 let rule = Rule{ name: "number", pattern: /^\d+$/ }
 rule                      // Rule{ name: "number", pattern: /^\d+$/ }
 rule.pattern.test("2026") // true
+```
+
+A record with a pattern field goes to JSON and back at its type:
+
+```ant
+type Rule = { name: string, pattern: Regex.Pattern }
+
+let rule = Rule{ name: "number", pattern: /^\d+$/ }
+let text = Json.encode(type(Rule), rule)
+println(text)
+println(Json.decode(text, type(Rule)))
+```
+
+```text
+{"name":"number","pattern":"/^\\d+$/"}
+Ok{ value: Rule{ name: "number", pattern: /^\d+$/ } }
 ```
 
 ### Unions and `is`
@@ -264,16 +282,19 @@ p.findAll("banana").length() // 3
 p.replace("banana", "o")     // "bonono"
 ```
 
-`Json.parse` gives back the rendering as a string, not a pattern. To restore a pattern from JSON,
-store its source and its flags as separate fields and pass them to `Regex.compile`:
+`Json.parse` gives back the rendering as a string, not a pattern. Decode at `Regex.Pattern`, or at a
+record with a `Regex.Pattern` field, to get the pattern back. A string that is not a pattern's
+rendering is an `Err`:
 
 ```ant
 let text = Json.stringify(/a+/i)
-Json.parse(text) // Ok{ value: "/a+/i" }
+Json.parse(text)                         // Ok{ value: "/a+/i" }
+Json.decode(text, type(Regex.Pattern))   // Ok{ value: /a+/i }
+Json.decode(`"a+"`, type(Regex.Pattern)) // Err{ error: Error{ message: "$: want Regex.Pattern, got \"a+\" at line 1, column 1", kind: null } }
 ```
 
 ## See also
 
 [Regex.compile](../compile.md) · [Regex.source](../source.md) · [Regex.flags](../flags.md) ·
-[Regex.test](../test.md) · [Regex.Match](Match.md) · [Regex](../index.md) ·
-[Regular expression literals](../../../language/literals/regex.md)
+[Regex.test](../test.md) · [Regex.Match](Match.md) · [Json.decode](../../Json/decode.md) ·
+[Regex](../index.md) · [Regular expression literals](../../../language/literals/regex.md)

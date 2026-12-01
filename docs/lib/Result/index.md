@@ -197,16 +197,14 @@ Add context as an error goes up. Under `try`, parenthesize the call together wit
 `Result.wrapErr` stage:
 
 ```ant
+type Settings = { port: int }
+
 func loadPort(text: string): Result[int, Error] {
-  let json = try (Json.parse(text) | Result.wrapErr("parse settings"))
-  if !(json is float64) {
-    return Result.fail("port is not a number")
-  }
-  let port = Math.toInt(json) ?? return Result.fail("port ${json} is not whole")
-  Result.ok(port)
+  let settings = try (Json.decode(text, type(Settings)) | Result.wrapErr("parse settings"))
+  Result.ok(settings.port)
 }
 
-for text in ["8080", "80.5", "{"] {
+for text in [`{"port": 8080}`, `{"port": 80.5}`, "{"] {
   let r = loadPort(text) | Result.wrapErr("load config")
   if r is Ok {
     println("port ${r.value}")
@@ -218,7 +216,7 @@ for text in ["8080", "80.5", "{"] {
 
 ```text
 port 8080
-load config: port 80.5 is not whole
+load config: parse settings: $.port: want int, got 80.5 at line 1, column 10
 load config: parse settings: unexpected end of JSON input
 ```
 
@@ -351,6 +349,7 @@ Result.unwrap(r) // panic: Result.unwrap on an Err: "no"
 ## See also
 
 - [Error](../Error/index.md), the library's error type, and [Error.wrap](../Error/wrap.md)
+- [Json.decode](../Json/decode.md): read JSON into a type the program names
 - [Panic.catch](../Panic/catch.md): turn a panic into an `Err`
 - [try](../../language/keywords/try.md), [is](../../language/operators/is.md)
 - [Errors](../guides/errors.md)

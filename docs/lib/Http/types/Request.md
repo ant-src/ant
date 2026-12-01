@@ -359,21 +359,18 @@ println((try Http.get(url, headers: Map{ "Authorization": "Bearer s3cret" })).te
 welcome
 ```
 
-Parse a JSON body, and answer 400 when it is not JSON:
+Decode a JSON body at the type the handler expects, and answer 400 with the error when it does not
+fit:
 
 ```ant
+type NewUser = { name: string }
+
 func handle(req: Http.Request): Http.Reply {
-  let value = Json.parse(req.text())
-  if value is Err {
-    return Http.Reply{ status: 400, headers: Map{}, body: "invalid JSON" }
+  let user = Json.decode(req.text(), type(NewUser))
+  if user is Err {
+    return Http.Reply{ status: 400, headers: Map{}, body: user.error.message }
   }
-  let doc = value.value
-  let name = if doc is Map { doc["name"] } else { null }
-  if name is string {
-    Http.Reply{ status: 201, headers: Map{}, body: "created ${name}" }
-  } else {
-    Http.Reply{ status: 422, headers: Map{}, body: "name must be a string" }
-  }
+  Http.Reply{ status: 201, headers: Map{}, body: "created ${user.value.name}" }
 }
 
 let l = try Net.listen("127.0.0.1:0")
@@ -390,8 +387,8 @@ for body in ["{\"name\": \"Ann\"}", "{\"name\": 7}", "{oops"] {
 
 ```text
 201 created Ann
-422 name must be a string
-400 invalid JSON
+400 $.name: want string, got 7 at line 1, column 10
+400 expected a string key, found 'o' at line 1, column 2
 ```
 
 Echo an upload back unchanged. `bytes` is the body as received, and a reply takes `Bytes`:
@@ -417,7 +414,7 @@ true
 
 ## Properties and relations
 
-`body` is `bytes` decoded as text, as [String.fromBytesLossy](../../String/fromBytesLossy.md)
+`text()` is `bytes` decoded as text, as [String.fromBytesLossy](../../String/fromBytesLossy.md)
 decodes it:
 
 ```ant
@@ -484,8 +481,8 @@ println((try Http.get("http://${l.address()}/?q=red%20ant")).text())
 red%20ant | red ant
 ```
 
-`body` replaces bytes that are not UTF-8, so a handler that passes `body` on changes the data. Pass
-`bytes` on instead:
+`text()` replaces bytes that are not UTF-8, so a handler that passes `req.text()` on changes the
+data. Pass `bytes` on instead:
 
 ```ant
 func handle(req: Http.Request): Http.Reply {
@@ -533,5 +530,6 @@ println((try Http.post(url, "[\"ok\"]")).text())
 ## See also
 
 [Http.serve](../serve.md) · [Http.Reply](Reply.md) · [Http.Response](Response.md) ·
-[Http.request](../request.md) · [Url.parseQuery](../../Url/parseQuery.md) ·
-[Net.listen](../../Net/listen.md) · [String.fromBytesLossy](../../String/fromBytesLossy.md)
+[Http.request](../request.md) · [Json.decode](../../Json/decode.md) ·
+[Url.parseQuery](../../Url/parseQuery.md) · [Net.listen](../../Net/listen.md) ·
+[String.fromBytesLossy](../../String/fromBytesLossy.md)

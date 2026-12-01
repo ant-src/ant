@@ -102,14 +102,14 @@ name, such as `parser`, as the scope grows.
 A single pipe can also make a step clear:
 
 <!-- test: before
-type Config = { name: string }
-func parseConfig(text: string): Result[Config, Error] { Result.ok(Config{ name: text }) }
-let text = "app"
-let path = "app.conf"
+type Config = { name: string, port: int = 8080 }
+let text = `{"name": "app"}`
+let path = "app.json"
 -->
 
 ```ant
-parseConfig(text) | Result.wrapErr("parse ${path}") // Ok{ value: Config{ name: "app" } }
+let config = Json.decode(text, type(Config)) | Result.wrapErr("parse ${path}")
+config // Ok{ value: Config{ name: "app", port: 8080 } }
 ```
 
 ## Control flow
@@ -199,8 +199,7 @@ Use `try` to propagate expected failures. Add context where the caller knows som
 does not. Avoid repeating information already in the error.
 
 <!-- test: before
-type Config = { name: string }
-func parseConfig(text: string): Result[Config, Error] { Result.ok(Config{ name: text }) }
+type Config = { name: string, port: int = 8080 }
 func loadConfig(path: string): Result[Config, Error] {
 -->
 <!-- test: after
@@ -209,7 +208,7 @@ func loadConfig(path: string): Result[Config, Error] {
 
 ```ant
 let text = try File.read(path)
-parseConfig(text) | Result.wrapErr("parse ${path}")
+Json.decode(text, type(Config), rejectUnknown: true) | Result.wrapErr("parse ${path}")
 ```
 
 Use `panic` and `assert` for broken program assumptions. Make the scope of `try` clear when
@@ -331,6 +330,25 @@ func writeAndClose(output: File.Handle, lines: Array[string]): Result[void, Erro
 
 The deferred close covers early exits. The final close reports a completion error. Make ownership
 clear when a function takes or returns an open resource.
+
+## Data
+
+### Read data at the type you name
+
+Name the shape of JSON as a type and read it with `Json.decode`, which fills defaults and names the
+path of a value that does not fit. Narrow a `Json.Value` with `is` only for documents whose shape
+the program does not name. Write values you read back with `Json.encode` at the same type.
+
+```ant
+type Server = { host: string, port: int = 8080 }
+Json.decode(`{"host": "a"}`, type(Server)) // Ok{ value: Server{ host: "a", port: 8080 } }
+Json.decode(
+  `{"host": "a", "port": "80"}`,
+  type(Server),
+) // Err{ error: Error{ message: "$.port: want int, got \"80\" at line 1, column 23", kind: null } }
+```
+
+See [Json.decode](../lib/Json/decode.md) and [Json.encode](../lib/Json/encode.md).
 
 ## Time
 

@@ -81,9 +81,28 @@ boxes(type(Box[int])) // Array[Box[int]]
 
 ## Applications
 
-Build an `Array[T]` from boxed values for a `T` known only to the caller, as a typed decoder does
-for a list. `Reflect.makeArray` checks each item against the element type, and `Reflect.to` takes
-the array back out at its static type:
+A generic helper that reads a JSON list of whatever type the caller names passes `Reflect.arrayOf`
+of its own type value to [Json.decode](../Json/decode.md):
+
+```ant
+type User = { id: int, login: string }
+
+func list[T](body: string, t: Reflect.Type[T]): Result[Array[T], Error] {
+  Json.decode(body, t.arrayOf())
+}
+
+println(list(`[{"id": 1, "login": "ann"}]`, type(User)))
+println(list(`[{"id": 1, "login": "ann"}, {"id": "2"}]`, type(User)))
+```
+
+```text
+Ok{ value: [User{ id: 1, login: "ann" }] }
+Err{ error: Error{ message: "$[1].id: want int, got \"2\" at line 1, column 36", kind: null } }
+```
+
+Build an `Array[T]` from boxed values for a `T` known only to the caller, as a decoder for another
+format does for a list. `Reflect.makeArray` checks each item against the element type, and
+`Reflect.to` takes the array back out at its static type:
 
 ```ant
 func collect[T](t: Reflect.Type[T], items: Array[Reflect.Value]): Array[T] {
@@ -169,4 +188,4 @@ Reflect.makeArray(Reflect.erase(words), boxed)
 
 [Reflect.setOf](setOf.md) · [Reflect.mapOf](mapOf.md) · [Reflect.nullable](nullable.md) ·
 [Reflect.erase](erase.md) · [Reflect.shape](shape.md) · [Reflect.makeArray](makeArray.md) ·
-[Reflect.to](to.md) · [Reflect](index.md)
+[Reflect.to](to.md) · [Json.decode](../Json/decode.md) · [Reflect](index.md)

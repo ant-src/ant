@@ -107,16 +107,17 @@ test.length() // 3
 ### Records that mirror JSON
 
 Data from JavaScript often has fields named `type` or `class`. A record type spells them as they
-are:
+are, so `Json.decode` reads the data into it:
 
 ```ant
 type Message = { type: string, text: string }
 
-let messages = [
-  Message{ type: "info", text: "saved" },
-  Message{ type: "error", text: "disk full" },
-  Message{ type: "error", text: "timeout" },
-]
+let text = `[
+  {"type": "info", "text": "saved"},
+  {"type": "error", "text": "disk full"},
+  {"type": "error", "text": "timeout"}
+]`
+let messages = Json.decode(text, type(Array[Message])).unwrap()
 let errors = messages | Array.filter({ x.type == "error" }) | Array.map({ x.text })
 println(errors | String.join(", "))
 ```
@@ -200,4 +201,5 @@ let println = "hi" // error: println is a prelude name and cannot be redeclared
 
 [Identifiers](identifiers.md), [type](../keywords/type.md), [interface](../keywords/interface.md),
 [Self](../types/Self.md), [test](../keywords/test.md), [Map literals](../literals/maps.md),
-[Record literals](../literals/records.md), [null](../literals/null.md)
+[Record literals](../literals/records.md), [null](../literals/null.md),
+[Json.decode](../../lib/Json/decode.md)

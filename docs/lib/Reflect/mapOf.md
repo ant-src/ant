@@ -69,24 +69,13 @@ type(string) | Reflect.mapOf(type(bool)) // Map[string, bool]
 
 ## Applications
 
-Decode a JSON object into a `Map[string, V]` for a `V` known only to the caller.
-[`Reflect.makeScalar`](makeScalar.md) checks each value against `V`, [`Reflect.makeMap`](makeMap.md)
-builds the map at the type `Reflect.mapOf` gives, and [`Reflect.to`](to.md) takes it out at its
-static type:
+Decode a JSON object into a `Map[string, V]` for a `V` known only to the caller. `Reflect.mapOf`
+builds the map type from the caller's type value, and [Json.decode](../Json/decode.md) reads the
+text at it:
 
 ```ant
 func decodeTable[V](text: string, v: Reflect.Type[V]): Result[Map[string, V], Error] {
-  let json = try Json.parse(text)
-  if !(json is Map) { return Result.fail("not an object") }
-  let slot = Reflect.erase(v)
-  let entries: Array[Entry[Reflect.Value, Reflect.Value]] = []
-  for { key, value } in json.entries() {
-    if value is Array || value is Map { return Result.fail("${key} does not fit ${v}") }
-    let boxed = Reflect.makeScalar(slot, value) ?? return Result.fail("${key} does not fit ${v}")
-    entries.push(Entry{ key: Reflect.valueOf(type(string), key), value: boxed })
-  }
-  let mapType = Reflect.mapOf(type(string), v)
-  Result.ok(Reflect.makeMap(Reflect.erase(mapType), entries) | Reflect.to(mapType))
+  Json.decode(text, Reflect.mapOf(type(string), v))
 }
 
 println(decodeTable(`{"apples": 3, "pears": 5}`, type(int)))
@@ -98,9 +87,12 @@ println(decodeTable(`{"on": true}`, type(bool)))
 ```text
 Ok{ value: Map{ "apples": 3, "pears": 5 } }
 Ok{ value: Map{ "apples": 3.0, "pears": 5.0 } }
-Err{ error: Error{ message: "apples does not fit int", kind: null } }
+Err{ error: Error{ message: "$.apples: want int, got 3.5 at line 1, column 12", kind: null } }
 Ok{ value: Map{ "on": true } }
 ```
+
+A decoder for another format builds the map itself with [Reflect.makeMap](makeMap.md) at the type
+`Reflect.mapOf` gives.
 
 Look up a codec by type value. A table keyed by `type(Map[string, int])` finds the entry for a type
 built with `Reflect.mapOf`, since the two are `==` and hash alike:
@@ -178,4 +170,5 @@ Reflect.makeMap(Reflect.erase(counts), [Entry{ key: one, value: one }])
 
 [Reflect.arrayOf](arrayOf.md) · [Reflect.setOf](setOf.md) · [Reflect.nullable](nullable.md) ·
 [Reflect.erase](erase.md) · [Reflect.shape](shape.md) · [Reflect.makeMap](makeMap.md) ·
-[Reflect.entries](entries.md) · [Reflect.to](to.md) · [Reflect](index.md)
+[Reflect.entries](entries.md) · [Reflect.to](to.md) · [Json.decode](../Json/decode.md) ·
+[Reflect](index.md)

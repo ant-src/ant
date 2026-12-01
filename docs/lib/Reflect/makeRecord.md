@@ -101,9 +101,12 @@ Reflect.makeRecord(Reflect.erase(type(Label)), Map{ text, at }) // Reflect.Value
 
 ## Applications
 
-Decode a JSON object into any flat record type. [`Reflect.shape`](shape.md) lists the fields,
+[Json.decode](../Json/decode.md) reads a JSON object into a record with the library's policy. A walk
+of your own keeps another one. This one reads `null` at a field with a default as if the field were
+left out, and takes an integral float such as `9000.0` at an integer field, as some JavaScript
+writers emit; Json.decode refuses both. [`Reflect.shape`](shape.md) lists the fields,
 [`Reflect.makeScalar`](makeScalar.md) checks and boxes each value at its field's type, and a field
-that is missing from the object takes its default:
+that is missing or null takes its default:
 
 ```ant
 type Server = { host: string, port: int = 8080, debug: bool = false }
@@ -136,7 +139,7 @@ func decode[T](t: Reflect.Type[T], text: string): Result[T, Error] {
   Result.ok(Reflect.makeRecord(erased, fields) | Reflect.to(t))
 }
 
-println(decode(type(Server), `{"host": "example.com", "port": 9000}`))
+println(decode(type(Server), `{"host": "example.com", "port": 9000.0, "debug": null}`))
 println(decode(type(Server), `{"host": "example.com", "port": "http"}`))
 ```
 
@@ -296,4 +299,4 @@ Reflect.makeRecord(t, Map{ x: Reflect.valueOf(type(float64), 1.0), y }) // Refle
 [Reflect.shape](shape.md) · [Reflect.field](field.md) · [Reflect.to](to.md) ·
 [Reflect.valueOf](valueOf.md) · [Reflect.makeScalar](makeScalar.md) ·
 [Reflect.makeTagged](makeTagged.md) · [Reflect.makeArray](makeArray.md) ·
-[Reflect.makeMap](makeMap.md) · [Record.same](../Record/same.md)
+[Reflect.makeMap](makeMap.md) · [Record.same](../Record/same.md) · [Json.decode](../Json/decode.md)

@@ -84,25 +84,38 @@ error.
 Wrap a call in `Result.wrapErr` to say what was being done, and put the parentheses around the whole
 pipeline so that `try` unwraps the wrapped result:
 
+<!-- test: file web.json
+{"name": "web", "port": 9090}
+-->
+
+<!-- test: file db.json
+{"name": "db", "port": "x"}
+-->
+
 ```ant
-func parsePort(text: string): Result[int, Error] {
-  let port = text.trim().toInt() ?? return Result.fail("not a number: ${text}")
-  Result.ok(port)
+type Config = { name: string, port: int = 8080 }
+
+func loadConfig(path: string): Result[Config, Error] {
+  let text = try File.read(path)
+  Json.decode(text, type(Config), rejectUnknown: true) | Result.wrapErr("parse ${path}")
 }
 
-func loadPort(name: string, text: string): Result[string, Error] {
-  let port = try (parsePort(text) | Result.wrapErr("load ${name}"))
-  Result.ok("${name} listens on ${port}")
+func describe(path: string): Result[string, Error] {
+  let config = try (loadConfig(path) | Result.wrapErr("load config"))
+  Result.ok("${config.name} listens on ${config.port}")
 }
 
-println(loadPort("web.conf", "8080"))
-println(loadPort("db.conf", "five"))
+println(describe("web.json"))
+println(describe("db.json"))
 ```
 
 ```text
-Ok{ value: "web.conf listens on 8080" }
-Err{ error: Error{ message: "load db.conf: not a number: five", kind: null } }
+Ok{ value: "web listens on 9090" }
+Err{ error: Error{ message: "load config: parse db.json: $.port: want int, got \"x\" at line 1, column 24", kind: null } }
 ```
+
+Each layer adds what it was doing, and the message from `Json.decode` already names the path and the
+position.
 
 ### A whole pipeline
 
@@ -487,5 +500,5 @@ func unwrapAll[T](r: T): Result[int, Error] {
 [Result.wrapErr](../../lib/Result/wrapErr.md) · [Result.mapErr](../../lib/Result/mapErr.md) ·
 [Result.all](../../lib/Result/all.md) · [Result.unwrap](../../lib/Result/unwrap.md) ·
 [Result.unwrapOr](../../lib/Result/unwrapOr.md) · [Error.wrap](../../lib/Error/wrap.md) ·
-[Pipe](../operators/pipe.md) · [Null coalescing](../operators/null-coalescing.md) ·
-[Errors](../../guide/errors.md)
+[Json.decode](../../lib/Json/decode.md) · [Pipe](../operators/pipe.md) ·
+[Null coalescing](../operators/null-coalescing.md) · [Errors](../../guide/errors.md)

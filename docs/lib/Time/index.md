@@ -29,6 +29,8 @@ namespaces, Time is computation and panics on an argument that cannot be.
   builds computed and calendar spans.
 - Every value renders as its RFC 9557 string in `String.from`, interpolation, and `Json.stringify`
   alike. The `parse` functions read it back, and `Time.zone` reads back a zone.
+  [Json.decode](../Json/decode.md) at a time type reads the string back the same way, so a record
+  with a `Time.Instant` or `Time.Duration` field decodes from what `Json.stringify` writes.
 
 ## Basic examples
 
@@ -389,4 +391,4 @@ Time.compareDuration(90m, 1h30m) // 0
 
 - [Context](../Context/index.md): deadlines and cancellation, measured in a `Time.Duration`
 - [Channel](../Channel/index.md): receive from a [Time.ticker](ticker.md), or wait in a `select`
-- [Json](../Json/index.md): time values as JSON strings
+- [Json](../Json/index.md): time values as JSON strings, read back by `Json.decode` at their type

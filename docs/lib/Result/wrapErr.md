@@ -75,18 +75,19 @@ Result.wrapErr(context: "connect", r: failed) // Err{ error: Error{ message: "co
 
 ## Applications
 
-Add context at each level and propagate with `try`. Parenthesize the call together with its
-`wrapErr` stage, so that `try` unwraps the wrapped result:
+Add context at each level. `try` passes the error of `File.read` up, and the result of the decode is
+wrapped and returned as is:
 
 <!-- test: file app.json
-{"port":
+{"name": "a", "port": "x"}
 -->
 
 ```ant
-func loadConfig(path: string): Result[Json.Value, Error] {
+type Config = { name: string, port: int = 8080 }
+
+func loadConfig(path: string): Result[Config, Error] {
   let text = try File.read(path)
-  let json = try (Json.parse(text) | Result.wrapErr("parse ${path}"))
-  Result.ok(json)
+  Json.decode(text, type(Config), rejectUnknown: true) | Result.wrapErr("parse ${path}")
 }
 
 let config = loadConfig("app.json") | Result.wrapErr("load config")
@@ -96,7 +97,7 @@ if config is Err {
 ```
 
 ```text
-load config: parse app.json: unexpected end of JSON input
+load config: parse app.json: $.port: want int, got "x" at line 1, column 23
 ```
 
 Name the input that failed when you process several, then keep the first error with
@@ -162,6 +163,24 @@ func parse(text: string): Result[Json.Value, Error] {
   // error: cannot use Json.Value where Result[T, Error] is expected
   Result.ok(json)
 }
+```
+
+Parenthesize the call together with its `wrapErr` stage, so that `try` unwraps the wrapped result:
+
+```ant
+func parse(text: string): Result[Json.Value, Error] {
+  let json = try (Json.parse(text) | Result.wrapErr("parse"))
+  Result.ok(json)
+}
+
+let parsed = parse("{")
+if parsed is Err {
+  println(parsed.error.message)
+}
+```
+
+```text
+parse: unexpected end of JSON input
 ```
 
 The wrapped error is a new record that holds the text and the kind. `Record.same` with the original

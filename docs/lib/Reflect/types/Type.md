@@ -116,6 +116,24 @@ type(string).setOf() // Set[string]
 
 ## Applications
 
+Read JSON at the type the caller names. [Json.decode](../../Json/decode.md) takes a
+`Reflect.Type[T]`, and a generic function builds `Array[T]` from its parameter with
+[Reflect.arrayOf](../arrayOf.md), since `type(Array[T])` is not allowed there:
+
+```ant
+type User = { id: int, login: string }
+
+func fetchAll[T](body: string, t: Reflect.Type[T]): Result[Array[T], Error] {
+  Json.decode(body, Reflect.arrayOf(t))
+}
+
+println(fetchAll(`[{"id": 1, "login": "ann"}]`, type(User)))
+```
+
+```text
+Ok{ value: [User{ id: 1, login: "ann" }] }
+```
+
 Read a setting at the type the caller asks for, and give `null` when the stored value does not fit
 it:
 
@@ -294,4 +312,5 @@ println(type(Array[Holder]))
 
 [Reflect](../index.md) · [Reflect.ErasedType](ErasedType.md) · [Reflect.erase](../erase.md) ·
 [Reflect.valueOf](../valueOf.md) · [Reflect.to](../to.md) · [Reflect.arrayOf](../arrayOf.md) ·
-[Reflect.nullable](../nullable.md) · [Reflect.shape](../shape.md)
+[Reflect.nullable](../nullable.md) · [Reflect.shape](../shape.md) ·
+[Json.decode](../../Json/decode.md) · [Json.encode](../../Json/encode.md)

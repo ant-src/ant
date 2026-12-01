@@ -127,25 +127,30 @@ Err{ error: Error{ message: "credentials: no colon", kind: null } }
 ### Read the payload of a JSON Web Token
 
 The three parts of a JSON Web Token are base64 in the URL-safe alphabet without padding. The payload
-is the middle one:
+is the middle one, a JSON object that decodes into a record of the claims the program reads; a claim
+the record does not name, such as `exp`, is skipped:
 
 ```ant
-func payload(token: string): Result[Json.Value, Error] {
+type Claims = { sub: string, admin: bool = false }
+
+func payload(token: string): Result[Claims, Error] {
   let parts = token.split(".")
   if parts.length() != 3 {
     return Result.fail("token: want 3 parts, got ${parts.length()}")
   }
   let bytes = try (Encoding.fromBase64(parts[1], url: true) | Result.wrapErr("token payload"))
   let text = String.fromBytes(bytes) ?? return Result.fail("token payload: not UTF-8")
-  Json.parse(text)
+  Json.decode(text, type(Claims)) | Result.wrapErr("token payload")
 }
 
-let token = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJhbnQiLCJhZG1pbiI6dHJ1ZX0.c2ln"
+let token = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJhbnQiLCJhZG1pbiI6dHJ1ZSwiZXhwIjoxOTAwMDAwMDAwfQ.c2ln"
 println(payload(token))
+println(payload("a.e30.b"))
 ```
 
 ```text
-Ok{ value: Map{ "sub": "ant", "admin": true } }
+Ok{ value: Claims{ sub: "ant", admin: true } }
+Err{ error: Error{ message: "token payload: $: missing field sub at line 1, column 1", kind: null } }
 ```
 
 ### Decode a file of base64
@@ -231,5 +236,6 @@ bytes.toUpper() // error: Bytes has no field or function toUpper
 - [Encoding.toBase64](toBase64.md): bytes to base64 text.
 - [Encoding.fromHex](fromHex.md): bytes from hex text.
 - [String.fromBytes](../String/fromBytes.md): decode the bytes as UTF-8 text.
+- [Json.decode](../Json/decode.md): read JSON text, such as a token's payload, into a record.
 - [Bytes](../Bytes/index.md): the type of the result.
 - [Result](../Result/index.md): working with the `Ok` or `Err`.

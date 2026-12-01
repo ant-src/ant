@@ -75,6 +75,9 @@ A namespace alone, such as `ant doc Csv`, prints its doc and the signature of ev
 - Run `ant doc Map` and find a function that keeps only the users with more than one visit.
 - Print the day of the week of each visit with [`Time.dayOfWeek`](../lib/Time/dayOfWeek.md).
 - Write the counts back out as CSV with [`Csv.stringify`](../lib/Csv/stringify.md).
+- Read the visits from JSON instead with [`Json.decode`](../lib/Json/decode.md):
+  `Json.decode(text, type(Array[Visit]))` turns `[{"user": "ann", "day": "2026-11-02"}]` into
+  `Visit` records, with each day as a `Time.PlainDate`.
 
 ## Where to go
 

@@ -336,18 +336,20 @@ stop.cancel()
 404 not found
 ```
 
-A JSON endpoint parses the body with [Json.parse](../Json/parse.md) and answers with
-[Json.stringify](../Json/stringify.md):
+A JSON endpoint decodes the body at the type it expects with [Json.decode](../Json/decode.md) and
+answers with [Json.encode](../Json/encode.md):
 
 ```ant
+type Total = { total: float64 }
+
 func sum(req: Http.Request): Http.Reply {
-  let items = Json.parse(req.text()).unwrapOr(null)
-  if !(items is Array) {
-    return Http.Reply{ status: 400, headers: Map{}, body: "want a JSON array" }
+  let items = Json.decode(req.text(), type(Array[float64]))
+  if items is Err {
+    return Http.Reply{ status: 400, headers: Map{}, body: "want a JSON array of numbers" }
   }
-  let total = items.map({ if x is float64 { x } else { 0.0 } }).sum() ?? 0.0
+  let total = items.value.sum() ?? 0.0
   let headers = Map{ "Content-Type": "application/json" }
-  Http.Reply{ status: 200, headers, body: Json.stringify(Map{ "total": total }) }
+  Http.Reply{ status: 200, headers, body: Json.encode(type(Total), Total{ total }) }
 }
 
 let listener = try Net.listen("127.0.0.1:0")
@@ -362,7 +364,7 @@ stop.cancel()
 
 ```text
 {"total":6.5}
-400 want a JSON array
+400 want a JSON array of numbers
 ```
 
 A proxy passes the upstream body on as `bytes`, unchanged:

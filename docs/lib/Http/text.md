@@ -187,10 +187,10 @@ Ok{ value: "Hello, Ant" }
 
 ## Applications
 
-### Parse a JSON response
+### Decode a JSON response
 
-Decode the body, then parse it with [Json.parse](../Json/parse.md). Here `/user` answers
-`{"name": "Ann", "age": 31}`:
+Read the body as text, then decode it at the type you expect with [Json.decode](../Json/decode.md).
+Here `/user` answers `{"name": "Ann", "age": 31}`:
 
 <!-- test: before
 func handle(req: Http.Request): Http.Reply {
@@ -213,13 +213,15 @@ go { _ = Http.serve(listener, handle) }
 -->
 
 ```ant
+type User = { name: string, age: int }
+
 let response = try Http.get("${base}/user")
-let user = try Json.parse(response.text())
+let user = try Json.decode(response.text(), type(User))
 println(user)
 ```
 
 ```text
-Map{ "name": "Ann", "age": 31.0 }
+User{ name: "Ann", age: 31 }
 ```
 
 ### Read a body line by line

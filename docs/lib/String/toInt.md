@@ -129,6 +129,21 @@ println("listening on ${port}")
 listening on 8080
 ```
 
+Some JSON APIs send numbers as strings. [`Json.decode`](../Json/decode.md) converts nothing, so
+decoding `"80"` at `port: int` is an `Err` (`$.port: want int, got "80" at line 1, column 23`).
+Decode the field as a `string` and read the number with `String.toInt`:
+
+```ant
+type Server = { host: string, port: string }
+let server = Json.decode(`{"host": "a", "port": "80"}`, type(Server)).unwrap()
+let port = server.port.toInt() ?? 8080
+println(port)
+```
+
+```text
+80
+```
+
 Sum the numbers in a list of fields, skipping the ones that are not numbers:
 
 ```ant
@@ -283,4 +298,4 @@ if f != null { Math.toInt(f) } // 2
 
 [String.toUint](toUint.md) · [String.toFloat](toFloat.md) · [String.fromInt](fromInt.md) ·
 [String.from](from.md) · [String.isDigit](isDigit.md) · [String.trim](trim.md) ·
-[Math.toInt](../Math/toInt.md) · [Null](../../guide/null.md)
+[Math.toInt](../Math/toInt.md) · [Json.decode](../Json/decode.md) · [Null](../../guide/null.md)

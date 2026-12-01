@@ -200,7 +200,7 @@ ant doc: no declaration Array.join; did you mean Path.join or String.join?
 ```
 
 When no name is close but the owner exists, the line ends with where to look instead:
-`ant doc Json.decode` ends with `; ant doc Json lists its members`. The REPL's `:doc` reports the
+`ant doc Json.unmarshal` ends with `; ant doc Json lists its members`. The REPL's `:doc` reports the
 same, without the `ant doc: ` prefix.
 
 ## Mistakes to avoid

@@ -435,7 +435,8 @@ Err{ error: Error{ message: "timeout", kind: null } }
 
 ### Fetch JSON
 
-Check the status, then parse the body with [Json.parse](../Json/parse.md). Here `/users/1` answers
+Check the status, then decode the body at the type you expect with [Json.decode](../Json/decode.md).
+The helper takes that type as a value, so one function serves every type. Here `/users/1` answers
 with a user, and `/users/2` is not found:
 
 <!-- test: before
@@ -464,17 +465,19 @@ go { _ = Http.serve(listener, handle) }
 -->
 
 ```ant
-func fetchJson(url: string): Result[Json.Value, Error] {
+type User = { id: int, name: string }
+
+func fetchJson[T](url: string, t: Reflect.Type[T]): Result[T, Error] {
   let response = try Http.get(url)
   if response.status != 200 {
     return Result.fail("get ${url}: status ${response.status}")
   }
-  Json.parse(response.text()) | Result.wrapErr("parse ${url}")
+  Json.decode(response.text(), t) | Result.wrapErr("parse ${url}")
 }
 
-let user = try fetchJson("${base}/users/1")
-if user is Map { println(user["name"]) }
-println(fetchJson("${base}/users/2").isOk())
+let user = try fetchJson("${base}/users/1", type(User))
+println(user.name)
+println(fetchJson("${base}/users/2", type(User)).isOk())
 ```
 
 ```text
@@ -775,4 +778,5 @@ let status = Http.get("http://127.0.0.1:1/").status
 
 [Http.request](request.md) · [Http.post](post.md) · [Http.serve](serve.md) ·
 [Http.Response](types/Response.md) · [Url.escape](../Url/escape.md) · [Json.parse](../Json/parse.md)
-· [Parallel.map](../Parallel/map.md) · [Context.new](../Context/new.md)
+· [Json.decode](../Json/decode.md) · [Parallel.map](../Parallel/map.md) ·
+[Context.new](../Context/new.md)

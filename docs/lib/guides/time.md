@@ -83,7 +83,8 @@ Time.plainDate(2026, 2, 29)       // panic: Time.plainDate: no such date: 2026-0
 ## Read and write text
 
 A time value becomes text through interpolation, `String.from`, and `Json.stringify` alike. Text
-from outside goes through a `parse` function, which returns a `Result`. Time has no layout strings;
+from outside goes through a `parse` function, which returns a `Result`, or through
+[Json.decode](../Json/decode.md) at a type that holds a time value. Time has no layout strings;
 build another form from the fields, such as `"${t.day()}.${t.month()}.${t.year()}"`:
 
 ```ant
@@ -93,6 +94,8 @@ Json.stringify(Map{ "due": due }) // "{\"due\":\"2026-10-22\"}"
 Time.parsePlainDate("2026-10-22") // Ok{ value: 2026-10-22 }
 Time.parsePlainDate("22/10/2026") // Err{ error: Error{ message: "not a date or time: \"22/10/2026\"", kind: null } }
 Time.parseDuration("1h30m")       // Ok{ value: PT1H30M }
+type Task = { title: string, due: Time.PlainDate }
+Json.decode(`{"title": "ship", "due": "2026-10-22"}`, type(Task)) // Ok{ value: Task{ title: "ship", due: 2026-10-22 } }
 ```
 
 - [Time.parseInstant](../Time/parseInstant.md): an instant, such as `2026-10-22T14:03:05Z`

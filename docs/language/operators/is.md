@@ -232,6 +232,12 @@ println(total("four"))
 println(total(21))
 ```
 
+```text
+0
+4
+42
+```
+
 `assert` narrows the same way:
 
 ```ant
@@ -245,12 +251,6 @@ println(next(1))
 
 ```text
 2
-```
-
-```text
-0
-4
-42
 ```
 
 ### `!`, `&&`, and `||`
@@ -320,6 +320,10 @@ println(depth(doc))
 ```text
 3
 ```
+
+When the program knows the shape, name it as a type and read it with
+[Json.decode](../../lib/Json/decode.md), as in `Json.decode(text, type(Config))`; `is` over a
+`Json.Value` is for documents whose shape the program does not name, as here.
 
 ### Handle each error case
 
@@ -502,3 +506,4 @@ locked
 - [Unions](../../guide/unions.md)
 - [Run-time types](../../guide/runtime-types.md)
 - [Null](../../guide/null.md)
+- [Json.decode](../../lib/Json/decode.md)

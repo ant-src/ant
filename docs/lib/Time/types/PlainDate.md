@@ -104,8 +104,9 @@ Time.compare(start, end)                    // -1
 
 ### Text and JSON
 
-Interpolation, `String.from`, and `Json.stringify` write the ISO 8601 form. `Time.parsePlainDate`
-also takes the date out of a longer string with a time and zone:
+Interpolation, `String.from`, and `Json.stringify` write the ISO 8601 form, and `Json.decode` reads
+it back with `Time.parsePlainDate`. That parser also takes the date out of a longer string with a
+time and zone:
 
 ```ant
 let d = Time.plainDate(2026, 10, 22)
@@ -124,8 +125,9 @@ A date is a field like any other, and a map key:
 ```ant
 type Person = { name: string, born: Time.PlainDate }
 let ann = Person{ name: "Ann", born: Time.plainDate(1990, 7, 14) }
-ann                 // Person{ name: "Ann", born: 1990-07-14 }
-Json.stringify(ann) // "{\"name\":\"Ann\",\"born\":\"1990-07-14\"}"
+ann                                            // Person{ name: "Ann", born: 1990-07-14 }
+Json.stringify(ann)                            // "{\"name\":\"Ann\",\"born\":\"1990-07-14\"}"
+Json.decode(Json.stringify(ann), type(Person)) // Ok{ value: Person{ name: "Ann", born: 1990-07-14 } }
 let holidays = Map{ Time.plainDate(2026, 12, 25): "Christmas" }
 holidays[Time.plainDate(2026, 12, 25)] // "Christmas"
 ```
@@ -249,6 +251,14 @@ Time.plainDate(2026, 2, 29)       // panic: Time.plainDate: no such date: 2026-0
 Time.parsePlainDate("2026-02-29") // Err{ error: Error{ message: "no such date: 2026-02-29", kind: null } }
 ```
 
+`Json.decode` reads a date field with `Time.parsePlainDate`, so a date that does not exist is an
+`Err` that names the field, not a panic:
+
+```ant
+type Person = { name: string, born: Time.PlainDate }
+Json.decode(`{"name": "Ann", "born": "2026-02-29"}`, type(Person)) // Err{ error: Error{ message: "$.born: want Time.PlainDate, got \"2026-02-29\" at line 1, column 25", kind: null } }
+```
+
 A string that ends in `Z` with no zone in brackets names a moment, not a wall-clock date, so the
 parser refuses it:
 
@@ -312,4 +322,5 @@ d.add(24h)          // 2026-01-02
 [Time.toPlainDate](../toPlainDate.md) · [Time.plainDateTime](../plainDateTime.md) ·
 [Time.PlainDateTime](PlainDateTime.md) · [Time.PlainTime](PlainTime.md) ·
 [Time.ZonedDateTime](ZonedDateTime.md) · [Time.Dated](Dated.md) · [Time.with](../with.md) ·
-[Time.add](../add.md) · [Time.until](../until.md) · [Time.compare](../compare.md)
+[Time.add](../add.md) · [Time.until](../until.md) · [Time.compare](../compare.md) ·
+[Json.decode](../../Json/decode.md)

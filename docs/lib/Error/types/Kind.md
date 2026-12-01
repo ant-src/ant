@@ -246,13 +246,17 @@ println(File.read("todo.txt/today"))
 Err{ error: Error{ message: "open todo.txt/today: not a directory", kind: null } }
 ```
 
-`Json.stringify` writes a record without its name, so every kind becomes `{}` in JSON. Write
-`String.from(e.kind)` to keep it in a log:
+`Json.stringify` writes a record without its name, so every kind becomes `{}` in JSON.
+[Json.encode](../../Json/encode.md) at type `Error` writes the kind by its qualified name, and
+`Json.decode` reads it back. `String.from(e.kind)` is the form for a log:
 
 ```ant
 let e = Error{ message: "open a.txt: not found", kind: Error.NotExist{} }
-Json.stringify(e)   // "{\"message\":\"open a.txt: not found\",\"kind\":{}}"
-String.from(e.kind) // "Error.NotExist{}"
+Json.stringify(e) // "{\"message\":\"open a.txt: not found\",\"kind\":{}}"
+let text = Json.encode(type(Error), e)
+text                           // "{\"message\":\"open a.txt: not found\",\"kind\":\"Error.NotExist\"}"
+Json.decode(text, type(Error)) // Ok{ value: Error{ message: "open a.txt: not found", kind: Error.NotExist{} } }
+String.from(e.kind)            // "Error.NotExist{}"
 ```
 
 A program cannot add kinds. An error of your own that code branches on is a type of your own:
@@ -273,4 +277,5 @@ let e = Error{ message: "open a.txt: not found", kind: Error.NotExist }
 
 [Error.NotExist](NotExist.md) · [Error.Exist](Exist.md) · [Error.Permission](Permission.md) ·
 [Error](../index.md) · [Error.wrap](../wrap.md) · [Result.wrapErr](../../Result/wrapErr.md) ·
-[File.exists](../../File/exists.md) · [Errors](../../guides/errors.md)
+[File.exists](../../File/exists.md) · [Json.encode](../../Json/encode.md) ·
+[Errors](../../guides/errors.md)
