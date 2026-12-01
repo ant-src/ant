@@ -243,6 +243,9 @@ func (g *Goroutine) declOf(tag *value.Tag) *types.Decl {
 		body = &typeBody{decl: td}
 	}
 	d := &types.Decl{Name: tag.Name, Tag: tag, Pos: body.decl.Pos}
+	if body.env != nil && body.env.mod != nil {
+		d.Path = body.env.mod.path
+	}
 	if in.decls == nil {
 		in.decls = map[*value.Tag]*types.Decl{}
 	}

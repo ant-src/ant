@@ -2968,27 +2968,65 @@ func Cmd.pid(p: Cmd.Process): int
 
 // Json
 //
-// Json converts between JSON text and values. A decoder into records narrows a [Json.Value] with
-// is, builds the record, and returns errors with try; one decoder for every type walks the type
-// with [Reflect].
+// Json converts between JSON text and values. [Json.decode] reads text into a type the program
+// names and [Json.encode] writes a value so that Json.decode reads it back; [Json.parse] reads any
+// JSON into a [Json.Value] tree, and [Json.stringify] writes a value with no type named.
 
 // Json.Value is a JSON value: null, a boolean, a number, a string, an array, or an object. Every
-// number is a float64; [Math.toInt] converts one to an int when it is whole and in range.
+// number is a float64; [Math.toInt] converts one to an int when it is whole and in range, and
+// [Json.decode] at a type with an int field reads the integer exactly.
 type Json.Value = null | bool | float64 | string | Array[Json.Value] | Map[string, Json.Value]
 
-// Json.parse parses text as one JSON value. It is Err when text is not valid JSON, repeats a name
-// in an object, escapes a surrogate outside a pair, nests arrays and objects deeper than 10000
-// (1000 on WebAssembly), or holds a number too large for a float64.
+// Json.Raw is a JSON value kept as its text. [Json.decode] checks that the text it reads into a
+// Json.Raw is JSON and keeps it as written, for the program to decode at a type once another part
+// of the text has said which. [Json.encode] and [Json.stringify] write its tokens as spelled.
+//
+//     Json.decode("{\"data\": [1, 2]}", type(Map[string, Json.Raw]))  // Ok{ value: Map{ "data": Json.Raw("[1, 2]") } }
+type Json.Raw = string
+
+// Json.parse parses text as one JSON value, as Json.decode(text, type(Json.Value)) does. It is
+// Err when text is not valid JSON, repeats a name in an object, escapes a surrogate outside a
+// pair, nests arrays and objects deeper than 10000 (1000 on WebAssembly), or holds a number too
+// large for a float64.
 //
 //     Json.parse("{\"a\": [1, 2.5]}")   // Ok{ value: Map{ "a": [1.0, 2.5] } }
 func Json.parse(text: string): Result[Json.Value, Error]
 
+// Json.decode reads text, one JSON value, into a value of the type t names. A record is built as
+// a literal would build it: a field the object leaves out takes its default, one with no default
+// is Err, and a member that names no field is skipped, or Err when rejectUnknown is true. An
+// integer type takes a number written with no fraction and no exponent, exactly; nothing is
+// converted, so "80" is not an int. A union is read by the kind of the JSON value, and a member
+// of a union of two or more records by its name: {"Circle":{"radius":1.0}}, or "Empty" for one
+// with no fields. An Err names the path, what the type wants, what the text has, and the line and
+// column, as in "$.servers[0].port: want int, got \"80\" at line 1, column 30".
+//
+// It panics on a type with no JSON form, whatever the text: Bytes, a function type, an anonymous
+// record type, a map keyed by anything but a string, a union in which two members read one kind of
+// JSON value, such as UserId | string, and the other types listed in stdlib.md.
+//
+//     Json.decode("[1, 2]", type(Array[int]))   // Ok{ value: [1, 2] }
+//     Json.decode("[1.5]", type(Array[int]))    // Err{ error: Error{ message: "$[0]: want int, got 1.5 at line 1, column 2", kind: null } }
+func Json.decode[T](text: string, t: Reflect.Type[T], rejectUnknown: bool = false): Result[T, Error]
+
+// Json.encode returns the JSON text of value as t describes it, which [Json.decode] at t reads
+// back. It writes what [Json.stringify] writes, except that a record in a union of two or more
+// records is written with its name, as {"Circle":{"radius":1.0}}, or as "Empty" when it has no
+// fields. The type comes first so that it fixes T before value is checked against it. indent is
+// as for Json.stringify.
+//
+// It panics where Json.decode does on t, and where Json.stringify does on value.
+//
+//     Json.encode(type(Array[int | null]), [1, null])   // "[1,null]"
+func Json.encode[T](t: Reflect.Type[T], value: T, indent: string = ""): string
+
 // Json.stringify returns the compact JSON text of value. Records become objects without their tag,
-// sets arrays, and time values strings. It panics with "cyclic value" on a value that contains
-// itself, and panics on what has no JSON form: NaN and the infinities, Bytes, which a program
-// writes with [Encoding.toBase64] instead, a function, void, a type, or a reference such as a
-// channel or a Random. A map key must be a string or a named primitive over one, which is written
-// without its tag; any other key panics, as do two keys that give one property name.
+// sets arrays, and time values strings; a [Json.Raw] is written as its tokens. It panics with
+// "cyclic value" on a value that contains itself, and panics on what has no JSON form: NaN and the
+// infinities, Bytes, which a program writes with [Encoding.toBase64] instead, a function, void, a
+// type, or a reference such as a channel or a Random. A map key must be a string or a named
+// primitive over one, which is written without its tag; any other key panics, as do two keys that
+// give one property name. Text that [Json.decode] is to read back is written with [Json.encode].
 //
 // With an empty indent the text is one line. Otherwise each member of an array or object is on a
 // line of its own, indented by indent once per level, ": " follows a property name, and an empty

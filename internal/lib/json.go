@@ -1,475 +1,286 @@
 package lib
 
 import (
-	"fmt"
 	"math"
 	"strconv"
 	"strings"
-	"unicode/utf16"
-	"unicode/utf8"
 
 	"ant-lang.org/internal/interp"
 	"ant-lang.org/value"
 )
 
-// Json (stdlib.md): parse produces Json.Value trees with float64 numbers and maps in document
-// order; stringify renders any value, records as objects without their tag.
+// Json (stdlib.md): decode reads text at a type and encode writes a value as its type describes
+// it; parse is decode at Json.Value, and stringify writes a value with no type named, records as
+// objects without their tag.
+
+// rawTag is the tag of Json.Raw, a named primitive over string whose value is JSON text.
+var rawTag = value.NewPrimitiveTag("Json.Raw", value.KindString)
 
 func init() {
 	register("Json", func() value.Value {
 		return namespace("Json",
 			constant("Value", value.NewTag("Json.Value", value.AliasTag, nil)),
+			constant("Raw", &value.Constructor{Tag: rawTag}),
 			fn("Json.parse", "text", func(g *interp.Goroutine, who string, a []value.Value) value.Value {
-				v, err := parseJSON(stringArg(g, who, a[0]))
-				if err != nil {
-					return value.Err(value.ErrorValue(err.Error()))
-				}
-				return value.Ok(v)
+				return jsonResult(parseJSON(stringArg(g, who, a[0])))
+			}),
+			fn("Json.decode", "text, t, rejectUnknown?", func(g *interp.Goroutine, who string, a []value.Value) value.Value {
+				text := stringArg(g, who, a[0])
+				f := formOf(g, who, typeArg(g, who, a[1]))
+				reject := given(a[2]) && boolArg(g, who, a[2])
+				return jsonResult(decodeJSON(g, text, f, reject))
+			}),
+			fn("Json.encode", "t, value, indent?", func(g *interp.Goroutine, who string, a []value.Value) value.Value {
+				f := formOf(g, who, typeArg(g, who, a[0]))
+				return writeJSON(g, who, f, a[1], indentArg(g, who, a[2]))
 			}),
 			fn("Json.stringify", "value, indent?", func(g *interp.Goroutine, who string, a []value.Value) value.Value {
-				indent := ""
-				if given(a[1]) {
-					indent = stringArg(g, who, a[1])
-					if strings.Trim(indent, " \t") != "" {
-						g.Panic("%s: the indent must be spaces and tabs, got %q", who, indent)
-					}
-				}
-				var sb strings.Builder
-				if msg := stringify(&sb, a[0], value.Ancestors{}, indent); msg != "" {
-					g.Panic("Json.stringify: %s", msg)
-				}
-				return sb.String()
+				return writeJSON(g, who, nil, a[0], indentArg(g, who, a[1]))
 			}),
 		)
 	})
 }
 
-// jsonParser reads one JSON text (RFC 8259) by recursive descent.
-type jsonParser struct {
-	src   string
-	pos   int
-	depth int
-}
-
-// jsonError is why a text is not JSON, as Json.parse's Err says it.
-type jsonError struct{ msg string }
-
-func (e *jsonError) Error() string { return e.msg }
-
-// errEndOfJSON is the error of a text that ends before its value does.
-var errEndOfJSON = &jsonError{"unexpected end of JSON input"}
-
-// parseJSON parses src, which holds one JSON value and white space around it.
-func parseJSON(src string) (value.Value, error) {
-	p := &jsonParser{src: src}
-	v, err := p.value()
+func jsonResult(v value.Value, err error) value.Value {
 	if err != nil {
-		return nil, err
+		return value.Err(value.ErrorValue(err.Error()))
 	}
-	p.space()
-	if p.pos < len(p.src) {
-		return nil, &jsonError{"unexpected text after the JSON value"}
-	}
-	return v, nil
+	return value.Ok(v)
 }
 
-// fail is the error for what stands at the current position, which is not what was wanted.
-func (p *jsonParser) fail(wanted string) error {
-	if p.pos >= len(p.src) {
-		return errEndOfJSON
+// indentArg takes an indent, which must be spaces and tabs, or "" when omitted.
+func indentArg(g *interp.Goroutine, who string, v value.Value) string {
+	if !given(v) {
+		return ""
 	}
-	r, _ := utf8.DecodeRuneInString(p.src[p.pos:])
-	found := fmt.Sprintf("%q", r)
-	if r < ' ' || r == utf8.RuneError {
-		found = fmt.Sprintf("U+%04X", r)
+	indent := stringArg(g, who, v)
+	if strings.Trim(indent, " \t") != "" {
+		g.Panic("%s: the indent must be spaces and tabs, got %q", who, indent)
 	}
-	return &jsonError{fmt.Sprintf("expected %s, found %s at %s", wanted, found, p.at(p.pos))}
+	return indent
 }
 
-// at names the line and column of the byte at pos, as an error message ends.
-func (p *jsonParser) at(pos int) string {
-	line := 1 + strings.Count(p.src[:pos], "\n")
-	col := 1 + utf8.RuneCountInString(p.src[strings.LastIndexByte(p.src[:pos], '\n')+1:pos])
-	return fmt.Sprintf("line %d, column %d", line, col)
+// writeJSON writes v at the form f, or from the value alone when f is nil, and panics with who
+// and the reason when it has no JSON form.
+func writeJSON(g *interp.Goroutine, who string, f *form, v value.Value, indent string) string {
+	e := &encoder{indent: indent, stack: value.Ancestors{}}
+	if msg := e.write(f, v); msg != "" {
+		g.Panic("%s: %s", who, msg)
+	}
+	return e.sb.String()
 }
 
-func (p *jsonParser) space() {
-	for p.pos < len(p.src) {
-		switch p.src[p.pos] {
-		case ' ', '\t', '\n', '\r':
-			p.pos++
-		default:
-			return
-		}
-	}
+// encoder writes JSON, on one line when indent is empty and otherwise with each member on a line
+// of its own, indented by indent once per level; depth is the number of arrays and objects open.
+type encoder struct {
+	sb     strings.Builder
+	indent string
+	stack  value.Ancestors
+	depth  int
 }
 
-// next skips white space and reports the byte that follows, or 0 at the end.
-func (p *jsonParser) next() byte {
-	p.space()
-	if p.pos < len(p.src) {
-		return p.src[p.pos]
-	}
-	return 0
-}
-
-func (p *jsonParser) value() (value.Value, error) {
-	switch c := p.next(); {
-	case c == '{', c == '[':
-		if p.depth == maxJSONDepth {
-			return nil, &jsonError{fmt.Sprintf("arrays and objects nested deeper than %d levels", maxJSONDepth)}
-		}
-		p.depth++
-		defer func() { p.depth-- }()
-		p.pos++
-		if c == '[' {
-			return p.array()
-		}
-		return p.object()
-	case c == '"':
-		return p.string()
-	case c == '-' || '0' <= c && c <= '9':
-		return p.number()
-	case c == 't':
-		return p.literal("true", true)
-	case c == 'f':
-		return p.literal("false", false)
-	case c == 'n':
-		return p.literal("null", value.Null)
-	}
-	return nil, p.fail("a value")
-}
-
-func (p *jsonParser) literal(word string, v value.Value) (value.Value, error) {
-	for i := 0; i < len(word); i, p.pos = i+1, p.pos+1 {
-		if p.pos == len(p.src) || p.src[p.pos] != word[i] {
-			return nil, p.fail(fmt.Sprintf("%q", word))
-		}
-	}
-	return v, nil
-}
-
-// array reads the elements and the ] after the [.
-func (p *jsonParser) array() (value.Value, error) {
-	var elems []value.Value
-	if p.next() == ']' {
-		p.pos++
-		return value.NewArray(elems), nil
-	}
-	for {
-		v, err := p.value()
-		if err != nil {
-			return nil, err
-		}
-		elems = append(elems, v)
-		switch p.next() {
-		case ',':
-			p.pos++
-		case ']':
-			p.pos++
-			return value.NewArray(elems), nil
-		default:
-			return nil, p.fail("',' or ']' after an array element")
-		}
-	}
-}
-
-// object reads the members and the } after the {. A repeated name is an error, as in Go's
-// encoding/json/v2: readers that disagree on which of its values counts can be told different
-// things by one text.
-func (p *jsonParser) object() (value.Value, error) {
-	m := value.NewMap()
-	if p.next() == '}' {
-		p.pos++
-		return m, nil
-	}
-	for {
-		if p.next() != '"' {
-			return nil, p.fail("a string key")
-		}
-		start := p.pos
-		key, err := p.string()
-		if err != nil {
-			return nil, err
-		}
-		if p.next() != ':' {
-			return nil, p.fail("':' after an object key")
-		}
-		p.pos++
-		v, err := p.value()
-		if err != nil {
-			return nil, err
-		}
-		if !m.Add(key, v) {
-			return nil, &jsonError{fmt.Sprintf("duplicate name %q at %s", key, p.at(start))}
-		}
-		switch p.next() {
-		case ',':
-			p.pos++
-		case '}':
-			p.pos++
-			return m, nil
-		default:
-			return nil, p.fail("',' or '}' after an object member")
-		}
-	}
-}
-
-// number reads -?(0|[1-9][0-9]*)(.[0-9]+)?([eE][+-]?[0-9]+)? as a float64.
-func (p *jsonParser) number() (value.Value, error) {
-	start := p.pos
-	if p.src[p.pos] == '-' {
-		p.pos++
-	}
-	if p.pos < len(p.src) && p.src[p.pos] == '0' {
-		p.pos++
-	} else if err := p.digits(); err != nil {
-		return nil, err
-	}
-	if p.pos < len(p.src) && p.src[p.pos] == '.' {
-		p.pos++
-		if err := p.digits(); err != nil {
-			return nil, err
-		}
-	}
-	if p.pos < len(p.src) && (p.src[p.pos] == 'e' || p.src[p.pos] == 'E') {
-		p.pos++
-		if p.pos < len(p.src) && (p.src[p.pos] == '+' || p.src[p.pos] == '-') {
-			p.pos++
-		}
-		if err := p.digits(); err != nil {
-			return nil, err
-		}
-	}
-	text := p.src[start:p.pos]
-	f, err := strconv.ParseFloat(text, 64)
-	if err != nil {
-		return nil, &jsonError{fmt.Sprintf("number %s is too large for a float64", text)}
-	}
-	return f, nil
-}
-
-// digits reads one or more decimal digits.
-func (p *jsonParser) digits() error {
-	start := p.pos
-	for p.pos < len(p.src) && '0' <= p.src[p.pos] && p.src[p.pos] <= '9' {
-		p.pos++
-	}
-	if p.pos == start {
-		return p.fail("a digit")
-	}
-	return nil
-}
-
-// string reads a string from its opening quote. A \u escape of a surrogate pair is the code point
-// the pair encodes, and a surrogate escape outside a pair, which encodes no text, is an error. A
-// byte that is not UTF-8 is U+FFFD, as it is wherever a string is read.
-func (p *jsonParser) string() (value.Value, error) {
-	p.pos++
-	var sb strings.Builder
-	for {
-		if p.pos >= len(p.src) {
-			return nil, errEndOfJSON
-		}
-		c := p.src[p.pos]
-		switch {
-		case c == '"':
-			p.pos++
-			return sb.String(), nil
-		case c < ' ':
-			return nil, p.fail("a character of a string")
-		case c == '\\':
-			if err := p.escape(&sb); err != nil {
-				return nil, err
-			}
-		case c < utf8.RuneSelf:
-			sb.WriteByte(c)
-			p.pos++
-		default:
-			r, size := utf8.DecodeRuneInString(p.src[p.pos:])
-			sb.WriteRune(r)
-			p.pos += size
-		}
-	}
-}
-
-// escape reads one escape sequence of a string, from its backslash.
-func (p *jsonParser) escape(sb *strings.Builder) error {
-	p.pos++
-	if p.pos >= len(p.src) {
-		return errEndOfJSON
-	}
-	c := p.src[p.pos]
-	p.pos++
-	switch c {
-	case '"', '\\', '/':
-		sb.WriteByte(c)
-	case 'b':
-		sb.WriteByte('\b')
-	case 'f':
-		sb.WriteByte('\f')
-	case 'n':
-		sb.WriteByte('\n')
-	case 'r':
-		sb.WriteByte('\r')
-	case 't':
-		sb.WriteByte('\t')
-	case 'u':
-		start := p.pos - 2
-		r, err := p.hex4()
-		if err != nil {
-			return err
-		}
-		if utf16.IsSurrogate(r) {
-			// A high half pairs with the low half that follows as another \u escape. A text that
-			// ends where the low half could still come is cut short, not wrong.
-			if rest := p.src[p.pos:]; r < 0xDC00 && strings.HasPrefix(rest, `\u`) {
-				p.pos += 2
-				r2, err := p.hex4()
-				if err == errEndOfJSON {
-					return err
-				}
-				if pair := utf16.DecodeRune(r, r2); err == nil && pair != utf8.RuneError {
-					sb.WriteRune(pair)
-					return nil
-				}
-			} else if r < 0xDC00 && len(rest) < 2 && strings.HasPrefix(`\u`, rest) {
-				return errEndOfJSON
-			}
-			return &jsonError{fmt.Sprintf(`unpaired surrogate \u%04x at %s`, r, p.at(start))}
-		}
-		sb.WriteRune(r)
-	default:
-		p.pos--
-		return p.fail(`an escape: one of \" \\ \/ \b \f \n \r \t \u`)
-	}
-	return nil
-}
-
-// hex4 reads the four hex digits of a \u escape.
-func (p *jsonParser) hex4() (rune, error) {
-	var r rune
-	for i := 0; i < 4; i++ {
-		if p.pos >= len(p.src) {
-			return 0, errEndOfJSON
-		}
-		c := p.src[p.pos]
-		switch {
-		case '0' <= c && c <= '9':
-			c -= '0'
-		case 'a' <= c && c <= 'f':
-			c -= 'a' - 10
-		case 'A' <= c && c <= 'F':
-			c -= 'A' - 10
-		default:
-			return 0, p.fail("a hex digit")
-		}
-		r = r<<4 | rune(c)
-		p.pos++
-	}
-	return r, nil
-}
-
-// stringify writes v as JSON, on one line when indent is empty and otherwise with each member on a
-// line of its own, indented by indent once per level. It returns why v has no JSON form, a cycle
-// or a part with none, or "" when it has one.
-func stringify(sb *strings.Builder, v value.Value, stack value.Ancestors, indent string) string {
+// write writes v at f, nil for the value alone. It returns why v has no JSON form, a cycle, a part
+// with none, or a value that does not belong to f, or "" when it has one.
+func (e *encoder) write(f *form, v value.Value) string {
 	switch v.(type) {
 	case *value.Record, *value.Array, *value.Set, *value.Map:
-		if value.Deep(len(stack) + 1) {
-			return stringifyOnFreshStack(sb, v, stack, indent)
+		if value.Deep(e.depth + 1) {
+			var msg string
+			value.OnFreshStack(func() { msg = e.body(f, v) })
+			return msg
 		}
 	}
-	return stringifyBody(sb, v, stack, indent)
+	return e.body(f, v)
 }
 
-// stringifyOnFreshStack is stringifyBody on a fresh goroutine.
-func stringifyOnFreshStack(sb *strings.Builder, v value.Value, stack value.Ancestors, indent string) (msg string) {
-	value.OnFreshStack(func() { msg = stringifyBody(sb, v, stack, indent) })
-	return msg
+// belongs reports whether v belongs to f, a form other than a union, by its kind and tag; ant run
+// trusts the rest, as Reflect.valueOf does.
+func belongs(f *form, v value.Value) bool {
+	switch f.op {
+	case formNull:
+		return v == value.Null
+	case formBool:
+		_, ok := v.(bool)
+		return ok
+	case formInt, formFloat:
+		return value.KindOf(v) == f.kind
+	case formString:
+		_, ok := v.(string)
+		return ok
+	case formPrim, formRaw:
+		t, ok := v.(*value.Tagged)
+		return ok && t.Tag == f.tag
+	case formArray:
+		_, ok := v.(*value.Array)
+		return ok
+	case formSet:
+		_, ok := v.(*value.Set)
+		return ok
+	case formMap:
+		_, ok := v.(*value.Map)
+		return ok
+	case formRecord:
+		r, ok := v.(*value.Record)
+		return ok && r.Tag == f.tag
+	case formTime:
+		t, ok := v.(value.Time)
+		return ok && t.TimeType() == f.tag.Name
+	case formRegex:
+		_, ok := v.(*value.Regex)
+		return ok
+	}
+	return false
 }
 
-// stringifyBody is stringify once it has decided which goroutine to run on.
-func stringifyBody(sb *strings.Builder, v value.Value, stack value.Ancestors, indent string) string {
+// member is the member of the union f that v belongs to, and whether it is written with its name.
+func (f *form) member(v value.Value) (*form, bool) {
+	if r, ok := v.(*value.Record); ok && f.byTag != nil {
+		if m := f.byTag[r.Tag]; m != nil {
+			return m, true
+		}
+	}
+	for _, m := range f.members {
+		if m != nil && belongs(m, v) {
+			return m, false
+		}
+	}
+	return nil, false
+}
+
+// open writes the bracket that opens an array or object.
+func (e *encoder) open(c byte) {
+	e.sb.WriteByte(c)
+	e.depth++
+}
+
+// close writes the bracket that closes an array or object of n members.
+func (e *encoder) close(c byte, n int) {
+	closing(&e.sb, n, e.indent, e.depth)
+	e.depth--
+	e.sb.WriteByte(c)
+}
+
+func (e *encoder) body(f *form, v value.Value) string {
+	sb := &e.sb
+	if f != nil {
+		if f.op == formUnion {
+			m, named := f.member(v)
+			if m == nil {
+				return value.Describe(v) + " does not belong to " + f.name
+			}
+			if named {
+				name := m.tag.Name
+				if len(m.fields) == 0 {
+					writeJSONString(sb, name)
+					return ""
+				}
+				e.open('{')
+				member(sb, 0, e.indent, e.depth)
+				writeJSONString(sb, name)
+				colon(sb, e.indent)
+				if msg := e.write(m, v); msg != "" {
+					return msg
+				}
+				e.close('}', 1)
+				return ""
+			}
+			f = m
+		}
+		if !belongs(f, v) {
+			return value.Describe(v) + " does not belong to " + f.name
+		}
+	}
 	switch x := v.(type) {
 	case int64, int8, int16, int32, uint8, uint16, uint32, uint64:
 		sb.WriteString(value.Render(x))
 	case float64:
-		if msg := writeFloat(sb, x, 64); msg != "" {
-			return msg
-		}
+		return writeFloat(sb, x, 64)
 	case float32:
-		if msg := writeFloat(sb, float64(x), 32); msg != "" {
-			return msg
-		}
+		return writeFloat(sb, float64(x), 32)
 	case string:
 		writeJSONString(sb, x)
 	case bool:
 		sb.WriteString(strconv.FormatBool(x))
 	case *value.Tagged:
-		return stringify(sb, x.Payload, stack, indent)
+		if x.Tag == rawTag {
+			return e.raw(x.Payload.(string))
+		}
+		var base *form
+		if f != nil {
+			base = f.elem
+		}
+		return e.write(base, x.Payload)
 	case *value.Record:
-		if !stack.Enter(x) {
+		if !e.stack.Enter(x) {
 			return "cyclic value"
 		}
-		defer stack.Leave(x)
-		sb.WriteByte('{')
+		defer e.stack.Leave(x)
+		e.open('{')
 		for i, name := range x.Tag.Fields {
-			member(sb, i, indent, len(stack))
+			member(sb, i, e.indent, e.depth)
 			writeJSONString(sb, name)
-			colon(sb, indent)
-			if msg := stringify(sb, x.Get(i), stack, indent); msg != "" {
+			colon(sb, e.indent)
+			var ff *form
+			if f != nil {
+				ff = f.fields[i]
+			}
+			if msg := e.write(ff, x.Get(i)); msg != "" {
 				return msg
 			}
 		}
-		closing(sb, len(x.Tag.Fields), indent, len(stack))
-		sb.WriteByte('}')
+		e.close('}', len(x.Tag.Fields))
 	case *value.Array, *value.Set:
-		if !stack.Enter(x) {
+		if !e.stack.Enter(x) {
 			return "cyclic value"
 		}
-		defer stack.Leave(x)
+		defer e.stack.Leave(x)
 		var xs []value.Value
 		if a, ok := x.(*value.Array); ok {
 			xs = a.Values()
 		} else {
 			xs = x.(*value.Set).Values()
 		}
-		sb.WriteByte('[')
-		for i, e := range xs {
-			member(sb, i, indent, len(stack))
-			if msg := stringify(sb, e, stack, indent); msg != "" {
+		var elem *form
+		if f != nil {
+			elem = f.elem
+		}
+		e.open('[')
+		for i, el := range xs {
+			member(sb, i, e.indent, e.depth)
+			if msg := e.write(elem, el); msg != "" {
 				return msg
 			}
 		}
-		closing(sb, len(xs), indent, len(stack))
-		sb.WriteByte(']')
+		e.close(']', len(xs))
 	case *value.Map:
-		if !stack.Enter(x) {
+		if !e.stack.Enter(x) {
 			return "cyclic value"
 		}
-		defer stack.Leave(x)
-		sb.WriteByte('{')
+		defer e.stack.Leave(x)
+		var elem *form
+		if f != nil {
+			elem = f.elem
+		}
+		e.open('{')
 		names := make(map[string]value.Value, x.Len())
 		entries := x.Entries()
-		for i, e := range entries {
-			member(sb, i, indent, len(stack))
-			name, msg := keyName(e.Key)
+		for i, en := range entries {
+			member(sb, i, e.indent, e.depth)
+			name, msg := keyName(en.Key)
 			if msg != "" {
 				return msg
 			}
 			if first, ok := names[name]; ok {
-				return "map keys " + renderKey(first) + " and " + renderKey(e.Key) + " both give the property name " + strconv.Quote(name)
+				return "map keys " + renderKey(first) + " and " + renderKey(en.Key) + " both give the property name " + strconv.Quote(name)
 			}
-			names[name] = e.Key
+			names[name] = en.Key
 			writeJSONString(sb, name)
-			colon(sb, indent)
-			if msg := stringify(sb, e.Value, stack, indent); msg != "" {
+			colon(sb, e.indent)
+			if msg := e.write(elem, en.Value); msg != "" {
 				return msg
 			}
 		}
-		closing(sb, len(entries), indent, len(stack))
-		sb.WriteByte('}')
+		e.close('}', len(entries))
 	case value.Time:
 		writeJSONString(sb, x.String())
 	case *value.Regex:
@@ -482,6 +293,70 @@ func stringifyBody(sb *strings.Builder, v value.Value, stack value.Ancestors, in
 		return noJSON(v)
 	}
 	return ""
+}
+
+// raw writes the text of a Json.Raw as its tokens, as spelled, with the white space between them
+// following the indent; it returns why the text is not one JSON value.
+func (e *encoder) raw(text string) string {
+	if err := checkJSON(text); err != nil {
+		return "Json.Raw is not JSON: " + err.Error()
+	}
+	sb := &e.sb
+	n := []int{} // the members written so far in each array and object open in the text
+	for i := 0; i < len(text); {
+		switch c := text[i]; c {
+		case ' ', '\t', '\n', '\r':
+			i++
+		case '{', '[':
+			e.open(c)
+			n = append(n, 0)
+			i++
+			if j := skipSpace(text, i); text[j] == '}' || text[j] == ']' {
+				// an empty array or object stays [] or {}
+				n = n[:len(n)-1]
+				e.close(text[j], 0)
+				i = j + 1
+				continue
+			}
+			member(sb, 0, e.indent, e.depth)
+		case '}', ']':
+			e.close(c, 1)
+			n = n[:len(n)-1]
+			i++
+		case ',':
+			n[len(n)-1]++
+			member(sb, n[len(n)-1], e.indent, e.depth)
+			i++
+		case ':':
+			colon(sb, e.indent)
+			i++
+		case '"':
+			j := i + 1
+			for text[j] != '"' {
+				if text[j] == '\\' {
+					j++
+				}
+				j++
+			}
+			sb.WriteString(text[i : j+1])
+			i = j + 1
+		default: // a number or a literal
+			j := i
+			for j < len(text) && !strings.ContainsRune(" \t\n\r,:]}", rune(text[j])) {
+				j++
+			}
+			sb.WriteString(text[i:j])
+			i = j
+		}
+	}
+	return ""
+}
+
+func skipSpace(s string, i int) int {
+	for i < len(s) && (s[i] == ' ' || s[i] == '\t' || s[i] == '\n' || s[i] == '\r') {
+		i++
+	}
+	return i
 }
 
 // member starts the i-th member of an array or object at depth levels down: a comma after the

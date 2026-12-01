@@ -66,7 +66,7 @@ func TestDocCommand(t *testing.T) {
 		{"join", "ant doc: no declaration join; did you mean Path.join or String.join?\n"},
 		{"Json.prase", "ant doc: no declaration Json.prase; did you mean Json.parse?\n"},
 		{"Arry", "ant doc: no declaration Arry; did you mean Array?\n"},
-		{"Json.decode", "ant doc: no declaration Json.decode; ant doc Json lists its members\n"},
+		{"Json.unmarshal", "ant doc: no declaration Json.unmarshal; ant doc Json lists its members\n"},
 		{"percentile", "ant doc: no declaration percentile\n"},
 	}
 	for _, c := range suggestions {

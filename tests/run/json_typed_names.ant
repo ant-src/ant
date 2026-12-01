@@ -1,0 +1,43 @@
+// spec: stdlib Json
+// panics: Json.decode
+// A member of a union of two or more records is written with its declared name, whatever name it
+// is imported under, and two members of one name leave the union with no JSON form, a panic that
+// says where each is declared. A default runs afresh for each record built, after the missing
+// fields are checked, and one that ran is not undone by a later Err.
+import "./lib/geometry.ant" { Point: GeoPoint }
+
+type Label = { text: string }
+type Mark = GeoPoint | Label
+println(Json.encode(type(Array[Mark]), [GeoPoint{ x: 1.0, y: 2.0 }, Label{ text: "a" }]))
+println(Json.decode(`[{"Point": {"x": 1, "y": 2}}, "Label"]`, type(Array[Mark])))
+
+var made = 0
+func next(): int {
+  made += 1
+  made
+}
+type Row = { id: int = next(), name: string }
+println(Json.decode(`[{"name": "a"}, {"name": "b", "id": 9}, {"name": "c"}]`, type(Array[Row])))
+println(made)
+println(Json.decode(`[{"name": "a"}, {}]`, type(Array[Row])))
+println(made)
+
+type Point = { x: int }
+type Scene = { left: Point, right: GeoPoint }
+println(Json.decode(`{"left": {"x": 1}, "right": {"x": 1, "y": 2}}`, type(Scene)))
+type Clash = { shape: Point | GeoPoint }
+Json.decode("{}", type(Clash))
+
+// expect
+// out: geometry init
+// out: [{"Point":{"x":1.0,"y":2.0}},{"Label":{"text":"a"}}]
+// out: Err{ error: Error{ message: "$[1]: missing field text at line 1, column 31", kind: null } }
+// out: Ok{ value: [Row{ id: 1, name: "a" }, Row{ id: 9, name: "b" }, Row{ id: 2, name: "c" }] }
+// out: 2
+// out: Err{ error: Error{ message: "$[1]: missing field name at line 1, column 17", kind: null } }
+// out: 3
+// out: Ok{ value: Scene{ left: Point{ x: 1 }, right: Point{ x: 1.0, y: 2.0 } } }
+// exit: 1
+// err: Json.decode: Clash.shape: two members are named Point, declared at
+// err: json_typed_names.ant:25 and
+// err: lib/geometry.ant:2

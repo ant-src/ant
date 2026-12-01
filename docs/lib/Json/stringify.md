@@ -8,11 +8,13 @@ func Json.stringify[T](value: T, indent: string = ""): string
 ```
 
 Json.stringify returns the compact JSON text of value. Records become objects without their tag,
-sets arrays, and time values strings. It panics with "cyclic value" on a value that contains itself,
-and panics on what has no JSON form: NaN and the infinities, Bytes, which a program writes with
+sets arrays, and time values strings; a [`Json.Raw`](types/Raw.md) is written as its tokens. It
+panics with "cyclic value" on a value that contains itself, and panics on what has no JSON form: NaN
+and the infinities, Bytes, which a program writes with
 [`Encoding.toBase64`](../Encoding/toBase64.md) instead, a function, void, a type, or a reference
 such as a channel or a Random. A map key must be a string or a named primitive over one, which is
-written without its tag; any other key panics, as do two keys that give one property name.
+written without its tag; any other key panics, as do two keys that give one property name. Text that
+[`Json.decode`](decode.md) is to read back is written with [`Json.encode`](encode.md).
 
 With an empty indent the text is one line. Otherwise each member of an array or object is on a line
 of its own, indented by indent once per level, ": " follows a property name, and an empty array or
@@ -129,6 +131,9 @@ println(Json.stringify(d))
 ```text
 {"title":"demo","shapes":[{"radius":1.0},{"side":2.0}]}
 ```
+
+[Json.encode](encode.md) writes each member under its name, so that [Json.decode](decode.md) reads
+it back.
 
 ### Named primitive types
 
@@ -281,19 +286,21 @@ println(<div id="chart" data-points={Json.stringify(points)}></div>)
 
 ### Keep the member of a union
 
-The text drops the tag, so a reader cannot tell the members apart. Add a field that names the
-member:
+The text drops the tag, so a reader cannot tell the members apart. Write with
+[Json.encode](encode.md), which names each member of a union of records:
 
 ```ant
-type Circle = { kind: string = "circle", radius: float64 }
-type Square = { kind: string = "square", side: float64 }
+type Circle = { radius: float64 }
+type Square = { side: float64 }
 type Shape = Circle | Square
 let shapes: Array[Shape] = [Circle{ radius: 1.0 }, Square{ side: 2.0 }]
 println(Json.stringify(shapes))
+println(Json.encode(type(Array[Shape]), shapes))
 ```
 
 ```text
-[{"kind":"circle","radius":1.0},{"kind":"square","side":2.0}]
+[{"radius":1.0},{"side":2.0}]
+[{"Circle":{"radius":1.0}},{"Square":{"side":2.0}}]
 ```
 
 ### Send binary data
@@ -349,12 +356,14 @@ Json.stringify([shared, shared]) // "[[1,2],[1,2]]"
 
 ### Integers read back as floats
 
-`Json.parse` gives every number as a `float64`, so a round trip does not give back an `int`:
+`Json.parse` gives every number as a `float64`, so a round trip does not give back an `int`.
+[Json.decode](decode.md) at the type does:
 
 ```ant
 let text = Json.stringify(Map{ "n": 1 })
-text                      // "{\"n\":1}"
-Json.parse(text).unwrap() // Map{ "n": 1.0 }
+text                                               // "{\"n\":1}"
+Json.parse(text).unwrap()                          // Map{ "n": 1.0 }
+Json.decode(text, type(Map[string, int])).unwrap() // Map{ "n": 1 }
 ```
 
 ### `NaN` and the infinities
@@ -443,6 +452,7 @@ Json.stringify([1], indent: "--")
 
 ## See also
 
-[Json.parse](parse.md) · [Json.Value](types/Value.md) · [String.from](../String/from.md) ·
+[Json.encode](encode.md) · [Json.parse](parse.md) · [Json.decode](decode.md) ·
+[Json.Value](types/Value.md) · [Json.Raw](types/Raw.md) · [String.from](../String/from.md) ·
 [Encoding.toBase64](../Encoding/toBase64.md) · [Reflect](../Reflect/index.md) ·
 [File.write](../File/write.md)

@@ -52,3 +52,12 @@ func TestWriteJSONString(t *testing.T) {
 		}
 	}
 }
+
+// stringify writes v from the value alone into sb, as Json.stringify does, and returns why it has
+// no JSON form.
+func stringify(sb *strings.Builder, v value.Value, _ value.Ancestors, indent string) string {
+	e := &encoder{indent: indent, stack: value.Ancestors{}}
+	msg := e.write(nil, v)
+	sb.WriteString(e.sb.String())
+	return msg
+}

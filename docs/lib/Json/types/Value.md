@@ -9,7 +9,7 @@ type Json.Value = null | bool | float64 | string | Array[Json.Value] | Map[strin
 
 Json.Value is a JSON value: null, a boolean, a number, a string, an array, or an object. Every
 number is a float64; [`Math.toInt`](../../Math/toInt.md) converts one to an int when it is whole and
-in range.
+in range, and [`Json.decode`](../decode.md) at a type with an int field reads the integer exactly.
 
 <!-- end generated -->
 
@@ -22,8 +22,8 @@ in range.
   `null`. `Map.has` tells the two apart.
 - An `Array[string]` or a `Map[string, float64]` is not a `Json.Value`, since type arguments must
   match exactly. A literal written where a `Json.Value` is expected builds one directly.
-- A `Json.Value` is for reading JSON whose shape is not known. [`Json.stringify`](../stringify.md)
-  takes any value, so typed data is written directly, with no conversion.
+- A `Json.Value` is for reading JSON whose shape is not known. For a shape you know, name the type
+  and read with [`Json.decode`](../decode.md), which keeps integers exact.
 
 ## Basic examples
 

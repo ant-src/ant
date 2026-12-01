@@ -3,30 +3,42 @@
 
 # Json
 
-Json converts between JSON text and values. A decoder into records narrows a
-[`Json.Value`](types/Value.md) with is, builds the record, and returns errors with try; one decoder
-for every type walks the type with [`Reflect`](../Reflect/index.md).
+Json converts between JSON text and values. [`Json.decode`](decode.md) reads text into a type the
+program names and [`Json.encode`](encode.md) writes a value so that Json.decode reads it back;
+[`Json.parse`](parse.md) reads any JSON into a [`Json.Value`](types/Value.md) tree, and
+[`Json.stringify`](stringify.md) writes a value with no type named.
 
 <!-- end generated -->
 
 ## Details
 
-- [Json.parse](parse.md) reads text into a [Json.Value](types/Value.md), a union of `null`, `bool`,
-  `float64`, `string`, arrays, and maps. Narrow it with `is` before you index it. Malformed text is
-  an `Err`, not a panic.
-- Every JSON number parses as a `float64`, so `1` reads back as `1.0`. Convert with
-  [Math.toInt](../Math/toInt.md) where you need an `int`.
-- [Json.stringify](stringify.md) takes any value, typed data included: a record becomes an object
+- [Json.decode](decode.md) reads text into a type you name: records with their defaults, arrays,
+  maps, sets, named primitives, time values, and unions. Text that does not fit is an `Err` with the
+  path, the line, and the column.
+- [Json.encode](encode.md) writes a value as its type describes it, so that `Json.decode` reads it
+  back. A record in a union of two or more records is written under its name.
+- [Json.parse](parse.md) reads any JSON into a [Json.Value](types/Value.md), a union of `null`,
+  `bool`, `float64`, `string`, arrays, and maps, for a document whose shape you do not name. Every
+  number is a `float64` there.
+- [Json.stringify](stringify.md) writes any value with no type named: a record becomes an object
   without its tag, a set an array, a time value its string, and a named primitive its payload.
-- `Json.stringify` panics on a value with no JSON form: `NaN`, an infinity, `Bytes`, `Html`, a
-  function, a reference such as a `Mutex`, a value that contains itself, or a map key that is not a
-  `string` or a named primitive over `string`.
-- Json has no typed decoder. Turn a `Json.Value` into records with a function per type that narrows
-  with `is` and returns a `Result`, or write a generic one over [Reflect](../Reflect/index.md).
+- Malformed text is an `Err`, not a panic. A value with no JSON form panics: `NaN`, an infinity,
+  `Bytes`, `Html`, a function, a reference such as a `Mutex`, a value that contains itself. So does
+  a type with no JSON form, given to `Json.decode` or `Json.encode`.
 
 ## Basic examples
 
-Parse JSON text with `Json.parse`:
+Read JSON text into a record with `Json.decode`, and write it back with `Json.encode`:
+
+```ant
+type User = { name: string, age: int, admin: bool = false }
+
+let ann = Json.decode(`{"name": "Ann", "age": 31}`, type(User)).unwrap()
+ann                          // User{ name: "Ann", age: 31, admin: false }
+Json.encode(type(User), ann) // "{\"name\":\"Ann\",\"age\":31,\"admin\":false}"
+```
+
+Parse JSON text of any shape with `Json.parse`:
 
 ```ant
 Json.parse(`{"name": "Ann", "tags": ["admin"]}`) // Ok{ value: Map{ "name": "Ann", "tags": ["admin"] } }
@@ -89,23 +101,28 @@ Json.stringify(failed) // "{\"error\":{\"message\":\"bad\",\"kind\":null}}"
 
 ### Reading
 
+- [Json.decode](decode.md): one JSON text as a value of the type you name, or an `Err` that says
+  where it does not fit
 - [Json.parse](parse.md): one JSON text as a `Json.Value`, or an `Err` that says what went wrong and
   where
 
 ### Writing
 
+- [Json.encode](encode.md): the JSON text of a value as its type describes it, which `Json.decode`
+  reads back
 - [Json.stringify](stringify.md): the JSON text of any value, compact or indented with `indent:`
 
 ### Types
 
 - [Json.Value](types/Value.md): a JSON value of unknown shape, narrowed with `is`
+- [Json.Raw](types/Raw.md): a JSON value kept as its text, to decode once its type is known
 
 ## Applications
 
 ### Load a config file into a record
 
-Read the file, parse it, and build the record, with `try` for each step that can fail and
-[Result.wrapErr](../Result/wrapErr.md) to name the file:
+Read the file and decode it at the record's type, with [Result.wrapErr](../Result/wrapErr.md) to
+name the file. `rejectUnknown: true` catches a misspelled key:
 
 <!-- test: file config.json
 {"name": "api", "port": 8080, "debug": true}
@@ -114,27 +131,9 @@ Read the file, parse it, and build the record, with `try` for each step that can
 ```ant
 type Config = { name: string, port: int, debug: bool = false }
 
-func decodeConfig(v: Json.Value): Result[Config, Error] {
-  if !(v is Map) {
-    return Result.fail("want an object")
-  }
-  let name = v["name"]
-  if !(name is string) {
-    return Result.fail("name: want a string")
-  }
-  let port = v["port"]
-  let n = if port is float64 { Math.toInt(port) } else { null }
-  if n == null {
-    return Result.fail("port: want an integer")
-  }
-  let debug = v["debug"]
-  Result.ok(Config{ name, port: n, debug: debug is bool && debug })
-}
-
 func loadConfig(path: string): Result[Config, Error] {
   let text = try File.read(path)
-  let doc = try Json.parse(text)
-  decodeConfig(doc) | Result.wrapErr(path)
+  Json.decode(text, type(Config), rejectUnknown: true) | Result.wrapErr(path)
 }
 
 println(loadConfig("config.json"))
@@ -172,52 +171,23 @@ Err{ error: Error{ message: "line 2: expected a value, found '}' at line 1, colu
 
 ### Decode nested records with a path in the error
 
-Pass each decoder the path of the value it reads, and extend it for each field and element, so an
-error names the bad value's place in the document:
+`Json.decode` names the place of a value that does not fit:
 
 ```ant
 type Server = { port: int }
 type Fleet = { servers: Array[Server] }
 
-func decodeServer(v: Json.Value, path: string): Result[Server, Error] {
-  if !(v is Map) {
-    return Result.fail("${path}: want an object")
-  }
-  let port = v["port"]
-  let n = if port is float64 { Math.toInt(port) } else { null }
-  if n == null {
-    return Result.fail("${path}.port: want an integer")
-  }
-  Result.ok(Server{ port: n })
-}
-
-func decodeFleet(v: Json.Value, path: string): Result[Fleet, Error] {
-  if !(v is Map) {
-    return Result.fail("${path}: want an object")
-  }
-  let list = v["servers"]
-  if !(list is Array) {
-    return Result.fail("${path}.servers: want an array")
-  }
-  let servers: Array[Server] = []
-  for { index, value } in list.entries() {
-    servers.push(try decodeServer(value, "${path}.servers[${index}]"))
-  }
-  Result.ok(Fleet{ servers })
-}
-
-let doc = Json.parse(`{"servers": [{"port": 80}, {"port": "x"}]}`).unwrap()
-println(decodeFleet(doc, "$"))
+println(Json.decode(`{"servers": [{"port": 80}, {"port": "x"}]}`, type(Fleet)))
 ```
 
 ```text
-Err{ error: Error{ message: "$.servers[1].port: want an integer", kind: null } }
+Err{ error: Error{ message: "$.servers[1].port: want int, got \"x\" at line 1, column 37", kind: null } }
 ```
 
-### Decode a tagged union
+### Decode a union named the way another program names it
 
-JSON has no tags, so a document names the member in a field of its own. Test that field to pick the
-record:
+`Json.decode` reads a union of records written as `{"Circle": {...}}`. A document from elsewhere
+often names the member in a field of its own instead. Read that field, then build the record:
 
 ```ant
 type Circle = { radius: float64 }
@@ -298,12 +268,18 @@ assert(Json.stringify(Point{ x: 1.0, y: 2.0 }) == Json.stringify(Map{ "x": 1.0, 
 
 ### `Json.parse` does not build records
 
-It returns a `Json.Value`, which is not your record type:
+It returns a `Json.Value`, which is not your record type. Use `Json.decode` with the type:
 
 ```ant
 type Config = { name: string, port: int }
 let c: Config = Json.parse(`{"name": "a", "port": 1}`).unwrap()
 // error: cannot use Result[Json.Value, Error] where Result[Config, E] is expected
+```
+
+```ant
+type Config = { name: string, port: int }
+let c = Json.decode(`{"name": "a", "port": 1}`, type(Config)).unwrap()
+c // Config{ name: "a", port: 1 }
 ```
 
 ### A `Json.Value` must be narrowed
@@ -324,15 +300,15 @@ Json.parse(text).unwrap() // Map{ "n": 1.0 }
 ### The tag is lost
 
 `Json.stringify` writes a record without its tag, so the members of an enumeration all write as
-`{}`. Write a string for each member instead:
+`{}`. `Json.encode` writes each under its name:
 
 ```ant
 type Low = {}
 type High = {}
 type Level = Low | High
 let levels: Array[Level] = [Low{}, High{}]
-Json.stringify(levels)                                                // "[{},{}]"
-Json.stringify(levels.map({ if x is Low { "low" } else { "high" } })) // "[\"low\",\"high\"]"
+Json.stringify(levels)                  // "[{},{}]"
+Json.encode(type(Array[Level]), levels) // "[\"Low\",\"High\"]"
 ```
 
 ### Values with no JSON form panic
@@ -354,7 +330,8 @@ Json.parse("{").unwrap() // panic: Result.unwrap on an Err: Error{ message: "une
 
 ## See also
 
-[Json.parse](parse.md) · [Json.stringify](stringify.md) · [Json.Value](types/Value.md) ·
+[Json.decode](decode.md) · [Json.encode](encode.md) · [Json.parse](parse.md) ·
+[Json.stringify](stringify.md) · [Json.Value](types/Value.md) · [Json.Raw](types/Raw.md) ·
 [Math.toInt](../Math/toInt.md) · [Reflect](../Reflect/index.md) · [Csv](../Csv/index.md) ·
 [Encoding.toBase64](../Encoding/toBase64.md) · [Result.wrapErr](../Result/wrapErr.md) ·
 [Errors guide](../../guide/errors.md)

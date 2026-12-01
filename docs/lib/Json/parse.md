@@ -7,9 +7,10 @@
 func Json.parse(text: string): Result[Json.Value, Error]
 ```
 
-Json.parse parses text as one JSON value. It is Err when text is not valid JSON, repeats a name in
-an object, escapes a surrogate outside a pair, nests arrays and objects deeper than 10000 (1000 on
-WebAssembly), or holds a number too large for a float64.
+Json.parse parses text as one JSON value, as Json.decode(text, type(Json.Value)) does. It is Err
+when text is not valid JSON, repeats a name in an object, escapes a surrogate outside a pair, nests
+arrays and objects deeper than 10000 (1000 on WebAssembly), or holds a number too large for a
+float64.
 
 <!-- end generated -->
 
@@ -17,6 +18,8 @@ WebAssembly), or holds a number too large for a float64.
 
 - Every number becomes a `float64`, so `1` parses as `1.0`. Convert one with
   [Math.toInt](../Math/toInt.md) where an `int` is needed.
+- To read JSON into records, name the type and use [Json.decode](decode.md). `Json.parse` is
+  `Json.decode` at `Json.Value`, for a document whose shape you do not name.
 - An object becomes a `Map` with its keys in the order of the text. An object that repeats a name is
   an `Err`, since readers that disagree on which value counts would read one text two ways.
 - White space may surround the value; anything else after it is an `Err`. Comments, trailing commas,
@@ -84,7 +87,7 @@ A number too small for a `float64` rounds to zero; one too large is an `Err`:
 
 ```ant
 Json.parse("1e-400") // Ok{ value: 0.0 }
-Json.parse("1e400")  // Err{ error: Error{ message: "number 1e400 is too large for a float64", kind: null } }
+Json.parse("1e400")  // Err{ error: Error{ message: "$: want float64, got 1e400 at line 1, column 1", kind: null } }
 ```
 
 Text that stops early, and text that goes on after the value, each have their own message:
@@ -131,51 +134,14 @@ Ok{ value: Map{ "name": "api", "port": 8080.0 } }
 true
 ```
 
-Decode a document into records. Narrow each value with `is`, convert numbers with
-[Math.toInt](../Math/toInt.md), and pass a path along so an error says where it is:
+Decode a document into records by naming the type, with [Json.decode](decode.md), rather than
+narrowing the tree by hand:
 
 ```ant
 type Server = { host: string, port: int }
 
-func decodeServer(v: Json.Value, path: string): Result[Server, Error] {
-  if !(v is Map) {
-    return Result.fail("${path}: want an object")
-  }
-  let host = v["host"]
-  if !(host is string) {
-    return Result.fail("${path}.host: want a string")
-  }
-  let port = v["port"]
-  let n = if port is float64 { Math.toInt(port) } else { null }
-  if n == null {
-    return Result.fail("${path}.port: want an integer")
-  }
-  Result.ok(Server{ host, port: n })
-}
-
-func decodeServers(text: string): Result[Array[Server], Error] {
-  let doc = try Json.parse(text)
-  if !(doc is Array) {
-    return Result.fail("$: want an array")
-  }
-  let servers: Array[Server] = []
-  for x in doc.entries() {
-    servers.push(try decodeServer(x.value, "$[${x.index}]"))
-  }
-  Result.ok(servers)
-}
-
-println(decodeServers(`[{"host": "a", "port": 80}, {"host": "b", "port": 8080}]`))
-println(decodeServers(`[{"host": "a", "port": 80}, {"host": "b", "port": 80.5}]`))
-println(decodeServers(`[{"host": "a"}]`))
-println(decodeServers(`{"host": "a"}`))
-```
-
-```text
-Ok{ value: [Server{ host: "a", port: 80 }, Server{ host: "b", port: 8080 }] }
-Err{ error: Error{ message: "$[1].port: want an integer", kind: null } }
-Err{ error: Error{ message: "$[0].port: want an integer", kind: null } }
-Err{ error: Error{ message: "$: want an array", kind: null } }
+Json.decode(`[{"host": "a", "port": 80}]`, type(Array[Server]))   // Ok{ value: [Server{ host: "a", port: 80 }] }
+Json.decode(`[{"host": "a", "port": 80.5}]`, type(Array[Server])) // Err{ error: Error{ message: "$[0].port: want int, got 80.5 at line 1, column 24", kind: null } }
 ```
 
 Sum the numbers of an array, skipping the other values:
@@ -243,10 +209,12 @@ n == 3.0                                        // true
 if n is float64 { Math.toInt(n) } else { null } // 3
 ```
 
-An integer beyond 2^53 loses precision, as every `float64` does:
+An integer beyond 2^53 loses precision, as every `float64` does. [Json.decode](decode.md) at an
+integer type reads every digit:
 
 ```ant
-Json.parse("9007199254740993") // Ok{ value: 9007199254740992.0 }
+Json.parse("9007199254740993")             // Ok{ value: 9007199254740992.0 }
+Json.decode("9007199254740993", type(int)) // Ok{ value: 9007199254740993 }
 ```
 
 A missing key and a key whose value is `null` both index to `null`. Use [Map.has](../Map/has.md) to
@@ -278,6 +246,7 @@ Json.parse("{").unwrap() // panic: Result.unwrap on an Err: Error{ message: "une
 
 ## See also
 
-[Json.stringify](stringify.md) · [Json.Value](types/Value.md) · [Math.toInt](../Math/toInt.md) ·
-[Result.wrapErr](../Result/wrapErr.md) · [try](../../language/keywords/try.md) ·
-[is](../../language/operators/is.md) · [Errors guide](../../guide/errors.md)
+[Json.decode](decode.md) · [Json.stringify](stringify.md) · [Json.Value](types/Value.md) ·
+[Math.toInt](../Math/toInt.md) · [Result.wrapErr](../Result/wrapErr.md) ·
+[try](../../language/keywords/try.md) · [is](../../language/operators/is.md) ·
+[Errors guide](../../guide/errors.md)

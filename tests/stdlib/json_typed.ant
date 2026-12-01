@@ -1,0 +1,123 @@
+// spec: stdlib Json
+// panics: Json.decode; Json.encode
+// Json.decode reads text at a type, Json.encode writes a value as its type describes it: records
+// with their defaults, numbers by the type, unions by the kind of JSON value, two or more records
+// by name, Json.Raw kept as text, and a panic on a type with no JSON form.
+type Debug = {}
+type Info = {}
+type Level = Debug | Info
+type Server = { host: string, port: int = 8080, tags: Array[string] = [] }
+type Config = { name: string, level: Level = Info{}, servers: Array[Server] }
+Json.decode(`{"name": "p", "level": "Debug", "servers": [{"host": "a"}]}`, type(Config)) // => Ok{ value: Config{ name: "p", level: Debug{}, servers: [Server{ host: "a", port: 8080, tags: [] }] } }
+Json.decode(`{"name": "prod", "servers": [{"host": "a", "port": "9000"}]}`, type(Config)) // => Err{ error: Error{ message: "$.servers[0].port: want int, got \"9000\" at line 1, column 52", kind: null } }
+Json.decode(`{"name": "prod", "servers": [{"host": "a", "prot": 9}]}`, type(Config)) is Ok // => true
+Json.decode(`{"name": "prod", "servers": [{"host": "a", "prot": 9}]}`, type(Config), rejectUnknown: true) // => Err{ error: Error{ message: "$.servers[0].prot: unknown field of Server at line 1, column 44", kind: null } }
+Json.decode(`{"name": "p", "servers": [{}]}`, type(Config)) // => Err{ error: Error{ message: "$.servers[0]: missing field host at line 1, column 27", kind: null } }
+Json.decode(`{"name": "p", "servers": {}}`, type(Config)) // => Err{ error: Error{ message: "$.servers: want Array[Server], got an object at line 1, column 26", kind: null } }
+Json.decode(`{"name": "p", "level": "debug", "servers": []}`, type(Config)) // => Err{ error: Error{ message: "$.level: Level has no member named \"debug\" at line 1, column 24", kind: null } }
+Json.encode(type(Config), Config{ name: "p", servers: [Server{ host: "a" }] }) // => "{\"name\":\"p\",\"level\":\"Info\",\"servers\":[{\"host\":\"a\",\"port\":8080,\"tags\":[]}]}"
+Json.encode(type(Array[int]), [1], indent: "  ") // => "[\n  1\n]"
+Json.encode(type(int), 1, indent: "x")           // => panic: Json.encode: the indent must be spaces and tabs, got "x"
+
+// A missing member and null differ; the first missing field in declaration order is reported
+// before any default runs.
+type Person = { nick: string | null, age: int = 0, name: string }
+Json.decode(`{"nick": null, "name": "a"}`, type(Person)) // => Ok{ value: Person{ nick: null, age: 0, name: "a" } }
+Json.decode(`{}`, type(Person))                  // => Err{ error: Error{ message: "$: missing field nick at line 1, column 1", kind: null } }
+Json.decode(`{"nick": "n", "name": "a", "age": null}`, type(Person)) // => Err{ error: Error{ message: "$.age: want int, got null at line 1, column 35", kind: null } }
+
+// A skipped member is still JSON: a repeated name or malformed text inside it is Err, and a
+// number there is checked for its form only. The first fault in the text wins.
+type Head = { method: string }
+Json.decode(`{"method": "x", "unused": 1e400}`, type(Head)) // => Ok{ value: Head{ method: "x" } }
+Json.decode(`{"method": "x", "unused": {"a": 1, "a": 2}}`, type(Head)) // => Err{ error: Error{ message: "duplicate name \"a\" at line 1, column 36", kind: null } }
+Json.decode(`{"method": "x", "method": "y"}`, type(Head)) // => Err{ error: Error{ message: "duplicate name \"method\" at line 1, column 17", kind: null } }
+Json.decode(`{"method": 1, "other": }`, type(Head)) // => Err{ error: Error{ message: "$.method: want string, got 1 at line 1, column 12", kind: null } }
+Json.decode(`{"method": "x"} x`, type(Head))  // => Err{ error: Error{ message: "unexpected text after the JSON value", kind: null } }
+Json.decode(`{"limits": {"max-size": null}}`, type(Map[string, Map[string, int]])) // => Err{ error: Error{ message: "$.limits[\"max-size\"]: want int, got null at line 1, column 25", kind: null } }
+
+// Numbers: an integer type takes digits alone, exactly; a float rounds once from the text.
+Json.decode("9007199254740993", type(int))       // => Ok{ value: 9007199254740993 }
+Json.decode("18446744073709551615", type(uint64)) // => Ok{ value: 18446744073709551615 }
+Json.decode("1.0", type(int))                    // => Err{ error: Error{ message: "$: want int, got 1.0 at line 1, column 1", kind: null } }
+Json.decode("1e3", type(int))                    // => Err{ error: Error{ message: "$: want int, got 1e3 at line 1, column 1", kind: null } }
+Json.decode("[300]", type(Array[int8]))          // => Err{ error: Error{ message: "$[0]: want int8, got 300 at line 1, column 2", kind: null } }
+Json.decode("-0", type(uint64))                  // => Err{ error: Error{ message: "$: want uint64, got -0 at line 1, column 1", kind: null } }
+Json.decode("-0", type(int))                     // => Ok{ value: 0 }
+Json.decode("1", type(float64))                  // => Ok{ value: 1.0 }
+Json.decode("1e400", type(float64))              // => Err{ error: Error{ message: "$: want float64, got 1e400 at line 1, column 1", kind: null } }
+Json.decode("1.7976931348623158e308", type(float64)) is Ok // => true
+Json.decode("1.7976931348623159e308", type(float64)) is Err // => true
+Json.decode("1e-400", type(float64))             // => Ok{ value: 0.0 }
+Json.decode("1e39", type(float32))               // => Err{ error: Error{ message: "$: want float32, got 1e39 at line 1, column 1", kind: null } }
+Json.decode("1.0000000596046447753906250000000000000000001", type(float32)) // => Ok{ value: 1.0000001 }
+Json.decode("\"80\"", type(int))                 // => Err{ error: Error{ message: "$: want int, got \"80\" at line 1, column 1", kind: null } }
+
+// Named primitives, sets, maps keyed by a named primitive, time values and patterns.
+type UserId = string
+Json.decode(`{"u-1": "u-2"}`, type(Map[UserId, UserId])) // => Ok{ value: Map{ UserId("u-1"): UserId("u-2") } }
+Json.decode("[1, 1, 2]", type(Set[int]))         // => Ok{ value: Set.of([1, 2]) }
+Json.decode(`["2026-11-28T09:00:00Z", "PT30S", "30s"]`, type(Array[Time.Instant | Time.Duration])) // => panic: Json.decode: Time.Instant | Time.Duration: Time.Instant and Time.Duration are both read from a JSON string
+Json.decode(`["PT30S", "30s"]`, type(Array[Time.Duration])) // => Ok{ value: [PT30S, PT30S] }
+Json.decode(`"yesterday"`, type(Time.Instant))   // => Err{ error: Error{ message: "$: want Time.Instant, got \"yesterday\" at line 1, column 1", kind: null } }
+Json.decode(`"Europe/Berlin"`, type(Time.Zone))  // => Ok{ value: Europe/Berlin }
+Json.decode(`"/a+\\/b/i"`, type(Regex.Pattern))  // => Ok{ value: /a+\/b/i }
+Json.encode(type(Regex.Pattern), /a\/b/)         // => "\"/a\\\\/b/\""
+
+// Unions by kind; the member that reads the kind is the type wanted when it refuses the value.
+Json.decode("null", type(int | null))            // => Ok{ value: null }
+Json.decode("1.5", type(int | null))             // => Err{ error: Error{ message: "$: want int, got 1.5 at line 1, column 1", kind: null } }
+Json.decode("\"x\"", type(int | null))           // => Err{ error: Error{ message: "$: want int | null, got \"x\" at line 1, column 1", kind: null } }
+Json.decode(`["a", ["b"]]`, type(Array[Array[string] | string])) // => Ok{ value: ["a", ["b"]] }
+Json.decode(`{"a": [1, {"b": null}]}`, type(Json.Value)) // => Ok{ value: Map{ "a": [1.0, Map{ "b": null }] } }
+
+// Two or more records are written with their names, and read by them; the name alone reads a
+// member whose fields all have defaults, the object form a member with none.
+type Circle = { radius: float64 }
+type Rect = { width: float64, height: float64 }
+type Empty = {}
+type Shape = Circle | Rect | Empty
+Json.encode(type(Array[Shape]), [Circle{ radius: 2.0 }, Empty{}]) // => "[{\"Circle\":{\"radius\":2.0}},\"Empty\"]"
+Json.encode(type(Circle | null), Circle{ radius: 2.0 }) // => "{\"radius\":2.0}"
+Json.encode(type(Array[Shape]), [Rect{ width: 1.0, height: 2.0 }], indent: "  ") // => "[\n  {\n    \"Rect\": {\n      \"width\": 1.0,\n      \"height\": 2.0\n    }\n  }\n]"
+Json.decode(`{"Rect": {"width": 1, "height": 2}}`, type(Shape)) // => Ok{ value: Rect{ width: 1.0, height: 2.0 } }
+Json.decode(`{"Empty": {}}`, type(Shape))        // => Ok{ value: Empty{} }
+Json.decode(`{"Square": {"side": 1}}`, type(Shape)) // => Err{ error: Error{ message: "$: Shape has no member named \"Square\" at line 1, column 2", kind: null } }
+Json.decode(`{}`, type(Shape))                   // => Err{ error: Error{ message: "$: want Shape, got an empty object at line 1, column 1", kind: null } }
+Json.decode(`{"Empty": {}, "Rect": {}}`, type(Shape)) // => Err{ error: Error{ message: "$: want Shape, got an object of more than one member at line 1, column 1", kind: null } }
+Json.decode(`"Circle"`, type(Shape))             // => Err{ error: Error{ message: "$: missing field radius at line 1, column 1", kind: null } }
+Json.decode(`{"shape": {"Circle": {"radius": "x"}}}`, type(Map[string, Shape])) // => Err{ error: Error{ message: "$.shape.Circle.radius: want float64, got \"x\" at line 1, column 33", kind: null } }
+type Retry = { times: int = 3 }
+type Stop = { now: bool }
+Json.decode(`["Retry", {"Retry": {"times": 5}}, {"Stop": {"now": true}}]`, type(Array[Retry | Stop])) // => Ok{ value: [Retry{ times: 3 }, Retry{ times: 5 }, Stop{ now: true }] }
+Json.encode(type(Result[int, Error]), Result.err(Error{ message: "gone", kind: Error.NotExist{} })) // => "{\"Err\":{\"error\":{\"message\":\"gone\",\"kind\":\"Error.NotExist\"}}}"
+Json.decode(`{"Ok": {"value": 1}}`, type(Result[int, Error])) // => Ok{ value: Ok{ value: 1 } }
+Json.stringify([Circle{ radius: 2.0 }, Empty{}]) // => "[{\"radius\":2.0},{}]"
+type Node = { value: string, next: Node | null = null }
+Json.decode(`{"value": "a", "next": {"value": "b"}}`, type(Node)) // => Ok{ value: Node{ value: "a", next: Node{ value: "b", next: null } } }
+
+// Json.Raw keeps the text of a value as written; encode and stringify write its tokens.
+type Event = { type: string, data: Json.Raw }
+var events = Result.unwrap(Json.decode(`[{"type": "n", "data": { "value" : 9007199254740993 }}]`, type(Array[Event])))
+events                                           // => [Event{ type: "n", data: Json.Raw("{ \"value\" : 9007199254740993 }") }]
+Json.decode(string(events[0].data), type({ value: int } | null)) // => panic: Json.decode: { value: int } has no JSON form: an anonymous record type has none
+type Counter = { value: int }
+Json.decode(string(events[0].data), type(Counter)) // => Ok{ value: Counter{ value: 9007199254740993 } }
+Json.encode(type(Array[Event]), events)          // => "[{\"type\":\"n\",\"data\":{\"value\":9007199254740993}}]"
+Json.stringify(Json.Raw(" [ 1 , {\"a\" :[ ]} ] "), indent: " ") // => "[\n 1,\n {\n  \"a\": []\n }\n]"
+Json.decode(`{"data": [1,}`, type(Event))        // => Err{ error: Error{ message: "expected a value, found '}' at line 1, column 13", kind: null } }
+Json.encode(type(Json.Raw), Json.Raw("[1,"))     // => panic: Json.encode: Json.Raw is not JSON: unexpected end of JSON input
+Json.stringify(Json.Raw("{} x"))                 // => panic: Json.stringify: Json.Raw is not JSON: unexpected text after the JSON value
+
+// A type with no JSON form panics whatever the text.
+type Upload = { data: Bytes }
+Json.decode("{}", type(Upload))                  // => panic: Json.decode: Upload.data: Bytes has no JSON form
+Json.decode("1", type(UserId | string))          // => panic: Json.decode: UserId | string: UserId and string are both read from a JSON string
+Json.encode(type(Shape | Map[string, int]), Empty{}) // => panic: Json.encode: Shape | Map[string, int]: Circle and Map[string, int] are both read from a JSON object
+Json.decode("{}", type(Map[int, string]))        // => panic: Json.decode: Map[int, string] has no JSON form: a JSON name is a string, and int is not
+Json.decode("1", type(Json.Raw | null))          // => panic: Json.decode: Json.Raw | null: Json.Raw reads every kind of JSON value, null included
+Json.decode("1", type(int | float64))            // => panic: Json.decode: int | float64: int and float64 are both read from a JSON number
+Json.decode("1", type(Shape | string))           // => panic: Json.decode: Shape | string: Circle and string are both read from a JSON string
+Json.decode("1", type(Array[Mutex]))             // => panic: Json.decode: Mutex has no JSON form
+var shapes: Array[Shape] = [Circle{ radius: 1.0 }]
+Json.encode(type(Array[Shape]), shapes)          // => "[{\"Circle\":{\"radius\":1.0}}]"
