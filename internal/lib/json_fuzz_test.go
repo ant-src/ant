@@ -1,6 +1,8 @@
 package lib
 
 import (
+	"bytes"
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -31,6 +33,27 @@ func FuzzJSON(f *testing.F) {
 		}
 		if !value.Equal(v, again) {
 			t.Fatalf("round trip changed %s to %s", value.Render(v), value.Render(again))
+		}
+	})
+}
+
+// FuzzWriteJSONString checks writeJSONString against encoding/json without HTML escaping, whose
+// output it keeps, on any string, valid UTF-8 or not.
+func FuzzWriteJSONString(f *testing.F) {
+	for _, seed := range []string{"", "plain", "q\"b\\", "\n\t\x01\x7f", "é😀  ", "a\xffb\xc3", "\xe2\x80", "�"} {
+		f.Add(seed)
+	}
+	f.Fuzz(func(t *testing.T, s string) {
+		var buf bytes.Buffer
+		enc := json.NewEncoder(&buf)
+		enc.SetEscapeHTML(false)
+		if err := enc.Encode(s); err != nil {
+			t.Fatal(err)
+		}
+		var sb strings.Builder
+		writeJSONString(&sb, s)
+		if want := strings.TrimSuffix(buf.String(), "\n"); sb.String() != want {
+			t.Fatalf("writeJSONString(%q) = %s, want %s", s, sb.String(), want)
 		}
 	})
 }

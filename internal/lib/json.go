@@ -4,6 +4,7 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"ant-lang.org/internal/interp"
 	"ant-lang.org/value"
@@ -77,6 +78,7 @@ type encoder struct {
 	indent string
 	stack  value.Ancestors
 	depth  int
+	num    [24]byte // where an integer is formatted, so that writing one allocates nothing
 }
 
 // write writes v at f, nil for the value alone. It returns why v has no JSON form, a cycle, a part
@@ -194,8 +196,22 @@ func (e *encoder) body(f *form, v value.Value) string {
 		}
 	}
 	switch x := v.(type) {
-	case int64, int8, int16, int32, uint8, uint16, uint32, uint64:
-		sb.WriteString(value.Render(x))
+	case int64:
+		sb.Write(strconv.AppendInt(e.num[:0], x, 10))
+	case int8:
+		sb.Write(strconv.AppendInt(e.num[:0], int64(x), 10))
+	case int16:
+		sb.Write(strconv.AppendInt(e.num[:0], int64(x), 10))
+	case int32:
+		sb.Write(strconv.AppendInt(e.num[:0], int64(x), 10))
+	case uint8:
+		sb.Write(strconv.AppendUint(e.num[:0], uint64(x), 10))
+	case uint16:
+		sb.Write(strconv.AppendUint(e.num[:0], uint64(x), 10))
+	case uint32:
+		sb.Write(strconv.AppendUint(e.num[:0], uint64(x), 10))
+	case uint64:
+		sb.Write(strconv.AppendUint(e.num[:0], x, 10))
 	case float64:
 		return writeFloat(sb, x, 64)
 	case float32:
@@ -462,15 +478,31 @@ func writeFloat(sb *strings.Builder, f float64, bits int) string {
 // writeJSONString writes s as a JSON string: a quote and a backslash escaped, a control character
 // as \n or its kind or else as \u00XX, U+2028 and U+2029 as \u escapes, since JavaScript once
 // read them as line breaks, and every other code point as it is, a byte that is not UTF-8 as
-// U+FFFD.
+// U+FFFD. A run of code points written as they are is copied at once.
 func writeJSONString(sb *strings.Builder, s string) {
 	const hex = "0123456789abcdef"
 	sb.WriteByte('"')
-	for _, r := range s {
-		switch r {
+	start := 0
+	for i := 0; i < len(s); {
+		c := s[i]
+		if c >= ' ' && c != '"' && c != '\\' && c < utf8.RuneSelf {
+			i++
+			continue
+		}
+		size := 1
+		if c >= utf8.RuneSelf {
+			var r rune
+			r, size = utf8.DecodeRuneInString(s[i:])
+			if r != utf8.RuneError && r != '\u2028' && r != '\u2029' {
+				i += size
+				continue
+			}
+		}
+		sb.WriteString(s[start:i])
+		switch c {
 		case '"', '\\':
 			sb.WriteByte('\\')
-			sb.WriteRune(r)
+			sb.WriteByte(c)
 		case '\b':
 			sb.WriteString(`\b`)
 		case '\f':
@@ -481,18 +513,22 @@ func writeJSONString(sb *strings.Builder, s string) {
 			sb.WriteString(`\r`)
 		case '\t':
 			sb.WriteString(`\t`)
-		case '\u2028', '\u2029':
-			sb.WriteString(`\u202`)
-			sb.WriteByte(hex[r&0xF])
 		default:
-			if r < ' ' {
+			switch {
+			case c < ' ':
 				sb.WriteString(`\u00`)
-				sb.WriteByte(hex[r>>4])
-				sb.WriteByte(hex[r&0xF])
-			} else {
-				sb.WriteRune(r)
+				sb.WriteByte(hex[c>>4])
+				sb.WriteByte(hex[c&0xF])
+			case size == 3 && s[i+2] >= 0xA8 && s[i] == 0xE2: // U+2028 or U+2029, E2 80 A8 or A9
+				sb.WriteString(`\u202`)
+				sb.WriteByte(hex[s[i+2]-0xA0])
+			default: // a byte that is not UTF-8, or the encoding of U+FFFD itself
+				sb.WriteRune(utf8.RuneError)
 			}
 		}
+		i += size
+		start = i
 	}
+	sb.WriteString(s[start:])
 	sb.WriteByte('"')
 }
