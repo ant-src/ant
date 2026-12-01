@@ -81,8 +81,7 @@ Map it over several zones, and join the identifiers:
 ["Europe/Stockholm", "asia/tokyo", "-0800"]
   | Array.map({ Time.zone(x).unwrap() })
   | Array.map(Time.zoneId)
-  | String.join(", ")
-// "Europe/Stockholm, Asia/Tokyo, -08:00"
+  | String.join(", ") // "Europe/Stockholm, Asia/Tokyo, -08:00"
 ```
 
 ## Applications

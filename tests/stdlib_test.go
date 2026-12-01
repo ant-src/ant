@@ -93,7 +93,8 @@ func readTable(path, src string) ([]tableInput, error) {
 	var inputs []tableInput
 	var buf []string
 	first := 0
-	for i, line := range strings.Split(src, "\n") {
+	all := strings.Split(src, "\n")
+	for i, line := range all {
 		if len(buf) == 0 {
 			trimmed := strings.TrimSpace(line)
 			if trimmed == "" || strings.HasPrefix(trimmed, "//") {
@@ -102,7 +103,7 @@ func readTable(path, src string) ([]tableInput, error) {
 			first = i + 1
 		}
 		buf = append(buf, line)
-		if ant.Incomplete(strings.Join(buf, "\n")) {
+		if ant.Incomplete(strings.Join(buf, "\n")) || continues(all[i+1:]) {
 			continue
 		}
 		in := tableInput{line: first, last: i + 1}

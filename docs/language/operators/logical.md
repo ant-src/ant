@@ -189,8 +189,7 @@ let orders = [
 
 orders
   | Array.filter({ x.paid && x.total >= 100 })
-  | Array.map({ x.customer })
-// ["Ann"]
+  | Array.map({ x.customer }) // ["Ann"]
 ```
 
 ### Validating input

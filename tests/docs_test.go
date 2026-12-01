@@ -274,7 +274,7 @@ func caseInputs(src string) ([]caseInput, bool) {
 			first = i + 1
 		}
 		buf = append(buf, line)
-		if ant.Incomplete(strings.Join(buf, "\n")) && i < len(lines)-1 {
+		if (ant.Incomplete(strings.Join(buf, "\n")) || continues(lines[i+1:])) && i < len(lines)-1 {
 			continue
 		}
 		in := caseInput{first: first, last: i + 1, src: strings.Join(buf, "\n")}
@@ -295,6 +295,23 @@ func caseInputs(src string) ([]caseInput, bool) {
 		inputs = attachPanics(inputs)
 	}
 	return inputs, any
+}
+
+// continues reports whether the next non-blank line starts with ., ?., |, or else, which continue
+// the expression above it (ant-lang.md section 2, Line endings), so that a case may be a pipeline
+// written one stage per line.
+func continues(rest []string) bool {
+	for _, l := range rest {
+		l = strings.TrimSpace(l)
+		if l == "" {
+			continue
+		}
+		if rest, ok := strings.CutPrefix(l, "else"); ok {
+			return rest == "" || !(rest[0] == '_' || 'a' <= rest[0] && rest[0] <= 'z' || 'A' <= rest[0] && rest[0] <= 'Z' || '0' <= rest[0] && rest[0] <= '9')
+		}
+		return strings.HasPrefix(l, ".") || strings.HasPrefix(l, "?.") || strings.HasPrefix(l, "|")
+	}
+	return false
 }
 
 // valueBelow reports whether a block ends in a bare expression with a comment on its own line

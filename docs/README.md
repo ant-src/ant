@@ -185,7 +185,9 @@ cases or a program.
 An expression followed by a `//` comment is a case: the comment is the value the expression renders
 as inside a container, so a string is quoted: `"ant".toUpper() // "ANT"`. A block with a case is a
 block of cases, like a notebook of inputs and outputs. The block is read as the REPL reads input, so
-a case may span lines; its comment goes at the end of its last line.
+a case may span lines; its comment goes at the end of its last line. A line that starts with `.`,
+`?.`, `|`, or `else` continues the case above it, as in a program, so a pipeline may put one stage
+on each line.
 
 ```ant
 Array.map([1, 2, 3], { x * 2 })        // [2, 4, 6]
