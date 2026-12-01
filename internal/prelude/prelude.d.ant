@@ -3001,9 +3001,9 @@ func Json.parse(text: string): Result[Json.Value, Error]
 // with no fields. An Err names the path, what the type wants, what the text has, and the line and
 // column, as in "$.servers[0].port: want int, got \"80\" at line 1, column 30".
 //
-// It panics on a type with no JSON form, whatever the text: Bytes, a function type, an anonymous
-// record type, a map keyed by anything but a string, a union in which two members read one kind of
-// JSON value, such as UserId | string, and the other types listed in stdlib.md.
+// It panics on a type with no JSON form, whatever the text: Bytes, Html, void, a function type, an
+// anonymous record type, a sync or Reflect type, a map keyed by anything but a string, and a union
+// in which two members read one kind of JSON value, such as UserId | string.
 //
 //     Json.decode("[1, 2]", type(Array[int]))   // Ok{ value: [1, 2] }
 //     Json.decode("[1.5]", type(Array[int]))    // Err{ error: Error{ message: "$[0]: want int, got 1.5 at line 1, column 2", kind: null } }

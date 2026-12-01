@@ -1,4 +1,4 @@
-<!-- status: draft -->
+<!-- status: reviewed -->
 <!-- generated from internal/prelude/prelude.d.ant; ANT_DOCS_UPDATE=1 go test ./tests -run TestDocsReference rewrites it -->
 
 # Json.encode
@@ -19,10 +19,6 @@ It panics where Json.decode does on t, and where Json.stringify does on value.
 
 ## Details
 
-- The type comes first, so an empty array or a `null` checks against it:
-  `Json.encode(type(Array[Shape]), [])`.
-- A record in a union of two or more records is written under its name. The same record in any other
-  slot is written as `Json.stringify` writes it, as an object of its fields.
 - Every field is written, in declaration order, including one that is `null` or equal to its
   default.
 - Each panic message starts `Json.encode: `.
@@ -55,6 +51,23 @@ println(Json.encode(type(Server), Server{ host: "a", tags: ["eu"] }, indent: "  
 
 ## Scope
 
+Numbers are written as `String.from` writes them: an integer in full, a float with `.0` when it is
+integral:
+
+```ant
+Json.encode(type(int), 9007199254740993)       // "9007199254740993"
+Json.encode(type(Array[float64]), [1.0, 1e21]) // "[1.0,1e+21]"
+```
+
+A map is an object, its entries in order. A key that is a named primitive is written without its
+tag:
+
+```ant
+type UserId = string
+
+Json.encode(type(Map[UserId, int]), Map{ UserId("u-1"): 10, UserId("u-2"): 7 }) // "{\"u-1\":10,\"u-2\":7}"
+```
+
 A record in a union of records is written under its name, and one with no fields as its name alone:
 
 ```ant
@@ -65,6 +78,7 @@ type Shape = Circle | Square | Empty
 
 let shapes: Array[Shape] = [Circle{ radius: 2.0 }, Empty{}]
 Json.encode(type(Array[Shape]), shapes) // "[{\"Circle\":{\"radius\":2.0}},\"Empty\"]"
+Json.encode(type(Array[Shape]), [])     // "[]"
 ```
 
 The slot's type decides, not the value. The same `Circle` is bare where nothing else could be there:
@@ -88,7 +102,8 @@ type Config = { name: string, level: Debug | Info = Info{} }
 Json.encode(type(Config), Config{ name: "app" }) // "{\"name\":\"app\",\"level\":\"Info\"}"
 ```
 
-A prelude record is named with its owner, so a `Result` and an error's kind read back:
+A prelude record is written under its declared name, with its owner where it has one: `Ok` and `Err`
+alone, `Error.NotExist` with `Error`:
 
 ```ant
 let failed: Result[int, Error] = Result.err(Error{ message: "gone", kind: Error.NotExist{} })
@@ -147,9 +162,40 @@ println(Json.decode(text, t).unwrap() == log)
 true
 ```
 
+Save and load a value of any type, passing the type along from a generic function:
+
+```ant
+type Todo = { title: string, done: bool = false }
+
+func save[T](path: string, t: Reflect.Type[T], value: T): Result[void, Error] {
+  File.write(path, Json.encode(t, value, indent: "  ") + "\n")
+}
+
+func load[T](path: string, t: Reflect.Type[T]): Result[T, Error] {
+  let text = try File.read(path)
+  Json.decode(text, t) | Result.wrapErr(path)
+}
+
+let t = type(Array[Todo])
+save("todos.json", t, [Todo{ title: "milk" }]).unwrap()
+print(File.read("todos.json").unwrap())
+println(load("todos.json", t))
+```
+
+```text
+[
+  {
+    "title": "milk",
+    "done": false
+  }
+]
+Ok{ value: [Todo{ title: "milk", done: false }] }
+```
+
 ## Properties and relations
 
-[Json.decode](decode.md) at the same type reads the text back:
+[Json.decode](decode.md) at the same type reads the text back to a value `==` to the one written,
+except for a `Time.Duration` and a `Json.Raw`:
 
 ```ant
 type Circle = { radius: float64 }
@@ -172,12 +218,22 @@ assert(Json.encode(type(Server), s) == Json.stringify(s))
 
 ## Possible issues
 
+The type comes first, so a pipe cannot pass the value in. Call `Json.encode` with both:
+
+```ant
+let xs = [1, 2]
+println(xs | Json.encode(type(Array[int])))
+// error: cannot use Array[int] where Reflect.Type[T] is expected
+```
+
 A type with no JSON form panics, whatever the value:
 
 ```ant
 type Upload = { name: string, data: Bytes }
 
 Json.encode(type(Upload), Upload{ name: "a", data: "hi".toBytes() }) // panic: Json.encode: Upload.data: Bytes has no JSON form
+Json.encode(type(Map[int, string]), Map{ 1: "a" })
+// panic: Json.encode: Map[int, string] has no JSON form: a JSON name is a string, and int is not
 ```
 
 A union of two or more records takes strings and objects, so it holds no other member that reads
@@ -202,11 +258,67 @@ old                                            // "{\"radius\":1.0}"
 Json.decode(old, type(Circle | Square | null)) // Err{ error: Error{ message: "$: Circle | Square | null has no member named \"radius\" at line 1, column 2", kind: null } }
 ```
 
+Giving a field to a member with no fields changes how it is written too, from its name to an object.
+Text written before still reads when the new field has a default:
+
+```ant
+type Start = { urgent: bool = false }
+type Stop = {}
+type Command = Start | Stop
+
+Json.encode(type(Command), Start{})   // "{\"Start\":{\"urgent\":false}}"
+Json.decode(`"Start"`, type(Command)) // Ok{ value: Start{ urgent: false } }
+```
+
+A reader that takes every number as a `float64`, as JavaScript and [Json.parse](parse.md) do, rounds
+an integer above 2^53. Write such an id into a `string` field for those readers:
+
+```ant
+type Order = { id: int }
+
+let text = Json.encode(type(Order), Order{ id: 9007199254740993 })
+text             // "{\"id\":9007199254740993}"
+Json.parse(text) // Ok{ value: Map{ "id": 9007199254740992.0 } }
+```
+
+A `Json.Raw` must hold one JSON value:
+
+```ant
+Json.encode(type(Json.Raw), Json.Raw("{")) // panic: Json.encode: Json.Raw is not JSON: unexpected end of JSON input
+```
+
 `NaN` and the infinities have no JSON form:
 
 ```ant
 Json.encode(type(float64), 0.0 / 0.0) // panic: Json.encode: NaN has no JSON form
+Json.encode(type(float64), 1.0 / 0.0) // panic: Json.encode: Infinity has no JSON form
 ```
+
+A value that contains itself has no JSON form:
+
+```ant
+type Node = { name: string, next: Node | null = null }
+
+let a = Node{ name: "a" }
+a.next = a
+println(Json.encode(type(Node), a)) // panic: Json.encode: cyclic value
+```
+
+A `Time.Duration` reads back with its fraction spread, so it is not `==` to the one written:
+
+```ant
+let d = 1500ms
+let text = Json.encode(type(Time.Duration), d)
+println(text)
+println(Json.decode(text, type(Time.Duration)).unwrap() == d)
+```
+
+```text
+"PT1.5S"
+false
+```
+
+Compare durations with `Time.compareDuration`.
 
 ## See also
 

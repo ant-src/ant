@@ -1,4 +1,4 @@
-<!-- status: draft -->
+<!-- status: reviewed -->
 <!-- generated from internal/prelude/prelude.d.ant; ANT_DOCS_UPDATE=1 go test ./tests -run TestDocsReference rewrites it -->
 
 # Json.decode
@@ -16,25 +16,17 @@ records by its name: \{"Circle":\{"radius":1.0\}\}, or "Empty" for one with no f
 the path, what the type wants, what the text has, and the line and column, as in
 "$.servers\[0\].port: want int, got \\"80\\" at line 1, column 30".
 
-It panics on a type with no JSON form, whatever the text: Bytes, a function type, an anonymous
-record type, a map keyed by anything but a string, a union in which two members read one kind of
-JSON value, such as UserId \| string, and the other types listed in stdlib.md.
+It panics on a type with no JSON form, whatever the text: Bytes, Html, void, a function type, an
+anonymous record type, a sync or Reflect type, a map keyed by anything but a string, and a union in
+which two members read one kind of JSON value, such as UserId \| string.
 
 <!-- end generated -->
 
 ## Details
 
-- The type comes as a value: `type(Config)`, or a `Reflect.Type[T]` a generic function was given.
-- A field the object leaves out takes its default. A field with no default must be there, and `null`
-  is a value, not a missing member: `port: int = 8080` refuses `"port": null`.
-- A member that names no field is skipped, unless `rejectUnknown` is `true`. Use `true` for a file a
-  person edits, where a misspelled key would otherwise go unnoticed.
-- Nothing is converted. An integer type takes a number with no fraction and no exponent, exactly;
-  `"80"` is not an `int`, and `1.0` is not one either.
-- A union is read by the kind of JSON value. A union of two or more records is read by the record's
-  name: `{"Circle": {"radius": 1.0}}`, or `"Empty"` for a record with no fields.
-- Text that is not JSON, or does not fit the type, is an `Err`. A type with no JSON form, such as
-  `Bytes` or `UserId | string`, panics on every call.
+- `null` is a value, not a missing member: `port: int = 8080` refuses `"port": null`.
+- The whole text must be JSON, whatever the type: a member no field reads is checked all the same,
+  and an object that repeats a name is an `Err`.
 
 ## Basic examples
 
@@ -59,6 +51,13 @@ Json.decode("255", type(byte))             // Ok{ value: 255 }
 Json.decode("2.5", type(int))              // Err{ error: Error{ message: "$: want int, got 2.5 at line 1, column 1", kind: null } }
 Json.decode("256", type(byte))             // Err{ error: Error{ message: "$: want byte, got 256 at line 1, column 1", kind: null } }
 Json.decode(`"caf\u00e9"`, type(string))   // Ok{ value: "café" }
+Json.decode("80", type(string))            // Err{ error: Error{ message: "$: want string, got 80 at line 1, column 1", kind: null } }
+```
+
+A number too large for a float type is an `Err`, not an infinity:
+
+```ant
+Json.decode("1e400", type(float64)) // Err{ error: Error{ message: "$: want float64, got 1e400 at line 1, column 1", kind: null } }
 ```
 
 A named primitive reads as its base and gets its tag, a map key included:
@@ -132,6 +131,18 @@ Json.decode(`[{"Circle": {"radius": 1}}, "Empty"]`, type(Array[Shape])) // Ok{ v
 Json.decode(`{"Square": {"side": "2"}}`, type(Shape))                   // Err{ error: Error{ message: "$.Square.side: want float64, got \"2\" at line 1, column 21", kind: null } }
 ```
 
+The name alone also reads a member whose fields all have defaults, and the object form reads a
+member with no fields:
+
+```ant
+type Retry = { times: int = 3 }
+type Stop = {}
+type Step = Retry | Stop
+
+Json.decode(`"Retry"`, type(Step))      // Ok{ value: Retry{ times: 3 } }
+Json.decode(`{"Stop": {}}`, type(Step)) // Ok{ value: Stop{} }
+```
+
 An enumeration is a union of records with no fields, so it reads from its names:
 
 ```ant
@@ -140,13 +151,23 @@ type Info = {}
 type Level = Debug | Info
 
 Json.decode(`"Debug"`, type(Level)) // Ok{ value: Debug{} }
-Json.decode(`"debug"`, type(Level)) // Err{ error: Error{ message: "$: Level has no member named \"debug\" at line 1, column 1", kind: null } }
 ```
 
 At `Json.Value` it reads any JSON, as [Json.parse](parse.md) does:
 
 ```ant
 Json.decode(`{"a": [1, true]}`, type(Json.Value)) // Ok{ value: Map{ "a": [1.0, true] } }
+```
+
+Text that is not JSON is an `Err` whatever the type. The message says what was expected and where:
+
+```ant
+type Server = { host: string }
+
+Json.decode(`[1, 2,]`, type(Array[int]))                  // Err{ error: Error{ message: "expected a value, found ']' at line 1, column 7", kind: null } }
+Json.decode(`{"host": "a", "extra": [1, }`, type(Server)) // Err{ error: Error{ message: "expected a value, found '}' at line 1, column 28", kind: null } }
+Json.decode(`{"host": "a"`, type(Server))                 // Err{ error: Error{ message: "unexpected end of JSON input", kind: null } }
+Json.decode(`{"host": "a"} {"host": "b"}`, type(Server))  // Err{ error: Error{ message: "unexpected text after the JSON value", kind: null } }
 ```
 
 In a pipe, the text is the first argument:
@@ -231,11 +252,11 @@ type Rename = { path: string, to: string }
 
 func describe(line: string): Result[string, Error] {
   let head = try Json.decode(line, type(Head))
-  if head.method == "rename" {
-    let call = try Json.decode(line, type(Call[Rename]))
-    return Result.ok("rename ${call.params.path} to ${call.params.to}")
+  if head.method != "rename" {
+    return Result.ok("skip ${head.method}")
   }
-  Result.ok("skip ${head.method}")
+  let call = try Json.decode(line, type(Call[Rename]))
+  Result.ok("rename ${call.params.path} to ${call.params.to}")
 }
 
 println(describe(`{"method": "rename", "params": {"path": "a", "to": "b"}}`))
@@ -256,18 +277,19 @@ type Counter = { value: int }
 type Ratio = { value: float64 }
 
 let body = `[{"type": "counter", "data": {"value": 9007199254740993}}, {"type": "ratio", "data": {"value": 0.5}}]`
-for event in Json.decode(body, type(Array[Event])).unwrap() {
+for event in try Json.decode(body, type(Array[Event])) {
+  let data = string(event.data)
   if event.type == "counter" {
-    println(Json.decode(string(event.data), type(Counter)))
+    println(try Json.decode(data, type(Counter)))
   } else {
-    println(Json.decode(string(event.data), type(Ratio)))
+    println(try Json.decode(data, type(Ratio)))
   }
 }
 ```
 
 ```text
-Ok{ value: Counter{ value: 9007199254740993 } }
-Ok{ value: Ratio{ value: 0.5 } }
+Counter{ value: 9007199254740993 }
+Ratio{ value: 0.5 }
 ```
 
 ## Properties and relations
@@ -314,6 +336,39 @@ Json.decode("5.0", type(int))     // Err{ error: Error{ message: "$: want int, g
 Json.decode("5.0", type(float64)) // Ok{ value: 5.0 }
 ```
 
+A field that may be `null` must still be there unless it has a default:
+
+```ant
+type User = { login: string, nick: string | null }
+
+Json.decode(`{"login": "ann"}`, type(User)) // Err{ error: Error{ message: "$: missing field nick at line 1, column 1", kind: null } }
+```
+
+Give it a default, as in `nick: string | null = null` under [Scope](#scope), when it may be left
+out.
+
+A record alone with `null` reads bare. A second record in the union makes every record read by name:
+
+```ant
+type Circle = { radius: float64 }
+type Rect = { width: float64, height: float64 }
+type Slot = { a: Circle | null }
+type Slot2 = { a: Circle | Rect | null }
+
+Json.decode(`{"a": {"radius": 1}}`, type(Slot))              // Ok{ value: Slot{ a: Circle{ radius: 1.0 } } }
+Json.decode(`{"a": {"radius": 1}}`, type(Slot2))             // Err{ error: Error{ message: "$.a: Circle | Rect | null has no member named \"radius\" at line 1, column 8", kind: null } }
+Json.decode(`{"a": {"Circle": {"radius": 1}}}`, type(Slot2)) // Ok{ value: Slot2{ a: Circle{ radius: 1.0 } } }
+```
+
+An object that repeats a name is an `Err`, even where the type would skip the member, since two
+readers could take different values from it:
+
+```ant
+type Server = { host: string }
+
+Json.decode(`{"host": "a", "id": 1, "id": 2}`, type(Server)) // Err{ error: Error{ message: "duplicate name \"id\" at line 1, column 24", kind: null } }
+```
+
 A name must match exactly, case included. A document that spells an enumeration in lower case reads
 into a `string`:
 
@@ -343,6 +398,14 @@ type Upload = { name: string, data: Bytes }
 Json.decode(`{"name": "a"}`, type(Upload)) // panic: Json.decode: Upload.data: Bytes has no JSON form
 ```
 
+A map keyed by anything but a string has no JSON form, since a JSON name is a string. Key it by
+`string` and convert:
+
+```ant
+Json.decode(`{"1": "a"}`, type(Map[int, string]))    // panic: Json.decode: Map[int, string] has no JSON form: a JSON name is a string, and int is not
+Json.decode(`{"1": "a"}`, type(Map[string, string])) // Ok{ value: Map{ "1": "a" } }
+```
+
 An anonymous record type has no JSON form. Declare a named one:
 
 ```ant
@@ -353,4 +416,4 @@ Json.decode(`{"x": 1}`, type({ x: int })) // panic: Json.decode: { x: int } has 
 
 [Json.encode](encode.md) · [Json.parse](parse.md) · [Json.Raw](types/Raw.md) ·
 [Json.Value](types/Value.md) · [type](../../language/keywords/type.md) ·
-[Reflect](../Reflect/index.md) · [Field defaults](../../guide/records.md)
+[Reflect](../Reflect/index.md) · [Field defaults](../../guide/records.md#field-defaults)
