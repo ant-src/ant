@@ -5,7 +5,6 @@ import (
 	"math"
 	"strconv"
 	"strings"
-	"unicode"
 	"unicode/utf16"
 	"unicode/utf8"
 
@@ -112,9 +111,12 @@ func (d *decoder) pathString() string {
 	return sb.String()
 }
 
+// isIdentifier reports whether s is an Ant identifier: an ASCII letter or _, then ASCII letters,
+// digits, or _ (section 2, Identifiers and keywords).
 func isIdentifier(s string) bool {
-	for i, r := range s {
-		if !(r == '_' || unicode.IsLetter(r) || i > 0 && unicode.IsDigit(r)) {
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !(c == '_' || 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || i > 0 && '0' <= c && c <= '9') {
 			return false
 		}
 	}
@@ -211,7 +213,7 @@ func (d *decoder) value(f *form) (value.Value, error) {
 		return d.number(f)
 	case jsonString:
 		start := d.pos
-		s, err := d.string()
+		s, err := d.keep()
 		if err != nil {
 			return nil, err
 		}
@@ -378,6 +380,9 @@ func (d *decoder) object(f *form) (value.Value, error) {
 		name, at, err := d.name()
 		if err != nil {
 			return nil, err
+		}
+		if d.pos-at == len(name)+2 {
+			name = strings.Clone(name) // a key goes into the result, as keep has it
 		}
 		var key value.Value = name
 		if f.tag != nil {
@@ -698,18 +703,31 @@ func (d *decoder) digits() error {
 	return nil
 }
 
+// keep reads a string that goes into the result: copied when it shares the text's memory, so that
+// a value kept from a large text does not keep the whole text.
+func (d *decoder) keep() (string, error) {
+	start := d.pos
+	s, err := d.string()
+	if err == nil && d.pos-start == len(s)+2 {
+		s = strings.Clone(s) // no escape: a slice of the text
+	}
+	return s, err
+}
+
 // string reads a string from its opening quote. A \u escape of a surrogate pair is the code point
 // the pair encodes, and a surrogate escape outside a pair, which encodes no text, is an error. A
 // byte that is not UTF-8 is U+FFFD, as it is wherever a string is read.
 func (d *decoder) string() (string, error) {
 	d.pos++
 	start := d.pos
-	// The common string has no escape and is UTF-8: it is a slice of the text.
+	// The common string has no escape and is UTF-8: it is the text between the quotes, which shares
+	// the text's memory; keep copies one that goes into the result.
+	ascii := true
 	for d.pos < len(d.src) {
 		c := d.src[d.pos]
 		if c == '"' {
 			s := d.src[start:d.pos]
-			if !utf8.ValidString(s) {
+			if !ascii && !utf8.ValidString(s) {
 				break
 			}
 			d.pos++
@@ -718,6 +736,7 @@ func (d *decoder) string() (string, error) {
 		if c < ' ' || c == '\\' {
 			break
 		}
+		ascii = ascii && c < utf8.RuneSelf
 		d.pos++
 	}
 	d.pos = start

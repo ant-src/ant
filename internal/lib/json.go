@@ -186,8 +186,11 @@ func (e *encoder) body(f *form, v value.Value) string {
 			}
 			f = m
 		}
+		// Outside a union, ant run trusts that v belongs to t, as Reflect.valueOf does (stdlib.md,
+		// Json, Writing): a value of an unchecked program that does not is written from the value
+		// alone, as Json.stringify writes it.
 		if !belongs(f, v) {
-			return value.Describe(v) + " does not belong to " + f.name
+			f = nil
 		}
 	}
 	switch x := v.(type) {

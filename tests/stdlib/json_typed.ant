@@ -35,6 +35,10 @@ Json.decode(`{"method": "x", "method": "y"}`, type(Head)) // => Err{ error: Erro
 Json.decode(`{"method": 1, "other": }`, type(Head)) // => Err{ error: Error{ message: "$.method: want string, got 1 at line 1, column 12", kind: null } }
 Json.decode(`{"method": "x"} x`, type(Head))  // => Err{ error: Error{ message: "unexpected text after the JSON value", kind: null } }
 Json.decode(`{"limits": {"max-size": null}}`, type(Map[string, Map[string, int]])) // => Err{ error: Error{ message: "$.limits[\"max-size\"]: want int, got null at line 1, column 25", kind: null } }
+// A key that is not an ASCII identifier goes in brackets.
+Json.decode(`{"a_1": "x"}`, type(Map[string, int])) // => Err{ error: Error{ message: "$.a_1: want int, got \"x\" at line 1, column 9", kind: null } }
+Json.decode(`{"1a": "x"}`, type(Map[string, int]))  // => Err{ error: Error{ message: "$[\"1a\"]: want int, got \"x\" at line 1, column 8", kind: null } }
+Json.decode(`{"café": "x"}`, type(Map[string, int])) // => Err{ error: Error{ message: "$[\"café\"]: want int, got \"x\" at line 1, column 10", kind: null } }
 
 // Numbers: an integer type takes digits alone, exactly; a float rounds once from the text.
 Json.decode("9007199254740993", type(int))       // => Ok{ value: 9007199254740993 }

@@ -1,0 +1,15 @@
+// spec: stdlib Json; 4 Checking and running
+// panics: Json.encode
+// Json.encode trusts that a value belongs to its type, as Reflect.valueOf does: a value that does
+// not is written from the value alone, as Json.stringify writes it. Only where it picks the member
+// of a union does it need the value's kind or tag, and a value with neither panics there.
+type P = { x: float64 }
+println(Json.encode(type(P), P{ x: 1 }))
+println(Json.encode(type(Array[P]), [P{ x: 2 }, "y"]))
+println(Json.encode(type(int | null), "x"))
+
+// expect
+// out: {"x":1}
+// out: [{"x":2},"y"]
+// exit: 1
+// err: Json.encode: string does not belong to int | null
