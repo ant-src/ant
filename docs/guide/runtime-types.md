@@ -226,12 +226,24 @@ let tree = Result.unwrap(Json.parse(`{"name": "app", "port": 8080}`))
 let config: Config = tree // error: cannot use Json.Value where Config is expected
 ```
 
-A decoder builds the record. There are two ways to write one.
+`Json.decode` builds the record from the text, by the type you name. It fills a field the text
+leaves out from its default, and says where the text does not fit:
+
+```ant
+type Config = { name: string, port: int = 8080 }
+
+Json.decode(`{"name": "app"}`, type(Config))               // Ok{ value: Config{ name: "app", port: 8080 } }
+Json.decode(`{"name": "app", "port": "80"}`, type(Config)) // Err{ error: Error{ message: "$.port: want int, got \"80\" at line 1, column 25", kind: null } }
+```
+
+That is JSON with the library's policy. For another format, or JSON with rules of your own, such as
+a number written as a string, you write the decoder. There are two ways.
 
 ### A function per type
 
-For one or two types, write the function. Narrow the tree with `is`, convert numbers with
-`Math.toInt`, and return an error for input that does not fit:
+For one or two types, write the function. Here it reads a `Json.Value`, with a port that may come as
+a number or a string. Narrow the tree with `is`, convert numbers with `Math.toInt`, and return an
+error for input that does not fit:
 
 ```ant
 type Server = { host: string, port: int }
@@ -241,8 +253,7 @@ func decodeServer(v: Json.Value): Result[Server, Error] {
   let host = v["host"]
   if !(host is string) { return Result.fail("host: want a string") }
   let port = v["port"]
-  if !(port is float64) { return Result.fail("port: want a number") }
-  let n = Math.toInt(port)
+  let n = if port is float64 { Math.toInt(port) } else if port is string { port.toInt() } else { null }
   if n == null { return Result.fail("port: want an integer") }
   Result.ok(Server{ host, port: n })
 }
@@ -253,11 +264,13 @@ func parseServer(text: string): Result[Server, Error] {
 
 println(parseServer(`{"host": "a.example", "port": 8080}`))
 println(parseServer(`{"host": "a.example", "port": "80"}`))
+println(parseServer(`{"host": "a.example", "port": true}`))
 ```
 
 ```text
 Ok{ value: Server{ host: "a.example", port: 8080 } }
-Err{ error: Error{ message: "port: want a number", kind: null } }
+Ok{ value: Server{ host: "a.example", port: 80 } }
+Err{ error: Error{ message: "port: want an integer", kind: null } }
 ```
 
 Every rule is in plain sight, and the checker checks the record literal at the end. The cost is a
@@ -266,7 +279,8 @@ function per type, which you update with every field.
 ### One decoder for every type
 
 For many types, write one decoder that walks the target type with `Reflect.shape` and builds the
-value with the builders. The module below handles records, arrays, `T | null`, named primitives, and
+value with the builders. The walk is the same for any format; the module below reads a `Json.Value`
+so that the example stays short. It handles records, arrays, `T | null`, named primitives, and
 scalars, and reports where in the input a value does not fit:
 
 ```ant [decode.ant]
@@ -378,13 +392,15 @@ println(decodeList(`[{"x": 1, "y": 2}]`, type(Point)))
 Ok{ value: [Point{ x: 1, y: 2 }] }
 ```
 
-Encoding needs this less often. `Json.stringify` already writes a record as an object with its
-fields; walk the value with the readers, as `render` does above, when the format needs a policy of
-its own, such as leaving out fields equal to their defaults.
+Encoding needs this less often. `Json.encode` writes a value as its type describes it; walk the
+value with the readers, as `render` does above, when the format needs a policy of its own, such as
+leaving out fields equal to their defaults.
 
 ## Which to pick
 
 - **Narrow with `is`** when you hold a union and want to act on its members. This is most code.
+- **Name the type to `Json.decode`** to read JSON into your records, and write it with
+  `Json.encode`.
 - **Write a decoder per type** for a few types, or when each type needs its own rules.
 - **Walk `Reflect.shape`** when one piece of code must handle types it does not know in advance: a
   decoder or encoder for a format, a table printer, a configuration loader.
@@ -393,8 +409,8 @@ its own, such as leaving out fields equal to their defaults.
 
 ## Habits from other languages
 
-- **An annotation is not a cast.** TypeScript's `as Config` has no equivalent. A `Json.Value`
-  becomes a `Config` only through code that builds one.
+- **An annotation is not a cast.** TypeScript's `as Config` has no equivalent. JSON text becomes a
+  `Config` through `Json.decode`, and a `Json.Value` only through code that builds one.
 - **`ant run` does not check types.** A program with compile errors runs until an operation cannot
   go on, or to its end. Run `ant check` before you trust a program.
 - **`type(x)` is not `typeof x`.** It takes a type and makes it a value. To ask what a value is, use

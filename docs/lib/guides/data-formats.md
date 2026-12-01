@@ -19,9 +19,11 @@ String.from(<b>{"Tom & Jerry"}</b>)                 // "<b>Tom &amp; Jerry</b>"
 Each one works on values in memory. Read the text with [File.read](../File/read.md) or
 [Http](../Http/index.md) first, and write the result the same way.
 
-- [Json.parse](../Json/parse.md) gives a [Json.Value](../Json/types/Value.md) to narrow with `is`,
-  with every number a `float64`. [Json.stringify](../Json/stringify.md) writes any value that has a
-  JSON form, records included.
+- [Json.decode](../Json/decode.md) reads JSON into a type you name, and
+  [Json.encode](../Json/encode.md) writes a value so that it reads back.
+  [Json.parse](../Json/parse.md) gives a [Json.Value](../Json/types/Value.md) to narrow with `is`,
+  with every number a `float64`, and [Json.stringify](../Json/stringify.md) writes any value that
+  has a JSON form, records included.
 - Every CSV field is a `string`, both ways. Convert numbers yourself.
 - Encoding and Crypto take `Bytes`. Turn text into bytes with
   [String.toBytes](../String/toBytes.md), and back with [String.fromBytes](../String/fromBytes.md).
@@ -33,11 +35,15 @@ Each one works on values in memory. Read the text with [File.read](../File/read.
 
 ### JSON
 
+- [Json.decode](../Json/decode.md): one JSON text as a value of the type you name, or an `Err` that
+  says where it does not fit
+- [Json.encode](../Json/encode.md): the JSON text of a value as its type describes it
 - [Json.parse](../Json/parse.md): one JSON text as a `Json.Value`, or an `Err` that says where it
   went wrong
 - [Json.stringify](../Json/stringify.md): the JSON text of any value, compact or indented with
   `indent:`
 - [Json.Value](../Json/types/Value.md): a JSON value of unknown shape, narrowed with `is`
+- [Json.Raw](../Json/types/Raw.md): a JSON value kept as its text
 
 ### CSV
 
@@ -244,7 +250,12 @@ Crypto.uuid().length() // 36
 Json.parse(Json.stringify(Map{ "n": 1 })) // Ok{ value: Map{ "n": 1.0 } }
 ```
 
-Convert with [Math.toInt](../Math/toInt.md) where you need an `int`.
+Convert with [Math.toInt](../Math/toInt.md) where you need an `int`, or read the text at its type
+with [Json.decode](../Json/decode.md):
+
+```ant
+Json.decode(Json.stringify(Map{ "n": 1 }), type(Map[string, int])) // Ok{ value: Map{ "n": 1 } }
+```
 
 ### `Bytes` and `Html` have no JSON form
 

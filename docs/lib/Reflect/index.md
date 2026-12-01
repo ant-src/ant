@@ -171,11 +171,13 @@ Reflect.makeScalar(Reflect.erase(type(string)), true) // null
 
 ## Applications
 
-### A typed JSON decoder
+### A typed decoder with a policy of its own
 
-Decode JSON into any type the caller names. The decoder walks the erased type, builds each part with
-a builder, and lets the caller's `type(T)` fix the result at the end. It fills a missing field from
-its default, tries union members in order, and reports a leaf that does not fit:
+[Json.decode](../Json/decode.md) reads JSON into any type with the library's policy. A walk of your
+own serves another format, or another policy. This one decodes a `Json.Value` into any type the
+caller names, and tries union members in order, which `Json.decode` does not. It walks the erased
+type, builds each part with a builder, and lets the caller's `type(T)` fix the result at the end. It
+fills a missing field from its default and reports a leaf that does not fit:
 
 ```ant
 type Celsius = float64
