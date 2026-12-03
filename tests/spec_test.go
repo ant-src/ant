@@ -348,7 +348,7 @@ var panicRows = [][]string{
 	{"underscore"},                           // _ read
 	{"library-kind", "library-value"},        // library function: wrong kind; documented case
 	{"var-init"},                             // var read or assigned before its initializer has run
-	{"let-assign"},                           // assignment to a let, a parameter, x, or a for variable
+	{"let-assign"},                           // assignment to a let, a parameter, x, a for variable, or the prelude
 	{"panic"},                                // panic
 	{"assert-kind", "assert"},                // assert: not a bool or not a string; false
 	{"depth"},                                // call depth

@@ -1,0 +1,25 @@
+// spec: 12 Expressions; 12 Runtime panics; 10 Namespaces
+// panics: let-assign
+// The prelude is fixed: assigning one of its names, or a field of one of its namespaces, panics
+// when it is reached, with =, a compound operator, or inside an array destructuring assignment,
+// and leaves the built-in as it was (section 12).
+let message = func(r: Result[void, Panic]): string { if r is Err { r.error.message } else { "no panic" } }
+println(message(Panic.catch({ String.trim = func(s: string): string { "patched" } })))
+println(message(Panic.catch({ Math.PI = 3.0 })))
+println(message(Panic.catch({ Math.PI += 1.0 })))
+println(message(Panic.catch({ [Array.push] = [1] })))
+println(message(Panic.catch({ println = 1 })))
+println(" a ".trim())
+println(Math.PI)
+Path.join = func(parts: Array[string]): string { "redirected" }
+
+// expect
+// out: cannot assign to String.trim: String is a prelude namespace
+// out: cannot assign to Math.PI: Math is a prelude namespace
+// out: cannot assign to Math.PI: Math is a prelude namespace
+// out: cannot assign to Array.push: Array is a prelude namespace
+// out: cannot assign to the prelude name println
+// out: a
+// out: 3.141592653589793
+// exit: 1
+// err: cannot assign to Path.join: Path is a prelude namespace

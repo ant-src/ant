@@ -1171,6 +1171,9 @@ func (g *Goroutine) setField(recv value.Value, name string, v value.Value, pos a
 	if !ok {
 		g.panicf(pos, "%s is not a record, so it has no field %s", value.Describe(recv), name)
 	}
+	if rec.Tag.Namespace { // the prelude is fixed, and every run shares the library's part of it
+		g.panicf(pos, "cannot assign to %s.%s: %s is a prelude namespace", rec.Tag.Name, name, rec.Tag.Name)
+	}
 	if rec.Tag.Fixed != nil && rec.Tag.Fixed[name] { // only a module record has lets
 		g.panicf(pos, "assignment to let name %s of %s", name, rec.Tag.Name)
 	}

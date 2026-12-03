@@ -493,6 +493,29 @@ func TestHostTypeOwner(t *testing.T) {
 	}
 }
 
+// TestPreludeIsFixed: an assignment to a field of a prelude namespace, the standard library's or
+// a host's, panics (section 12, Expressions), so a program cannot replace a built-in for itself
+// or, in the table every run shares, for the program its host runs next.
+func TestPreludeIsFixed(t *testing.T) {
+	kv := ant.Namespace{Name: "Kv", Signatures: "func Kv.get(): string", Funcs: map[string]ant.HostFunc{
+		"get": func(rt ant.Runtime, args []value.Value) (value.Value, error) { return "host", nil },
+	}}
+	for _, target := range []string{"String.trim", "Kv.get"} {
+		ns, _, _ := strings.Cut(target, ".")
+		prog := loadSrc(t, target+` = { "patched" }`, ant.WithNamespace(kv))
+		err := prog.Run(context.Background(), ant.WithStderr(io.Discard))
+		var pe *ant.PanicError
+		if !errors.As(err, &pe) || pe.Message != "cannot assign to "+target+": "+ns+" is a prelude namespace" {
+			t.Errorf("%s = ...: %v", target, err)
+		}
+	}
+	var out strings.Builder
+	next := loadSrc(t, `println(" b ".trim() + Kv.get())`, ant.WithNamespace(kv))
+	if err := next.Run(context.Background(), ant.WithStdout(&out)); err != nil || out.String() != "bhost\n" {
+		t.Errorf("the next program: %v, output %q", err, out.String())
+	}
+}
+
 // TestModuleNamedAfterNamespace: a module record has no namespace (section 5, Calls through .),
 // whatever its file is called, so a call of a name it does not declare is a field miss and does
 // not reach the prelude namespace its file is named after.
