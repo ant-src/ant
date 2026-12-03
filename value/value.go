@@ -344,8 +344,14 @@ type Tag struct {
 	// Fixed holds the fields of a module record bound by let, which no assignment may change;
 	// nil for any other record.
 	Fixed map[string]bool
-	index map[string]int
-	funcs map[string]Value
+	// Module marks the tag of a module record, and Namespace the tag of a prelude namespace's
+	// record, the library's or a host's. Such a record holds declarations and is no value of a
+	// type (section 10, Namespaces), so it has no namespace of its own for a call through a
+	// dot, and no assignment stores into a prelude namespace (section 12, Expressions).
+	Module    bool
+	Namespace bool
+	index     map[string]int
+	funcs     map[string]Value
 }
 
 // NewTag creates a tag. fields is used for record tags only.

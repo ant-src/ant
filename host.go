@@ -159,6 +159,7 @@ func (ns Namespace) build() (value.Value, *ast.File, error) {
 		}
 	}
 	tag := value.NewTag(ns.Name, value.RecordTag, fields)
+	tag.Namespace = true
 	return value.NewRecord(tag, vals), f, nil
 }
 

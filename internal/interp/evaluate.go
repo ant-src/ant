@@ -136,7 +136,9 @@ func frameName(target ast.Node) *ast.Ident {
 // run evaluates c with the values of its names, on a goroutine of the run that no debugger
 // stops. A panic in it is its error.
 func (in *Instance) run(c *compiled, vals []value.Value) (v value.Value, err error) {
-	rec := value.NewRecord(value.NewTag(evalPath, value.RecordTag, c.names), vals)
+	tag := value.NewTag(evalPath, value.RecordTag, c.names)
+	tag.Module = true
+	rec := value.NewRecord(tag, vals)
 	m := &module{m: &loader.Module{Path: evalPath, File: c.file}, path: evalPath, rec: rec, tags: map[string]*value.Tag{}}
 	m.root = &Env{mod: m}
 	g := &Goroutine{in: in}

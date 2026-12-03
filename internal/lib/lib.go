@@ -59,6 +59,7 @@ func namespace(name string, entries ...any) *value.Record {
 		}
 	}
 	tag := value.NewTag(name, value.RecordTag, fields)
+	tag.Namespace = true
 	return value.NewRecord(tag, vals)
 }
 

@@ -555,7 +555,7 @@ func (g *Goroutine) namespaceOf(recv value.Value) value.Value {
 				return ns // a type a prelude namespace declares, Time.Instant or File.Handle
 			}
 		}
-		if ns, ok := prelude[name]; ok && ns != recv {
+		if ns, ok := prelude[name]; ok {
 			return ns
 		}
 		return nil
@@ -565,13 +565,18 @@ func (g *Goroutine) namespaceOf(recv value.Value) value.Value {
 		if x.Tag == value.OkTag || x.Tag == value.ErrTag {
 			return prelude["Result"]
 		}
+		if x.Tag.Module || x.Tag.Namespace {
+			// The field read says what is missing. A module's tag is named by its path, which
+			// is no type's name, though Os.ant reads like one.
+			return nil
+		}
 		if ns := named(x.Tag.Name); ns != nil {
 			return ns
 		}
 		if x.Tag.Body != nil {
 			return x.Tag // a user type, whose tag holds its functions
 		}
-		return nil // a module record or a prelude namespace: the field read says what is missing
+		return nil // a record of no named type
 	case *value.Tagged:
 		if ns := named(x.Tag.Name); ns != nil {
 			return ns

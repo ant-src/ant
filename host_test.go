@@ -493,6 +493,22 @@ func TestHostTypeOwner(t *testing.T) {
 	}
 }
 
+// TestModuleNamedAfterNamespace: a module record has no namespace (section 5, Calls through .),
+// whatever its file is called, so a call of a name it does not declare is a field miss and does
+// not reach the prelude namespace its file is named after.
+func TestModuleNamedAfterNamespace(t *testing.T) {
+	for _, c := range []struct{ file, call string }{{"Os.ant", "platform"}, {"String.ant", "from"}} {
+		prog := loadSrc(t, "import \"./"+c.file+"\" M\nprintln(M.hello())\nprintln(M."+c.call+"())\n",
+			ant.WithSource(c.file, "export func hello(): string { \"mine\" }\n"))
+		var out strings.Builder
+		err := prog.Run(context.Background(), ant.WithStdout(&out), ant.WithStderr(io.Discard))
+		var pe *ant.PanicError
+		if !errors.As(err, &pe) || pe.Message != c.file+" has no field "+c.call || out.String() != "mine\n" {
+			t.Errorf("%s: M.%s(): %v, output %q", c.file, c.call, err, out.String())
+		}
+	}
+}
+
 // TestRecordTags: Runtime.Tag and Program.Tag give the tag the program holds for a record type
 // of the prelude, a host namespace's or the standard library's, so a record the host builds is
 // of that type; a tag the host makes itself is of none.
