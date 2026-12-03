@@ -137,7 +137,7 @@ func frameName(target ast.Node) *ast.Ident {
 // stops. A panic in it is its error.
 func (in *Instance) run(c *compiled, vals []value.Value) (v value.Value, err error) {
 	tag := value.NewTag(evalPath, value.RecordTag, c.names)
-	tag.Module = true
+	tag.Namespace = value.ModuleNamespace
 	rec := value.NewRecord(tag, vals)
 	m := &module{m: &loader.Module{Path: evalPath, File: c.file}, path: evalPath, rec: rec, tags: map[string]*value.Tag{}}
 	m.root = &Env{mod: m}

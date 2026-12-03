@@ -565,7 +565,7 @@ func (g *Goroutine) namespaceOf(recv value.Value) value.Value {
 		if x.Tag == value.OkTag || x.Tag == value.ErrTag {
 			return prelude["Result"]
 		}
-		if x.Tag.Module || x.Tag.Namespace {
+		if x.Tag.Namespace != value.NotNamespace {
 			// The field read says what is missing. A module's tag is named by its path, which
 			// is no type's name, though Os.ant reads like one.
 			return nil
@@ -1171,11 +1171,13 @@ func (g *Goroutine) setField(recv value.Value, name string, v value.Value, pos a
 	if !ok {
 		g.panicf(pos, "%s is not a record, so it has no field %s", value.Describe(recv), name)
 	}
-	if rec.Tag.Namespace { // the prelude is fixed, and every run shares the library's part of it
-		g.panicf(pos, "cannot assign to %s.%s: %s is a prelude namespace", rec.Tag.Name, name, rec.Tag.Name)
-	}
-	if rec.Tag.Fixed != nil && rec.Tag.Fixed[name] { // only a module record has lets
-		g.panicf(pos, "assignment to let name %s of %s", name, rec.Tag.Name)
+	if rec.Tag.Namespace != value.NotNamespace {
+		if rec.Tag.Namespace == value.PreludeNamespace { // fixed, and every run shares the library's part
+			g.panicf(pos, "cannot assign to %s.%s: %s is a prelude namespace", rec.Tag.Name, name, rec.Tag.Name)
+		}
+		if rec.Tag.Fixed[name] { // only a module record has lets
+			g.panicf(pos, "assignment to let name %s of %s", name, rec.Tag.Name)
+		}
 	}
 	if !rec.SetField(name, v) {
 		g.panicf(pos, "%s has no field %s", rec.Tag.Name, name)

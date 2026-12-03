@@ -344,15 +344,22 @@ type Tag struct {
 	// Fixed holds the fields of a module record bound by let, which no assignment may change;
 	// nil for any other record.
 	Fixed map[string]bool
-	// Module marks the tag of a module record, and Namespace the tag of a prelude namespace's
-	// record, the library's or a host's. Such a record holds declarations and is no value of a
-	// type (section 10, Namespaces), so it has no namespace of its own for a call through a
+	// Namespace marks the tag of a record that holds declarations and is no value of a type
+	// (section 10, Namespaces). Such a record has no namespace of its own for a call through a
 	// dot, and no assignment stores into a prelude namespace (section 12, Expressions).
-	Module    bool
-	Namespace bool
+	Namespace NamespaceKind
 	index     map[string]int
 	funcs     map[string]Value
 }
+
+// NamespaceKind says which namespace a record is, when it is one.
+type NamespaceKind uint8
+
+const (
+	NotNamespace     NamespaceKind = iota // a value of a type, or an anonymous record
+	ModuleNamespace                       // a module record
+	PreludeNamespace                      // a namespace of the prelude, the library's or a host's
+)
 
 // NewTag creates a tag. fields is used for record tags only.
 func NewTag(name string, kind TagKind, fields []string) *Tag {
