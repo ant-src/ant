@@ -1,0 +1,10 @@
+// spec: packages 4 Scripts
+// A package that the script does not import itself, and gets through another, is selected as
+// in a project, and a pinned package reads names through its own ant.json: httpx names yaml y
+// and requires 1.4.0.
+import "example.test/httpx@0.4.1" Httpx
+
+println(Httpx.yaml())
+
+// expect
+// out: 1.4.0

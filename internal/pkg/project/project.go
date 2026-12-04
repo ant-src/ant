@@ -164,7 +164,11 @@ func (ps *Packages) Open(o loader.Opening) (loader.Project, *loader.Fault) {
 	if fault != nil {
 		return nil, fault
 	}
-	return &resolver{ps: ps, project: pr}, nil
+	show := o.Show
+	if show == nil {
+		show = func(file string) string { return file }
+	}
+	return &resolver{ps: ps, project: pr, show: show}, nil
 }
 
 // openProject reads a project file and the ant.lock beside it, once until Reset: a command that
@@ -330,6 +334,8 @@ func (ps *Packages) selectFor(pr *project, reqs []pkg.Requirement, command strin
 type resolver struct {
 	ps      *Packages
 	project *project
+	// show gives a file as messages show it.
+	show func(file string) string
 	// failed holds the packages that could not be had, by path and version, so that each is
 	// tried once for a program.
 	failed map[string]*loader.Fault
@@ -364,7 +370,7 @@ func (r *resolver) Resolve(from *pkg.Package, path string, test bool) (string, *
 	case imp.Form == pkg.Pinned && pr.file != "":
 		return "", nil, &loader.ImportError{Code: codes.Import,
 			Msg: fmt.Sprintf("cannot import %q: the program has a project file, %s, which is where its versions are written, so a path is not pinned in an import",
-				path, pr.file),
+				path, r.show(pr.file)),
 			Help: fmt.Sprintf("run `ant add %s@%s` and import the package by its name", imp.Path, imp.Version)}
 	case imp.Form == pkg.Pinned:
 		req, pinned = imp.Pin(), true
@@ -379,7 +385,7 @@ func (r *resolver) Resolve(from *pkg.Package, path string, test bool) (string, *
 		var where, help string
 		switch {
 		case own && pr.manifest != nil:
-			m, where = pr.manifest, "the project file "+pr.file
+			m, where = pr.manifest, "the project file "+r.show(pr.file)
 			if pr.root != nil {
 				where = "the ant.json of " + pr.root.Path
 			} else {

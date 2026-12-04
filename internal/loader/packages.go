@@ -41,6 +41,8 @@ type Opening struct {
 	// Pins lists the pinned imports of the program's own files: its root and what it imports
 	// by relative path, at any depth. A program with a project file is not asked.
 	Pins func() []Pin
+	// Show gives a file as messages show it, for a message that names the project file.
+	Show func(file string) string
 }
 
 // A Project resolves the imports of one program that name a package.
@@ -153,7 +155,7 @@ func (l *loader) locate(key string) *pkg.Package {
 func (l *loader) open() Project {
 	if !l.opened {
 		l.opened = true
-		o := Opening{Dir: l.dir, Root: l.rootKey, Pins: l.pins}
+		o := Opening{Dir: l.dir, Root: l.rootKey, Pins: l.pins, Show: l.show}
 		if o.Root != "" {
 			o.Name = l.rootDisplay
 		}

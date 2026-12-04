@@ -1,0 +1,11 @@
+// spec: packages 1 Packages and ant.json; packages 3 ant.lock
+// {} is a complete ant.json. A project with no dependencies needs no lock, and has no name
+// to import.
+import "yaml" Yaml
+
+println(Yaml.version())
+
+// expect
+// exit: 2
+// err: main.ant:4:
+// err: has no dependency named yaml

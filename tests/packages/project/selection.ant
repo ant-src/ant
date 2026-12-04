@@ -1,0 +1,12 @@
+// spec: packages 2 Versions and selection
+// The project requires yaml 1.2.0 and httpx 0.4.1, and httpx requires yaml 1.4.0. The highest
+// version reached in the line is selected, for the project and for httpx alike.
+import "httpx" Httpx
+import "yaml" Yaml
+
+println(Yaml.version())
+println(Httpx.yaml())
+
+// expect
+// out: 1.4.0
+// out: 1.4.0

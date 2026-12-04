@@ -1,0 +1,7 @@
+//! A file of the project in a directory below its ant.json: it reads names through that file.
+
+import "yaml/node.ant" { Node }
+
+export func shout(n: Node): string { String.toUpper(n.text) + mark() }
+
+func mark(): string { "!" }

@@ -1,0 +1,9 @@
+// spec: packages 5 Loading a program
+// A program that imports no package loads whatever state the project is in: the lock beside
+// this ant.json is out of date.
+import "./lib/local.ant" { greeting }
+
+println(greeting())
+
+// expect
+// out: no packages

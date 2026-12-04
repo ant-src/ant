@@ -19,7 +19,7 @@ import (
 // does not parse by design, and tests/stdlib holds tables the harness reads one input per line,
 // where a line may start with a regular expression literal that the whole file would read as a
 // division (fmt.md section 4.3).
-var corpusDirs = []string{"../../examples", "../../tests/run", "../../tests/unchecked", "../../tests/check", "../../internal/prelude"}
+var corpusDirs = []string{"../../examples", "../../tests/run", "../../tests/unchecked", "../../tests/check", "../../tests/packages", "../../internal/prelude"}
 
 func corpus(t *testing.T) []string {
 	t.Helper()

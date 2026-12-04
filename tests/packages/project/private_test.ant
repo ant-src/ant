@@ -1,0 +1,16 @@
+// spec: 10 Tests
+// A test file reads the private names of the files of its own package, here the project. A
+// private name of another package stays private to it.
+import "yaml" Yaml
+import "./lib/words.ant" Words
+
+test "private" {
+  assert(Words.mark() == "!")
+  assert(Yaml.secret() == 42)
+}
+
+// expect
+// exit: 1
+// err: private_test.ant:9:
+// check: private_test.ant:9:
+// check: secret is not exported by Yaml

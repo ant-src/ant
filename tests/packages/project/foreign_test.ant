@@ -1,0 +1,13 @@
+// spec: 10 Tests
+// A test file is imported only by a test file of its own package: the test file of a package
+// in the store is not the project's to import.
+import "yaml/yaml_test.ant" { parsed }
+
+test "parsed" {
+  assert(parsed() == "x")
+}
+
+// expect
+// exit: 2
+// err: foreign_test.ant:4:
+// err: test file

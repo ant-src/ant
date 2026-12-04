@@ -1,0 +1,11 @@
+// spec: 10 Packages
+// A name that the project file does not have is a load error, though a package of the program
+// has a dependency of that name.
+import "y" Y
+
+println(Y.version())
+
+// expect
+// exit: 2
+// err: undeclared.ant:4:
+// err: has no dependency named y

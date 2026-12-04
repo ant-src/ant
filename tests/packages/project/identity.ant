@@ -1,0 +1,27 @@
+// spec: 10 Packages; packages 2 Versions and selection
+// A module of a package is identified by the package's path, the line of its version and the
+// file. The project names the package yaml and httpx names it y: one module and one set of
+// types. Line 2 of the same package is another module, with a state and types of its own.
+import "httpx" Httpx
+import "yaml" Yaml
+import "yaml/node.ant" { Node }
+import "yaml2" Yaml2
+import "yaml2/node.ant" { Node: Node2 }
+
+println(Yaml.next())
+println(Httpx.next())
+println(Yaml2.next())
+
+let a: Node = Httpx.body("one")
+let b: Node2 = Yaml2.parse("two")
+let both: Array[Node | Node2] = [a, b]
+for n in both {
+  println(if n is Node { "line 1: ${n.text}" } else { "line 2: ${n.text}" })
+}
+
+// expect
+// out: 1
+// out: 2
+// out: 1
+// out: line 1: one
+// out: line 2: two

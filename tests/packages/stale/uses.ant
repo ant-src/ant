@@ -1,0 +1,12 @@
+// spec: packages 3 ant.lock; packages 5 Loading a program
+// The lock beside this ant.json was written when the project required yaml alone, and httpx
+// was added by hand. A program that imports a package does not load. The fault is reported
+// once, about the lock, and found from the two files alone: nothing is fetched for it.
+import "httpx" Httpx
+import "yaml" Yaml
+
+println("${Yaml.version()} ${Httpx.yaml()}")
+
+// expect
+// exit: 2
+// err: ant.lock: the lock is out of date: the requirements changed since it was written; run ant lock

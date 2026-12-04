@@ -1,0 +1,6 @@
+{
+  "dependencies": {
+    "httpx": "example.test/httpx@0.4.1",
+    "yaml": "example.test/yaml@1.2.0"
+  }
+}

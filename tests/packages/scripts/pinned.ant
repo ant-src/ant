@@ -1,0 +1,12 @@
+// spec: 10 Packages; packages 4 Scripts
+// A program with no project file writes the package and its version in the import. Without a
+// file the main file is meant, and a file may follow the version. A pin is exact: the script
+// runs 1.2.0, though the store holds 1.4.0 of the same line.
+import "example.test/yaml@1.2.0" Yaml
+import "example.test/yaml@1.2.0/node.ant" { Node }
+
+let n: Node = Yaml.parse("a")
+println("${Yaml.version()} ${Node.show(n)}")
+
+// expect
+// out: 1.2.0 <a>

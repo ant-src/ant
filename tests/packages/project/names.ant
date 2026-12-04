@@ -1,0 +1,15 @@
+// spec: 10 Packages; packages 1 Packages and ant.json
+// A name is a dependency of the project file. Alone it is the package's main file, and with a
+// file after it that file of the package. A path from ./ is a file of the program, which reads
+// names through the same project file from a directory below it.
+import "yaml" Yaml
+import "yaml/node.ant" { Node }
+import "./lib/words.ant" { shout }
+
+let n: Node = Yaml.parse("a")
+println(Node.show(n))
+println(shout(n))
+
+// expect
+// out: <a>
+// out: A!

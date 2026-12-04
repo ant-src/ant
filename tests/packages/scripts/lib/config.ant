@@ -1,0 +1,5 @@
+//! A file a script imports by relative path: its pins are pins of the program.
+
+import "example.test/yaml@1.4.0" Yaml
+
+export func version(): string { Yaml.version() }

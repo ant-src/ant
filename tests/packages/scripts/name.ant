@@ -1,0 +1,10 @@
+// spec: 10 Packages
+// A name needs a project file to read it through, and this program has none.
+import "yaml" Yaml
+
+println(Yaml.version())
+
+// expect
+// exit: 2
+// err: name.ant:3:
+// err: cannot import "yaml"

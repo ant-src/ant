@@ -1,0 +1,10 @@
+// spec: packages 1 Packages and ant.json
+// A name under devDependencies is imported only from a test file.
+import "golden" Golden
+
+println(Golden.same("a", "a"))
+
+// expect
+// exit: 2
+// err: dev.ant:3:
+// err: golden is a dev dependency, which only a test file imports

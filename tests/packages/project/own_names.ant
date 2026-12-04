@@ -1,0 +1,11 @@
+// spec: 10 Packages
+// A file of a package reads names through the ant.json of its own package: httpx imports "y",
+// a name the project file does not have, and a file of its own by relative path.
+import "httpx" Httpx
+
+println(Httpx.get("/"))
+println(Httpx.yaml())
+
+// expect
+// out: GET /
+// out: 1.4.0

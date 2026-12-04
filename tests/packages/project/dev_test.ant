@@ -1,0 +1,11 @@
+// spec: 10 Tests; packages 1 Packages and ant.json
+// A test file imports a dev dependency, and the packages of the project as any file does.
+import "golden" Golden
+import "yaml" Yaml
+
+test "version" {
+  assert(Golden.same(Yaml.version(), "1.4.0"))
+}
+
+// expect
+// out: ok    1 passed (0.00s)

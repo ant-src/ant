@@ -1,0 +1,21 @@
+// spec: 10 Packages; 8 Catching a panic
+// panics: panic
+// A frame in a file of a package is named by the package, its version and the file, in a
+// caught panic and in the report of one that ends the program, so a trace reads the same on
+// every machine.
+import "httpx" Httpx
+
+let r = Panic.catch({ Httpx.fail() })
+if r is Err {
+  for f in Array.slice(r.error.trace, 0, 2) {
+    println("${f.function} ${f.path}:${f.line}")
+  }
+}
+println(Httpx.fail().text)
+
+// expect
+// out: parse example.test/yaml@1.4.0/yaml.ant:17
+// out: fail example.test/httpx@0.4.1/httpx.ant:16
+// exit: 1
+// err: panic: nothing to parse
+// err: example.test/yaml@1.4.0/yaml.ant:17:

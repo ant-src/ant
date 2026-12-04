@@ -1,0 +1,11 @@
+// spec: packages 3 ant.lock; packages 4 Scripts
+// A lock beside a script has to be in date. This one was written for a pin of 1.2.0, so the
+// script does not load, and the message names the command that writes the lock again.
+import "example.test/yaml@1.4.0" Yaml
+
+println(Yaml.version())
+
+// expect
+// exit: 2
+// err: stale.ant.lock: the lock is out of date
+// err: ant lock stale.ant

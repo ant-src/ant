@@ -1,0 +1,3 @@
+//! A file of the project that imports no package.
+
+export func greeting(): string { "no packages" }

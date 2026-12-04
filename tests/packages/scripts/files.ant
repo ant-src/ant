@@ -1,0 +1,10 @@
+// spec: packages 4 Scripts
+// The pins of a program are those of its root and of what it imports by relative path. Here
+// the two files pin the same version, as two pins of one line must.
+import "example.test/yaml@1.4.0/node.ant" { Node }
+import "./lib/config.ant" Config
+
+println("${Config.version()} ${Node.show(Node{ text: "b" })}")
+
+// expect
+// out: 1.4.0 <b>

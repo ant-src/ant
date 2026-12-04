@@ -21,8 +21,9 @@ import (
 // Every test program starts with a tag line naming the heading or headings of the specification
 // it proves, in the form "// spec: 4 Unions; 10; stdlib Json": a chapter number followed by a
 // subsection heading, a chapter number alone for the chapter's own text, "stdlib" and a
-// namespace of stdlib.md, or "fmt" and a subsection of fmt.md, such as "fmt 4.4 Lists", which
-// the formatter's golden files in internal/format/testdata carry. A program that triggers a runtime panic also carries
+// namespace of stdlib.md, "fmt" and a subsection of fmt.md, such as "fmt 4.4 Lists", which
+// the formatter's golden files in internal/format/testdata carry, or "packages" and a section of
+// packages.md, such as "packages 4 Scripts". A program that triggers a runtime panic also carries
 // "// panics: <key>" naming a row of the chapter 12 table (see panicRows) or a function of
 // chapter 11 or of stdlib.md whose comment says it panics on a value, such as "Array.slice" or "Time.plainDate".
 //
@@ -91,6 +92,20 @@ func fmtHeadings(t *testing.T) []string {
 	for _, line := range readSpec(t, "fmt.md") {
 		if m := sectionLine.FindStringSubmatch(line); m != nil {
 			keys = append(keys, "fmt "+strings.ReplaceAll(m[1], "`", ""))
+		}
+	}
+	return keys
+}
+
+// packagesHeadings returns the tag keys of the sections of packages.md that a program can show,
+// "packages 4 Scripts", with backticks removed: sections 1 to 5. The commands, fetching, the
+// store and the hash of a tree, sections 6 to 9, are tested in internal/pkg and in cmd/ant.
+func packagesHeadings(t *testing.T) []string {
+	t.Helper()
+	var keys []string
+	for _, line := range readSpec(t, "packages.md") {
+		if m := chapterLine.FindStringSubmatch(line); m != nil && m[1] <= "5" {
+			keys = append(keys, "packages "+m[1]+" "+strings.ReplaceAll(m[2], "`", ""))
 		}
 	}
 	return keys
@@ -239,6 +254,7 @@ var pendingSpec = []string{}
 // heading has a tag. Under -v it prints the matrix.
 func TestSpecCoverage(t *testing.T) {
 	headings := append(specHeadings(t), fmtHeadings(t)...)
+	headings = append(headings, packagesHeadings(t)...)
 	known := make(map[string]bool, len(headings))
 	for _, h := range headings {
 		known[h] = true
@@ -253,7 +269,7 @@ func TestSpecCoverage(t *testing.T) {
 				continue
 			}
 			count[tag]++
-			if chapter, _, ok := strings.Cut(tag, " "); ok && chapter != "stdlib" && chapter != "fmt" {
+			if chapter, _, ok := strings.Cut(tag, " "); ok && chapter != "stdlib" && chapter != "fmt" && chapter != "packages" {
 				count[chapter]++
 			}
 		}
