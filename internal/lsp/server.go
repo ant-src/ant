@@ -32,10 +32,15 @@ type Server struct {
 	// load loads the program rooted at path with the open documents' text as sources, for
 	// analysis; nil loads a program with Recover, as an editor needs. A REPL loads a session
 	// input instead (Complete).
-	load  func(path string, sources map[string]string) (*loader.Program, []loader.Diagnostic)
-	caps  ClientCapabilities
-	files map[string]*workspaceFile // the open documents, parsed, by path
-	disk  map[string]*workspaceFile // the files under the workspace folders, parsed, by path
+	load func(path string, sources map[string]string) (*loader.Program, []loader.Diagnostic)
+	// packages finds the packages a program imports, without fetching any, and resetPackages
+	// forgets what it read of the projects, which is read again after every change. With none
+	// an import of a package does not resolve, as in a host that gives programs their sources.
+	packages      loader.Packages
+	resetPackages func()
+	caps          ClientCapabilities
+	files         map[string]*workspaceFile // the open documents, parsed, by path
+	disk          map[string]*workspaceFile // the files under the workspace folders, parsed, by path
 	// walked is what the last walk of the workspace folders found on disk, while diskGen was
 	// walkedGen. It stands while the client watches the files for the server (watching) and
 	// reports no change; otherwise each walk walks again.
@@ -51,15 +56,29 @@ type Server struct {
 	exitCode    int
 }
 
+// An Option configures a server, or the analysis of ant code.
+type Option func(*Server)
+
+// WithPackages lets the programs that are analyzed import packages, through packages, which
+// must not fetch: the language server reads what the store holds, and a package it lacks is an
+// error whose message names ant check. reset, when not nil, forgets what packages read of the
+// projects, so that an ant.json or a lock that changed is read again.
+func WithPackages(packages loader.Packages, reset func()) Option {
+	return func(s *Server) { s.packages, s.resetPackages = packages, reset }
+}
+
 // Serve runs a server over r and w until the client sends exit or the stream ends, logging to
 // logw, and returns the exit status.
-func Serve(ctx context.Context, r io.Reader, w io.Writer, logw io.Writer) int {
+func Serve(ctx context.Context, r io.Reader, w io.Writer, logw io.Writer, opts ...Option) int {
 	s := &Server{
 		conn:  &conn{r: bufio.NewReaderSize(r, 1<<20), w: w},
 		log:   log.New(logw, "ant lsp: ", 0),
 		utf16: true,
 		docs:  map[string]*document{},
 		cache: map[string]*analysis{},
+	}
+	for _, opt := range opts {
+		opt(s)
 	}
 	return s.run(ctx)
 }
@@ -114,11 +133,14 @@ func (s *Server) handle(m *message) (exit bool) {
 		s.initialized = true
 		if s.caps.Workspace.DidChangeWatchedFiles.DynamicRegistration {
 			// The client says when a .ant file changes on disk, so a walk of the workspace
-			// folders stands until then (walk).
+			// folders stands until then (walk), and when a project file or a lock does, which
+			// change what the imports of packages name.
 			s.watching = true
 			s.conn.request(1, "client/registerCapability", map[string]any{"registrations": []map[string]any{{
 				"id": "ant-files", "method": "workspace/didChangeWatchedFiles",
-				"registerOptions": map[string]any{"watchers": []map[string]any{{"globPattern": "**/*.ant"}}},
+				"registerOptions": map[string]any{"watchers": []map[string]any{
+					{"globPattern": "**/*.ant"}, {"globPattern": "**/ant.json"}, {"globPattern": "**/ant.lock"}, {"globPattern": "**/*.ant.lock"},
+				}},
 			}}})
 		}
 		return false

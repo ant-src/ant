@@ -31,6 +31,9 @@ func (s *Server) importable(path string, keep func(name string) bool) []export {
 	for _, f := range files {
 		dir := filepath.Dir(f.doc.path)
 		for _, imp := range f.file.Imports {
+			if !relativeImport(imp.Path) {
+				continue // a package, which imports no file of the workspace
+			}
 			target := filepath.Clean(filepath.Join(dir, filepath.FromSlash(imp.Path)))
 			importers[target] = append(importers[target], f.doc.path)
 		}
@@ -87,6 +90,13 @@ func (s *Server) importable(path string, keep func(name string) bool) []export {
 	return out
 }
 
+// relativeImport reports whether an import path names a file relative to the importing one:
+// its first segment is . or .. (section 10, Packages). Any other names a package.
+func relativeImport(p string) bool {
+	first, _, _ := strings.Cut(p, "/")
+	return first == "." || first == ".."
+}
+
 // importPath is the path an import in the module at from writes for the module at to: relative,
 // with forward slashes, and starting with ./ or ../ (section 10).
 func importPath(from, to string) string {
@@ -111,7 +121,7 @@ func (s *Server) importUse(d *document, f *ast.File, e export, use Range) (strin
 	dir := filepath.Dir(d.path)
 	var list *ast.Import
 	for _, imp := range f.Imports {
-		if filepath.Clean(filepath.Join(dir, filepath.FromSlash(imp.Path))) != target {
+		if !relativeImport(imp.Path) || filepath.Clean(filepath.Join(dir, filepath.FromSlash(imp.Path))) != target {
 			continue
 		}
 		if imp.Namespace != "" {

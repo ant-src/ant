@@ -34,7 +34,7 @@ func start(t *testing.T, files map[string]string) *client {
 }
 
 // startWith is start for a client with the given capabilities.
-func startWith(t *testing.T, files map[string]string, caps ClientCapabilities) *client {
+func startWith(t *testing.T, files map[string]string, caps ClientCapabilities, opts ...Option) *client {
 	t.Helper()
 	dir := t.TempDir()
 	for name, text := range files {
@@ -51,7 +51,7 @@ func startWith(t *testing.T, files map[string]string, caps ClientCapabilities) *
 	_ = serverR
 	c := &client{t: t, w: clientW, msgs: make(chan *message, 100), done: make(chan int, 1), workdir: dir, utf16: true}
 	go func() {
-		c.done <- Serve(context.Background(), toServer, fromServer, io.Discard)
+		c.done <- Serve(context.Background(), toServer, fromServer, io.Discard, opts...)
 		fromServer.Close()
 	}()
 	go func() {

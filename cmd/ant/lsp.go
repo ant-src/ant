@@ -13,5 +13,5 @@ func lspCommand(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(args) != 0 {
 		return usageError(stderr, "lsp", "takes no arguments")
 	}
-	return lsp.Serve(context.Background(), stdin, stdout, stderr)
+	return lsp.Serve(context.Background(), stdin, stdout, stderr, analysisPackages())
 }

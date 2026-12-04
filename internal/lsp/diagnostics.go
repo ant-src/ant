@@ -25,6 +25,13 @@ func (s *Server) publish(d *document) {
 	a := s.analyze(d)
 	out := []Diagnostic{}
 	root := a.module().File
+	if a.module().Pkg != nil {
+		// A file of a package in the store, opened from a program that uses it: it is not the
+		// user's to change, so nothing is reported for it.
+		version := d.version
+		s.conn.notify("textDocument/publishDiagnostics", PublishDiagnosticsParams{URI: d.uri, Version: &version, Diagnostics: out})
+		return
+	}
 	for _, dg := range a.diags {
 		if dg.Path == root.Path {
 			out = append(out, s.lspDiagnostic(a, a.diagRange(root.Path, dg.Pos, dg.End), dg))

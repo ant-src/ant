@@ -4,11 +4,14 @@
 package pkgtest
 
 import (
+	"crypto/sha256"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"ant-lang.org/internal/pkg"
 )
 
 // Host is the host the repositories are fetched from: the package at Host/name is the
@@ -110,4 +113,43 @@ func (r *Repos) Tag(name, version string, files map[string]string) {
 	}
 	r.Commit(name, all)
 	r.Git(name, "tag", "-f", "v"+version)
+}
+
+// Fill enters a version of a package into the store in dir from files, each a path mapped to
+// its text, as a fetch would, and returns the hash of the tree: a store filled in advance, for
+// a test that runs no git. A file ant.json of "{}" is added when there is none.
+func Fill(t testing.TB, dir, path, version string, files map[string]string) string {
+	t.Helper()
+	all := map[string]string{pkg.ManifestName: "{}\n"}
+	for p, text := range files {
+		all[p] = text
+	}
+	sums := map[string][sha256.Size]byte{}
+	for p, text := range all {
+		sums[p] = sha256.Sum256([]byte(text))
+	}
+	hash := pkg.Hash(sums)
+	// the directory of the tree, as the store names it (packages.md section 8)
+	digits, err := pkg.HashHex(hash)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tree := filepath.Join(dir, filepath.FromSlash(pkg.Escape(path))+"@"+pkg.Escape(version)+"-"+digits)
+	for p, text := range all {
+		dest := filepath.Join(tree, filepath.FromSlash(p))
+		if err := os.MkdirAll(filepath.Dir(dest), 0o777); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(dest, []byte(text), 0o444); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return hash
+}
+
+// Lock is the text of a lock for the requirements, which holds the lines given: each a path, a
+// version and a hash.
+func Lock(reqs []pkg.Requirement, lines ...pkg.Locked) string {
+	pkg.Sort(lines)
+	return string(pkg.FormatLock(pkg.Digest(reqs), lines))
 }

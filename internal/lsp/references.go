@@ -383,6 +383,12 @@ func (s *Server) prepareRename(p *TextDocumentPositionParams) (any, *rpcError) {
 	if err := renamable(t.obj); err != nil {
 		return nil, err
 	}
+	if a.aliasAt(t) == nil && t.obj.Kind != check.Module {
+		// a name declared in a package, where its import does not give it a name of its own
+		if err := a.stored(a.pathOf(t.obj)); err != nil {
+			return nil, err
+		}
+	}
 	return s.rng(d, t.from, t.to), nil
 }
 
@@ -494,7 +500,22 @@ func (s *Server) renameAt(a *analysis, t *target, name string) ([]renameEdit, *r
 			}
 		}
 	}
+	for _, e := range edits {
+		if err := e.a.stored(e.path); err != nil {
+			return nil, err
+		}
+	}
 	return edits, nil
+}
+
+// stored says why a name in the module at path cannot be renamed, when the module is a file of
+// a package in the store: its files are not the program's to change.
+func (a *analysis) stored(path string) *rpcError {
+	if m := a.modules[path]; m != nil && m.Pkg != nil {
+		return &rpcError{Code: codeInvalidParams, Message: fmt.Sprintf(
+			"the rename would change %s, a file of the package %s in the store of packages", m.Name, m.Pkg.Path)}
+	}
+	return nil
 }
 
 // reachesImporters reports whether renaming o changes other modules: an export, or a
@@ -635,8 +656,12 @@ func (s *Server) importers(path, skip string) []*document {
 	for _, f := range s.workspaceFiles() {
 		for _, imp := range f.file.Imports {
 			target := filepath.FromSlash(imp.Path)
-			if !filepath.IsAbs(target) {
+			switch {
+			case filepath.IsAbs(target): // an import a session keeps, by the path of its module
+			case relativeImport(imp.Path):
 				target = filepath.Join(filepath.Dir(f.doc.path), target)
+			default:
+				continue // a package, which imports no file of the workspace
 			}
 			k := key(target)
 			importedBy[k] = append(importedBy[k], f)

@@ -169,6 +169,9 @@ func (s *Store) Fetch(path, version, want string) (*pkg.Package, error) {
 		}
 		return nil, fmt.Errorf("cannot fetch %s %s: %w", path, version, err)
 	}
+	if s.Dir == "" && !s.Offline {
+		return fail(errors.New("there is no directory for the store of packages: set ANT_STORE to one"))
+	}
 	r, err := s.remote(path)
 	if err != nil {
 		return fail(err)
@@ -182,6 +185,9 @@ func (s *Store) Fetch(path, version, want string) (*pkg.Package, error) {
 	if err := os.MkdirAll(filepath.Join(s.Dir, "tmp"), 0o777); err != nil {
 		return fail(err)
 	}
+	s.state.mu.Lock()
+	s.state.absent = false
+	s.state.mu.Unlock()
 	tmp, err := os.MkdirTemp(filepath.Join(s.Dir, "tmp"), "")
 	if err != nil {
 		return fail(err)

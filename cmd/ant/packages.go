@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"ant-lang.org"
+	"ant-lang.org/internal/lsp"
 	"ant-lang.org/internal/pkg"
 	proj "ant-lang.org/internal/pkg/project"
 	"ant-lang.org/internal/pkg/store"
@@ -20,6 +21,14 @@ import (
 func withStore() ant.Option {
 	dir, _ := ant.DefaultStore() // with none, a package is an error when a program imports one
 	return ant.WithStore(dir)
+}
+
+// analysisPackages lets ant lsp and ant code read the packages a program imports from the store
+// without fetching any: a package the store lacks is an error whose message names ant check.
+func analysisPackages() lsp.Option {
+	dir, _ := store.DefaultDir()
+	ps := proj.New(store.New(dir)).Offline()
+	return lsp.WithPackages(ps, ps.Reset)
 }
 
 // packagesCommand is ant add, ant remove, ant update and ant lock: the four commands that write

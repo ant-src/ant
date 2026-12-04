@@ -40,7 +40,17 @@ func Serve(ctx context.Context, in io.Reader, out, log io.Writer) int {
 // stdin file are then paths in fsys, with or without a leading slash, and the environment is
 // the launch's env alone. A nil fsys is the operating system.
 func ServeFS(ctx context.Context, fsys fs.FS, in io.Reader, out, log io.Writer) int {
-	s := &server{r: bufio.NewReader(in), w: out, log: log, fsys: fsys, lines1: true, cols1: true}
+	return serve(ctx, fsys, nil, in, out, log)
+}
+
+// ServePackages is Serve for programs that import packages, which are found through packages
+// and fetched when the store lacks them (spec/packages.md section 5).
+func ServePackages(ctx context.Context, packages loader.Packages, in io.Reader, out, log io.Writer) int {
+	return serve(ctx, nil, packages, in, out, log)
+}
+
+func serve(ctx context.Context, fsys fs.FS, packages loader.Packages, in io.Reader, out, log io.Writer) int {
+	s := &server{r: bufio.NewReader(in), w: out, log: log, fsys: fsys, packages: packages, lines1: true, cols1: true}
 	s.out = batch.New(outputDelay, func(category string, p []byte) { s.sendOutput(category, string(p)) })
 	s.ctx, s.cancel = context.WithCancel(ctx)
 	defer s.cancel()
@@ -82,6 +92,8 @@ type server struct {
 	out *batch.Writer // the program's standard output and error, sent in batches
 
 	fsys fs.FS // where the program's modules are; nil is the operating system
+	// packages finds the packages a program imports; nil loads none
+	packages loader.Packages
 
 	wmu sync.Mutex // one writer at a time
 	seq int
@@ -342,7 +354,7 @@ func (s *server) launch(raw json.RawMessage) error {
 			return err
 		}
 	}
-	prog, diags := loader.Load(program, loader.Config{Mode: parser.Program, FS: s.fsys})
+	prog, diags := loader.Load(program, loader.Config{Mode: parser.Program, FS: s.fsys, Packages: s.packages})
 	if len(diags) > 0 {
 		msgs := make([]string, len(diags))
 		for i, d := range diags {

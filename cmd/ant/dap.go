@@ -5,6 +5,8 @@ import (
 	"io"
 
 	"ant-lang.org/internal/dap"
+	proj "ant-lang.org/internal/pkg/project"
+	"ant-lang.org/internal/pkg/store"
 )
 
 // dapCommand is ant dap: it serves the Debug Adapter Protocol on
@@ -13,5 +15,9 @@ func dapCommand(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(args) != 0 {
 		return usageError(stderr, "dap", "takes no arguments")
 	}
-	return dap.Serve(context.Background(), stdin, stdout, stderr)
+	// A program that is debugged takes its packages from the store, as one that is run does.
+	dir, _ := store.DefaultDir()
+	st := store.New(dir)
+	st.Log = stderr
+	return dap.ServePackages(context.Background(), proj.New(st), stdin, stdout, stderr)
 }

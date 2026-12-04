@@ -242,3 +242,26 @@ func TestPackagesREPL(t *testing.T) {
 		t.Errorf("stderr:\n%s", errOut.String())
 	}
 }
+
+// TestPackagesCode: ant code reads a package from the store as the language server does, goes
+// to a file of the store, and never fetches.
+func TestPackagesCode(t *testing.T) {
+	packagesWorld(t, map[string]string{"main.ant": "import \"yaml\" Yaml\n\nprintln(Yaml.version())\n"})
+	antLine(t, 0, "add", "example.test/yaml@1.2.0")
+	out, errOut := antLine(t, 0, "code", "def", "main.ant:3:14")
+	if !strings.Contains(out, filepath.Join("example.test", "yaml@1.2.0-")) || !strings.Contains(out, "yaml.ant:5:") || errOut != "" {
+		t.Errorf("ant code def: stdout %q, stderr %q", out, errOut)
+	}
+	if out, _ := antLine(t, 0, "code", "type", "main.ant:3:14"); !strings.Contains(out, "func version(): string") {
+		t.Errorf("ant code type: %q", out)
+	}
+	if _, errOut := antLine(t, 1, "code", "rename", "main.ant:3:14", "v"); !strings.Contains(errOut, "in the store of packages") {
+		t.Errorf("ant code rename of a function of a package: %q", errOut)
+	}
+	// with an empty store nothing is fetched, and the answer says what is missing
+	t.Setenv("ANT_STORE", filepath.Join(t.TempDir(), "store"))
+	status, out, errOut := antRun("code def main.ant:3:14")
+	if status == 0 || strings.Contains(errOut, "fetching") || !strings.Contains(out+errOut, "ant check") {
+		t.Errorf("ant code def with an empty store: status %d, stdout %q, stderr %q", status, out, errOut)
+	}
+}

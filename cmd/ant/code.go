@@ -106,7 +106,7 @@ func codeCommand(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return c.fail(&lsp.CodeError{Code: "usage", Message: err.Error() + "\n" + c.usage()})
 	}
-	an, err := lsp.NewCode(*root)
+	an, err := lsp.NewCode(*root, analysisPackages())
 	if err != nil {
 		return c.fail(&lsp.CodeError{Code: "usage", Message: "-root: " + err.Error()})
 	}

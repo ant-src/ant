@@ -12,6 +12,7 @@ import (
 	"ant-lang.org/internal/check"
 	"ant-lang.org/internal/loader"
 	"ant-lang.org/internal/lsp/htmldata"
+	"ant-lang.org/internal/pkg"
 	"ant-lang.org/internal/token"
 	"ant-lang.org/internal/types"
 	"ant-lang.org/parser"
@@ -62,7 +63,7 @@ func Complete(cfg loader.Config, path, text string, off int) []CompletionItem {
 
 // completeText is Complete for a client with the given capabilities.
 func completeText(cfg loader.Config, path, text string, off int, caps ClientCapabilities) []CompletionItem {
-	s := &Server{docs: map[string]*document{}, cache: map[string]*analysis{}, caps: caps}
+	s := &Server{docs: map[string]*document{}, cache: map[string]*analysis{}, caps: caps, packages: cfg.Packages}
 	s.load = func(p string, sources map[string]string) (*loader.Program, []loader.Diagnostic) {
 		c := cfg
 		c.Mode, c.Recover = parser.Program, true
@@ -1139,9 +1140,10 @@ func (c *completer) importNames() bool {
 		for _, n := range imp.Names {
 			given[n.Name] = true
 		}
-		// A test file may import every declaration, exported or not (section 10, Tests).
+		// A test file may import every declaration of a module of its own package, exported
+		// or not (section 10, Tests).
 		offered := mi.Exports
-		if parser.IsTestFile(c.a.module().File.Path) {
+		if root := c.a.module(); parser.IsTestFile(root.File.Path) && (root.Pkg == m.Pkg || root.Pkg != nil && m.Pkg != nil && root.Pkg.Dir == m.Pkg.Dir) {
 			offered = mi.Decls
 		}
 		for _, o := range offered {
@@ -1154,28 +1156,37 @@ func (c *completer) importNames() bool {
 	return false
 }
 
-// importPaths completes the path of an import: the .ant files and directories at the path
-// typed so far, relative to the document.
+// importPaths completes the path of an import (section 10, Packages). Before its first / it
+// offers ./ and ../, the .ant files and the directories beside the document, written from ./,
+// and the names the project file gives its dependencies. After ./ or ../ it offers the .ant
+// files and directories at the path typed so far, relative to the document.
 func (c *completer) importPaths(t *token.Token) {
 	typed := c.d.text[t.Off+1 : c.off]
-	dir := path.Dir(typed)
-	if typed == "" || !strings.HasPrefix(typed, ".") && !strings.HasPrefix(typed, "/") {
-		dir = "."
-	}
 	base := filepath.Dir(c.d.path)
-	full := filepath.Join(base, filepath.FromSlash(dir))
-	if path.IsAbs(dir) {
-		full = filepath.FromSlash(dir)
-	}
-	entries, err := os.ReadDir(full)
-	if err != nil {
-		return
-	}
-	// the name being completed: after the last / of the path, or the whole path
-	from := t.Off + 1 + strings.LastIndexByte(typed, '/') + 1
-	if typed == "" {
+	first, _, more := strings.Cut(typed, "/")
+	if !more {
+		from := t.Off + 1
 		c.addReplacing(CompletionItem{Label: "./", Kind: ItemFolder}, from)
 		c.addReplacing(CompletionItem{Label: "../", Kind: ItemFolder}, from)
+		c.importEntries(base, "./", from)
+		for _, dep := range c.s.dependencies(c.d.path) {
+			c.addReplacing(CompletionItem{Label: dep.name, Kind: ItemModule, Detail: dep.req}, from)
+		}
+		return
+	}
+	if first != "." && first != ".." {
+		return // a file of a package
+	}
+	// the name being completed: after the last / of the path
+	c.importEntries(filepath.Join(base, filepath.FromSlash(path.Dir(typed))), "", t.Off+1+strings.LastIndexByte(typed, '/')+1)
+}
+
+// importEntries offers the .ant files and the directories of dir, each written after prefix,
+// in place of the source from byte offset from.
+func (c *completer) importEntries(dir, prefix string, from int) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
 	}
 	for _, e := range entries {
 		name := e.Name()
@@ -1184,11 +1195,51 @@ func (c *completer) importPaths(t *token.Token) {
 		}
 		switch {
 		case e.IsDir():
-			c.addReplacing(CompletionItem{Label: name + "/", Kind: ItemFolder, InsertText: name + "/", CommitCharacters: []string{"/"}}, from)
-		case strings.HasSuffix(name, ".ant") && filepath.Join(full, name) != c.d.path:
-			c.addReplacing(CompletionItem{Label: name, Kind: ItemFile}, from)
+			c.addReplacing(CompletionItem{Label: prefix + name + "/", Kind: ItemFolder, InsertText: prefix + name + "/", CommitCharacters: []string{"/"}}, from)
+		case strings.HasSuffix(name, ".ant") && filepath.Join(dir, name) != c.d.path:
+			c.addReplacing(CompletionItem{Label: prefix + name, Kind: ItemFile}, from)
 		}
 	}
+}
+
+// dependency is a name the project file gives a package, and the requirement it names.
+type dependency struct{ name, req string }
+
+// dependencies lists the names a document may import packages by: those of the project file of
+// its directory, with the dev dependencies for a test file.
+func (s *Server) dependencies(docPath string) []dependency {
+	if s.packages == nil {
+		return nil
+	}
+	dir, err := filepath.Abs(filepath.Dir(docPath))
+	if err != nil {
+		return nil
+	}
+	if real, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = real
+	}
+	if _, _, stored := s.packages.Locate(filepath.Join(dir, filepath.Base(docPath))); stored {
+		return nil // a file of a package reads names through its own ant.json
+	}
+	file := s.packages.ProjectFile(dir)
+	if file == "" {
+		return nil
+	}
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return nil
+	}
+	m, err := pkg.ParseManifest(data, pkg.OfProject)
+	if err != nil {
+		return nil
+	}
+	var out []dependency
+	for _, name := range m.Names() {
+		if req, dev := m.Lookup(name); !dev || parser.IsTestFile(docPath) {
+			out = append(out, dependency{name, req.String()})
+		}
+	}
+	return out
 }
 
 // ---- markup

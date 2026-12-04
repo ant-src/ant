@@ -33,6 +33,9 @@ func (s *Server) analyze(doc *document) *analysis {
 	if s.cacheGen != s.gen {
 		s.cache = map[string]*analysis{}
 		s.cacheGen = s.gen
+		if s.resetPackages != nil {
+			s.resetPackages() // a project file or a lock may have changed too
+		}
 	}
 	if a, ok := s.cache[doc.uri]; ok {
 		return a
@@ -98,7 +101,9 @@ func (s *Server) loadProgram(path string, sources map[string]string) (*loader.Pr
 	if s.load != nil {
 		return s.load(path, sources)
 	}
-	return loader.Load(path, loader.Config{Mode: parser.Program, Recover: true, Sources: sources})
+	// A failure of a step of loading with packages is shown at each import it leaves
+	// unresolved, since a diagnostic about an ant.json or a lock would not be seen.
+	return loader.Load(path, loader.Config{Mode: parser.Program, Recover: true, Sources: sources, Packages: s.packages, AtImports: true})
 }
 
 // module is the root's module.

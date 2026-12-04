@@ -31,7 +31,7 @@ type Code struct {
 }
 
 // NewCode makes the analysis of ant code for the workspace under root.
-func NewCode(root string) (*Code, error) {
+func NewCode(root string, opts ...Option) (*Code, error) {
 	abs, err := filepath.Abs(root)
 	if err != nil {
 		return nil, err
@@ -44,6 +44,9 @@ func NewCode(root string) (*Code, error) {
 		return nil, fmt.Errorf("%s is not a directory", root)
 	}
 	s := &Server{log: log.New(io.Discard, "", 0), docs: map[string]*document{}, cache: map[string]*analysis{}, roots: []string{abs}}
+	for _, opt := range opts {
+		opt(s)
+	}
 	return &Code{s: s}, nil
 }
 
@@ -466,6 +469,43 @@ func (c *Code) named(loc string) (*spot, *CodeError) {
 	return sp, nil
 }
 
+// unloaded is the import of the module at path that binds name and did not load, or nil.
+func (a *analysis) unloaded(path, name string) *ast.Import {
+	f := a.file(path)
+	if f == nil {
+		return nil
+	}
+	for _, imp := range f.Imports {
+		if imp.Module >= 0 {
+			continue
+		}
+		if imp.Namespace == name {
+			return imp
+		}
+		for _, n := range imp.Names {
+			if n.Alias == name {
+				return imp
+			}
+		}
+	}
+	return nil
+}
+
+// whyNot says, after a colon, why an import of the module at path did not load, as the loader
+// reported it at the import, or "": a package that the store lacks is an answer that names
+// ant check, which fetches it.
+func (a *analysis) whyNot(path string, imp *ast.Import) string {
+	if imp == nil {
+		return ""
+	}
+	for _, d := range a.diags {
+		if d.Path == path && !d.Warning && (d.Pos == imp.Pos || d.Pos == imp.PathPos) {
+			return ": " + d.Msg
+		}
+	}
+	return ""
+}
+
 // nameText is the name a target spans, as written.
 func (a *analysis) nameText(t *target) string {
 	d := a.doc(t.path)
@@ -484,7 +524,7 @@ func (c *Code) Def(loc string) (CodeLoc, string, *CodeError) {
 	a, t := sp.a, sp.t
 	if t.imp != nil {
 		if t.imp.Module < 0 || t.imp.Module >= len(a.prog.Modules) {
-			return CodeLoc{}, "", codeErr("not-found", "cannot read the module %q", t.imp.Path)
+			return CodeLoc{}, "", codeErr("not-found", "cannot read the module %q%s", t.imp.Path, a.whyNot(t.path, t.imp))
 		}
 		m := a.prog.Modules[t.imp.Module]
 		start := ast.Pos{Line: 1, Col: 1}
@@ -492,7 +532,7 @@ func (c *Code) Def(loc string) (CodeLoc, string, *CodeError) {
 	}
 	path, from, to, ok := a.declRange(t.obj)
 	if !ok {
-		return CodeLoc{}, "", codeErr("not-found", "%s has no declaration", t.obj.Name)
+		return CodeLoc{}, "", codeErr("not-found", "%s has no declaration%s", t.obj.Name, a.whyNot(t.path, a.unloaded(t.path, t.obj.Name)))
 	}
 	if path == "" {
 		path = a.pathOf(t.obj)
@@ -697,7 +737,7 @@ func (c *Code) Type(loc string) (TypeResult, *CodeError) {
 		head, doc := a.describeAt(t)
 		return TypeResult{Kind: t.obj.Kind.String(), Text: head, Doc: doc, Loc: a.codeLoc(t.path, t.from, t.to)}, nil
 	case t != nil:
-		return TypeResult{}, codeErr("not-found", "%s has no type the checker could tell", a.nameText(t))
+		return TypeResult{}, codeErr("not-found", "%s has no type the checker could tell%s", a.nameText(t), a.whyNot(t.path, a.unloaded(t.path, a.nameText(t))))
 	}
 	tok, ok := tokenAt(sp.d, sp.pos)
 	switch {

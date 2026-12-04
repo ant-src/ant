@@ -34,10 +34,12 @@ type Store struct {
 type state struct {
 	mu      sync.Mutex
 	real    string             // Dir with its links resolved, once it exists
+	absent  bool               // Dir did not exist when last looked for
 	remotes map[string]*remote // the address and the tags of each package asked for, until Reset
 }
 
-// New is a store in dir.
+// New is a store in dir. With "" for dir it holds nothing and fetches nothing: a machine with
+// no directory for it.
 func New(dir string) *Store { return &Store{Dir: dir, state: &state{}} }
 
 // DefaultDir is the store of the ant command: ANT_STORE, or ant/store in the user's directory
@@ -64,7 +66,7 @@ func (s *Store) With(log io.Writer) *Store {
 // command ends, or one input of a REPL.
 func (s *Store) Reset() {
 	s.state.mu.Lock()
-	s.state.remotes = nil
+	s.state.remotes, s.state.absent = nil, false
 	s.state.mu.Unlock()
 }
 
@@ -81,6 +83,9 @@ func (s *Store) Tree(path, version, hash string) string {
 
 // Has reports whether the store holds the tree of a version with that hash.
 func (s *Store) Has(path, version, hash string) bool {
+	if s.Dir == "" {
+		return false
+	}
 	info, err := os.Stat(s.Tree(path, version, hash))
 	return err == nil && info.IsDir()
 }
@@ -88,6 +93,9 @@ func (s *Store) Has(path, version, hash string) bool {
 // Trees lists the hashes of the trees of a version that the store holds: the directories whose
 // names differ only in the hash.
 func (s *Store) Trees(path, version string) []string {
+	if s.Dir == "" {
+		return nil
+	}
 	base := filepath.Join(s.Dir, filepath.FromSlash(pkg.Escape(path))+"@"+pkg.Escape(version)+"-")
 	entries, _ := os.ReadDir(filepath.Dir(base))
 	var out []string
@@ -146,13 +154,17 @@ func (s *Store) Locate(file string) (*pkg.Package, string, bool) {
 	return nil, "", false
 }
 
-// realDir is the store's directory with its links resolved, or "" while it does not exist.
+// realDir is the store's directory with its links resolved, or "" while it does not exist. That
+// it does not exist is kept until a fetch makes it, or Reset, since every module of a program
+// asks.
 func (s *Store) realDir() string {
 	s.state.mu.Lock()
 	defer s.state.mu.Unlock()
-	if s.state.real == "" && s.Dir != "" {
+	if s.state.real == "" && s.Dir != "" && !s.state.absent {
 		if real, err := filepath.EvalSymlinks(s.Dir); err == nil {
 			s.state.real = real
+		} else {
+			s.state.absent = true
 		}
 	}
 	return s.state.real
