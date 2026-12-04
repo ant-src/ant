@@ -1839,12 +1839,18 @@ func Reflect.makeTagged(t: Reflect.ErasedType, payload: Reflect.Value): Reflect.
 // one opened only for reading, is Err. One goroutine may read a handle while another writes it.
 type File.Handle
 
-// File.Info describes the file at a path, as [File.stat] reports it. modified is the time of the
-// last write. mode holds the permission bits and the setuid, setgid and sticky bits, at most
-// 0o7777; on Windows a file is 0o444 when read-only and 0o666 when not, and a directory adds 0o111.
-// isSymlink is true only when stat was told not to follow a link. name is the last element of the
-// path, also when a link is followed. size is a regular file's length in bytes; for a directory, and
-// for a link described with follow false, it is what the host reports, as is a link's own mode.
+// File.Info describes the file at a path, as [File.stat] reports it.
+//
+// name is the last element of the path, also when a link is followed. modified is the time of the
+// last write. isSymlink is true only when stat was told not to follow a link.
+//
+// size is a regular file's length in bytes. For a directory, and for a link described with follow
+// false, it is what the host reports.
+//
+// mode holds the permission bits and the setuid, setgid and sticky bits, at most 0o7777. A link's
+// own mode is what the host reports. On Windows a file is 0o444 when read-only and 0o666 when
+// not, and a directory adds 0o111.
+//
 // uid and gid are the ids of the user and the group that own the file, or null on Windows and
 // WebAssembly, which have none.
 type File.Info = { name: string, size: int, isDir: bool, isSymlink: bool, modified: Time.Instant, mode: int, uid: int | null, gid: int | null }
@@ -1934,12 +1940,16 @@ func File.tempFile(pattern: string, dir: string | null = null): Result[string, E
 // order, the order in which strings compare.
 func File.walk(dir: string): Result[Array[string], Error]
 
-// File.glob returns the files and directories below dir whose paths relative to dir match pattern,
-// as paths relative to dir, cleaned, each once, in lexical order. The syntax is [Path.match]'s:
-// wildcards skip names that begin with a dot unless hidden is true, ** does not descend through
-// symbolic links, and a pattern that ends in a separator matches directories only. An absolute
-// pattern ignores dir. Nothing matching is Ok with an empty array; a malformed pattern, and a
-// directory the pattern leads into that cannot be read, is Err.
+// File.glob returns the files and directories below dir whose paths relative to dir match
+// pattern. The paths it returns are relative to dir, cleaned, each once, in lexical order. An
+// absolute pattern ignores dir.
+//
+// The syntax is [Path.match]'s. Wildcards skip names that begin with a dot unless hidden is true,
+// ** does not descend through symbolic links, and a pattern that ends in a separator matches
+// directories only.
+//
+// Nothing matching is Ok with an empty array. A malformed pattern is Err, and so is a directory
+// the pattern leads into that cannot be read.
 //
 //     let tests = try File.glob("**/*_test.ant", dir: root)
 func File.glob(pattern: string, dir: string = ".", hidden: bool = false): Result[Array[string], Error]
@@ -2138,12 +2148,18 @@ func Path.abs(p: string): Result[string, Error]
 //     Path.rel("/a/b", "/a/c/d")   // Ok{ value: "../c/d" }
 func Path.rel(base: string, target: string): Result[string, Error]
 
-// Path.match reports whether the whole of path matches the glob pattern, element by element. * is
-// any run of characters within an element, ? one character, [a-z] one of a set, [^a-z] or [!a-z]
-// one outside it, and ** as a whole element zero or more elements (one or more as the last). On
-// Unix \ escapes; on Windows it separates, and [*] escapes. A wildcard, a set included, does not
-// match a dot that begins an element unless hidden is true. The empty path is one empty element,
-// and a trailing separator adds none. It looks only at the text and is Err on a malformed pattern.
+// Path.match reports whether the whole of path matches the glob pattern, element by element. It
+// looks only at the text, and is Err on a malformed pattern.
+//
+// In pattern, * is any run of characters within an element, and ? is one character. [a-z] is one
+// character of a set, and [^a-z] or [!a-z] one outside it. ** as a whole element is zero or more
+// elements, or one or more as the last.
+//
+// On Unix \ before a character makes it stand for itself. On Windows \ separates elements, and
+// brackets escape instead, as in [*].
+//
+// A wildcard, a set included, does not match a dot that begins an element unless hidden is true.
+// The empty path is one empty element, and a trailing separator adds none.
 //
 //     Path.match("**/*.ant", "src/main.ant")   // Ok{ value: true }
 //     Path.match("*", ".env")                  // Ok{ value: false }
@@ -2160,11 +2176,15 @@ func Path.match(pattern: string, path: string, hidden: bool = false): Result[boo
 // Go's CanonicalHeaderKey gives it: "content-type" is read as headers["Content-Type"].
 type Http.Response = { status: int, headers: Map[string, string], bytes: Bytes }
 
-// Http.Reply is what an [Http.serve] handler returns to answer a request. body is sent as given, a
-// string as its UTF-8 and Bytes as they are, copied when the handler returns, with the headers given plus Date and Content-Length
-// from the body, which replaces one the handler gives; a 204 or 304 reply has no body and no
-// Content-Length. A status outside 200 to 599, or two header names that differ only in case,
-// panics.
+// Http.Reply is what an [Http.serve] handler returns to answer a request.
+//
+// body is sent as given: a string as its UTF-8, and Bytes as they are, copied when the handler
+// returns. A 204 or 304 reply has no body and no Content-Length.
+//
+// The reply carries the headers given, plus Date and Content-Length from body, which replaces a
+// Content-Length the handler gives.
+//
+// A status outside 200 to 599 panics, and so do two header names that differ only in case.
 type Http.Reply = { status: int, headers: Map[string, string], body: string | Bytes }
 
 // Http.Request is a request that [Http.serve] passes to its handler. path is decoded, query is raw
@@ -2200,12 +2220,15 @@ func Http.get(url: string, headers: Map[string, string] = Map{}, timeout: Time.D
 // with the method "POST".
 func Http.post(url: string, body: string | Bytes, headers: Map[string, string] = Map{}, timeout: Time.Duration | null = null, ctx: Context | null = null): Result[Http.Response, Error]
 
-// Http.serve answers every request that arrives on l by calling handler on a goroutine of its own.
+// Http.serve answers every request that arrives on l by calling handler on a goroutine of its
+// own. It speaks plain HTTP.
+//
 // It returns Ok once ctx is done and the requests in flight have finished, waiting at most five
-// seconds for them, or serves until the run is cancelled when ctx is null; it closes l on return
-// and is Err when l is closed under it. It speaks plain HTTP. A panic in handler sends status 500,
-// and a reply status outside 200 to 599, or reply header names that differ only in case, panic in
-// the handler's goroutine.
+// seconds for them. When ctx is null it serves until the run is cancelled. It closes l on return,
+// and is Err when l is closed under it.
+//
+// A panic in handler sends status 500. A reply status outside 200 to 599, or reply header names
+// that differ only in case, panic in the handler's goroutine.
 //
 //     var l = try Net.listen(":8080")
 //     try Http.serve(l, { Http.Reply{ status: 200, headers: Map{}, body: "hi ${x.path}" } })
@@ -2483,13 +2506,19 @@ func Time.parsePlainTime(s: string): Result[Time.PlainTime, Error]
 // zone, and text it cannot parse, are an Err.
 func Time.parsePlainDateTime(s: string): Result[Time.PlainDateTime, Error]
 
-// Time.parseDuration parses a duration from s, in ISO 8601, such as P1Y2M3DT4H5M6.5S, -PT1H or
-// PT0S, or in Go's notation, such as 2h30m, -500ms or 1.5µs. Text whose first character after an
-// optional sign is P is ISO 8601: PnYnMnWnDTnHnMnS, where only the last time component may have a
-// fraction. Other text is read as Go's time.ParseDuration reads it: 0, or components of a number
-// and a unit of h, m, s, ms, us, µs or ns, in any order and repeating, each adding to its own
-// field. Either way the whole fields are kept as written, and a fraction is spread into the smaller
-// fields, so PT1.5H and 1.5h are 1 hour and 30 minutes; text it cannot parse is an Err.
+// Time.parseDuration parses a duration from s, in ISO 8601 or in Go's notation. Text it cannot
+// parse is an Err.
+//
+// Text whose first character after an optional sign is P is ISO 8601, such as P1Y2M3DT4H5M6.5S,
+// -PT1H or PT0S. Its form is PnYnMnWnDTnHnMnS, where only the last time component may have a
+// fraction.
+//
+// Other text is read as Go's time.ParseDuration reads it, such as 2h30m, -500ms or 1.5µs. It is
+// 0, or components of a number and a unit of h, m, s, ms, us, µs or ns, in any order and
+// repeating, each adding to its own field.
+//
+// Either way the whole fields are kept as written, and a fraction is spread into the smaller
+// fields, so PT1.5H and 1.5h are 1 hour and 30 minutes.
 func Time.parseDuration(s: string): Result[Time.Duration, Error]
 
 // Time.inZone returns the instant t seen in zone z.
@@ -2637,12 +2666,17 @@ func Time.add[T: Time.Point](t: T, d: Time.Duration): T
 // [Time.add] does.
 func Time.subtract[T: Time.Point](t: T, d: Time.Duration): T
 
-// Time.until returns the duration from from to to, negative when to is earlier, balanced up to
-// largestUnit. That defaults to Time.Second for an Instant, Time.Hour for a ZonedDateTime or a
-// PlainTime, and Time.Day otherwise; months count from from, one passing when the day of the month
-// reaches that of from, and days between ZonedDateTimes in one zone are the zone's real days. It
-// panics on a unit above Hour for an Instant or a PlainTime or below Day for a PlainDate, and on
-// Day or larger between ZonedDateTimes in different zones.
+// Time.until returns the duration from from to to, negative when to is earlier.
+//
+// Its fields are balanced up to largestUnit: Time.Day gives days and smaller units, and
+// Time.Month gives months, days, and smaller units. largestUnit defaults to Time.Second for an
+// Instant, Time.Hour for a ZonedDateTime or a PlainTime, and Time.Day otherwise.
+//
+// Months count from from: one has passed when the day of the month reaches that of from. Days
+// between ZonedDateTimes in one zone are the zone's real days.
+//
+// Time.until panics on a largestUnit above Hour for an Instant or a PlainTime, and on one below
+// Day for a PlainDate. It also panics on Day or larger between ZonedDateTimes in different zones.
 //
 //     let jan31 = Time.plainDate(2026, 1, 31)
 //     Time.until(jan31, Time.plainDate(2026, 2, 28), largestUnit: Time.Month{})   // P28D
@@ -2658,13 +2692,21 @@ func Time.until[T: Time.Point](from: T, to: T, largestUnit: Time.Unit | null = n
 //     Time.until(feb29, mar31, largestUnit: Time.Month{})   // P1M2D
 func Time.since[T: Time.Point](t: T, other: T, largestUnit: Time.Unit | null = null): Time.Duration
 
-// Time.round rounds t to a multiple of increment of smallestUnit by mode, by default to the nearest
-// with a tie away from zero. It rounds the time since the start of the day, or since the epoch for
-// an Instant; a ZonedDateTime rounded to Day picks the start of its day or the next by how much of
-// the real day has passed. A PlainTime that rounds up to 24:00 wraps to 00:00:00, and the other
-// wall-clock types move to the next day. It panics on Year, Month or Week, on Day for an Instant or
-// a PlainTime, and unless increment is positive, divides the next larger unit (24, 60 or 1000) and
-// is smaller than it, or is 1 for Day.
+// Time.round rounds t to a multiple of increment of smallestUnit. mode says which way, and by
+// default it is to the nearest multiple, with a tie away from zero.
+//
+// It rounds the time since the start of the day, or since the epoch for an Instant. A PlainTime
+// that rounds up to 24:00 wraps to 00:00:00, and the other wall-clock types move to the next day.
+// A ZonedDateTime rounded to Day picks the start of its day or of the next, by how much of the
+// real day has passed.
+//
+// increment must be positive. For a wall-clock type it must also divide the next larger unit (24
+// hours, 60 minutes or seconds, 1000 of a smaller unit) and be smaller than it, and for Day it
+// must be 1. For an Instant it must divide a day, and may be all of it, so 24 hours rounds to a
+// midnight of UTC.
+//
+// Time.round panics on an increment that breaks these rules, on Year, Month or Week, and on Day
+// for an Instant or a PlainTime.
 //
 //     Time.round(Time.plainTime(14, 37), Time.Minute{}, increment: 15)   // 14:30:00
 func Time.round[T: Time.Instant | Time.Timed](t: T, smallestUnit: Time.Unit, increment: int = 1, mode: Time.RoundingMode = Time.HalfExpand{}): T
@@ -2717,14 +2759,21 @@ func Time.compareDuration(a: Time.Duration, b: Time.Duration, relativeTo: Time.D
 //     Time.total(Time.duration(months: 1), Time.Day{}, relativeTo: feb)   // 28.0
 func Time.total(d: Time.Duration, unit: Time.Unit, relativeTo: Time.Dated | null = null): float64
 
-// Time.roundDuration balances d so that no field below largestUnit exceeds its next unit, and
-// rounds it to a multiple of increment of smallestUnit by mode, dropping the smaller fields.
-// largestUnit defaults to the larger of the largest nonzero unit of d and smallestUnit; years,
-// months and weeks need relativeTo, as in [Time.total]. increment follows [Time.round] for a time
-// unit, and may be any positive one for a day or calendar unit when largestUnit is smallestUnit. It
-// panics if neither unit is given, if largestUnit is smaller than smallestUnit, if increment is
-// below 1, on years, months or weeks without relativeTo, and on an increment that breaks those
-// rules.
+// Time.roundDuration balances d up to largestUnit and rounds it to a multiple of increment of
+// smallestUnit by mode.
+//
+// Balancing leaves no field below largestUnit larger than its next unit, so 90 minutes balanced
+// to hours is 1 hour and 30 minutes. Rounding drops the fields below smallestUnit. largestUnit
+// defaults to the larger of the largest nonzero unit of d and smallestUnit.
+//
+// Years, months and weeks need relativeTo, as in [Time.total].
+//
+// For a time unit, increment follows the rule of [Time.round] for a wall-clock type. For a day or
+// a calendar unit it may be any positive number when largestUnit is smallestUnit.
+//
+// Time.roundDuration panics if neither unit is given, if largestUnit is smaller than
+// smallestUnit, if increment is below 1 or breaks those rules, and on years, months or weeks
+// without relativeTo.
 //
 //     Time.roundDuration(90m, largestUnit: Time.Hour{})      // PT1H30M
 //     Time.roundDuration(1h29m, smallestUnit: Time.Hour{})   // PT1H
@@ -2916,11 +2965,12 @@ func Cmd.new(program: string, args: Array[string] = [], dir: string | null = nul
 func Cmd.pipe(cmds: Array[Cmd]): Cmd.Pipeline
 
 // Cmd.string returns c as a line for a log: the program and its arguments, each quoted as a POSIX
-// shell needs it, and a pipeline's stages joined by " | ". A word is left bare when it is not empty
-// and is only ASCII letters, digits and _@%+=:,./-, = excepted in the program's word; any other
-// word is put in single quotes, with each ' in it written '\'', so '' is the empty word and a line
-// break stays inside the quotes. env and dir are left out, so a secret in env never reaches the
-// log. It panics on a pipeline of no commands.
+// shell needs it, and a pipeline's stages joined by " | ". env and dir are left out, so a secret
+// in env never reaches the log. It panics on a pipeline of no commands.
+//
+// A word is left bare when it is not empty and is only ASCII letters, digits and _@%+=:,./-.
+// The program's word is quoted when it has an = too. Any other word is put in single quotes, with
+// each ' in it written '\''. So '' is the empty word, and a line break stays inside the quotes.
 func Cmd.string(c: Cmd | Cmd.Pipeline): string
 
 // Cmd.run runs c in the foreground, with the program's own standard input, output and error, so a

@@ -7,12 +7,17 @@
 func Time.until[T: Time.Point](from: T, to: T, largestUnit: Time.Unit | null = null): Time.Duration
 ```
 
-Time.until returns the duration from from to to, negative when to is earlier, balanced up to
-largestUnit. That defaults to Time.Second for an Instant, Time.Hour for a ZonedDateTime or a
-PlainTime, and Time.Day otherwise; months count from from, one passing when the day of the month
-reaches that of from, and days between ZonedDateTimes in one zone are the zone's real days. It
-panics on a unit above Hour for an Instant or a PlainTime or below Day for a PlainDate, and on Day
-or larger between ZonedDateTimes in different zones.
+Time.until returns the duration from from to to, negative when to is earlier.
+
+Its fields are balanced up to largestUnit: Time.Day gives days and smaller units, and Time.Month
+gives months, days, and smaller units. largestUnit defaults to Time.Second for an Instant, Time.Hour
+for a ZonedDateTime or a PlainTime, and Time.Day otherwise.
+
+Months count from from: one has passed when the day of the month reaches that of from. Days between
+ZonedDateTimes in one zone are the zone's real days.
+
+Time.until panics on a largestUnit above Hour for an Instant or a PlainTime, and on one below Day
+for a PlainDate. It also panics on Day or larger between ZonedDateTimes in different zones.
 
 <!-- end generated -->
 

@@ -7,13 +7,20 @@
 func Time.roundDuration(d: Time.Duration, smallestUnit: Time.Unit | null = null, largestUnit: Time.Unit | null = null, increment: int = 1, mode: Time.RoundingMode = Time.HalfExpand{}, relativeTo: Time.Dated | null = null): Time.Duration
 ```
 
-Time.roundDuration balances d so that no field below largestUnit exceeds its next unit, and rounds
-it to a multiple of increment of smallestUnit by mode, dropping the smaller fields. largestUnit
-defaults to the larger of the largest nonzero unit of d and smallestUnit; years, months and weeks
-need relativeTo, as in [`Time.total`](total.md). increment follows [`Time.round`](round.md) for a
-time unit, and may be any positive one for a day or calendar unit when largestUnit is smallestUnit.
-It panics if neither unit is given, if largestUnit is smaller than smallestUnit, if increment is
-below 1, on years, months or weeks without relativeTo, and on an increment that breaks those rules.
+Time.roundDuration balances d up to largestUnit and rounds it to a multiple of increment of
+smallestUnit by mode.
+
+Balancing leaves no field below largestUnit larger than its next unit, so 90 minutes balanced to
+hours is 1 hour and 30 minutes. Rounding drops the fields below smallestUnit. largestUnit defaults
+to the larger of the largest nonzero unit of d and smallestUnit.
+
+Years, months and weeks need relativeTo, as in [`Time.total`](total.md).
+
+For a time unit, increment follows the rule of [`Time.round`](round.md) for a wall-clock type. For a
+day or a calendar unit it may be any positive number when largestUnit is smallestUnit.
+
+Time.roundDuration panics if neither unit is given, if largestUnit is smaller than smallestUnit, if
+increment is below 1 or breaks those rules, and on years, months or weeks without relativeTo.
 
 <!-- end generated -->
 

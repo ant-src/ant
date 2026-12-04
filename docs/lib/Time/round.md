@@ -7,13 +7,21 @@
 func Time.round[T: Time.Instant | Time.Timed](t: T, smallestUnit: Time.Unit, increment: int = 1, mode: Time.RoundingMode = Time.HalfExpand{}): T
 ```
 
-Time.round rounds t to a multiple of increment of smallestUnit by mode, by default to the nearest
-with a tie away from zero. It rounds the time since the start of the day, or since the epoch for an
-Instant; a ZonedDateTime rounded to Day picks the start of its day or the next by how much of the
-real day has passed. A PlainTime that rounds up to 24:00 wraps to 00:00:00, and the other wall-clock
-types move to the next day. It panics on Year, Month or Week, on Day for an Instant or a PlainTime,
-and unless increment is positive, divides the next larger unit (24, 60 or 1000) and is smaller than
-it, or is 1 for Day.
+Time.round rounds t to a multiple of increment of smallestUnit. mode says which way, and by default
+it is to the nearest multiple, with a tie away from zero.
+
+It rounds the time since the start of the day, or since the epoch for an Instant. A PlainTime that
+rounds up to 24:00 wraps to 00:00:00, and the other wall-clock types move to the next day. A
+ZonedDateTime rounded to Day picks the start of its day or of the next, by how much of the real day
+has passed.
+
+increment must be positive. For a wall-clock type it must also divide the next larger unit (24
+hours, 60 minutes or seconds, 1000 of a smaller unit) and be smaller than it, and for Day it must
+be 1. For an Instant it must divide a day, and may be all of it, so 24 hours rounds to a midnight of
+UTC.
+
+Time.round panics on an increment that breaks these rules, on Year, Month or Week, and on Day for an
+Instant or a PlainTime.
 
 <!-- end generated -->
 

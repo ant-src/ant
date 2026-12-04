@@ -7,11 +7,15 @@
 type Http.Reply = { status: int, headers: Map[string, string], body: string | Bytes }
 ```
 
-Http.Reply is what an [`Http.serve`](../serve.md) handler returns to answer a request. body is sent
-as given, a string as its UTF-8 and Bytes as they are, copied when the handler returns, with the
-headers given plus Date and Content-Length from the body, which replaces one the handler gives; a
-204 or 304 reply has no body and no Content-Length. A status outside 200 to 599, or two header names
-that differ only in case, panics.
+Http.Reply is what an [`Http.serve`](../serve.md) handler returns to answer a request.
+
+body is sent as given: a string as its UTF-8, and Bytes as they are, copied when the handler
+returns. A 204 or 304 reply has no body and no Content-Length.
+
+The reply carries the headers given, plus Date and Content-Length from body, which replaces a
+Content-Length the handler gives.
+
+A status outside 200 to 599 panics, and so do two header names that differ only in case.
 
 <!-- end generated -->
 

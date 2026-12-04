@@ -7,12 +7,18 @@
 func Path.match(pattern: string, path: string, hidden: bool = false): Result[bool, Error]
 ```
 
-Path.match reports whether the whole of path matches the glob pattern, element by element. \* is any
-run of characters within an element, ? one character, \[a-z\] one of a set, \[^a-z\] or \[!a-z\] one
-outside it, and \*\* as a whole element zero or more elements (one or more as the last). On Unix \\
-escapes; on Windows it separates, and \[\*\] escapes. A wildcard, a set included, does not match a
-dot that begins an element unless hidden is true. The empty path is one empty element, and a
-trailing separator adds none. It looks only at the text and is Err on a malformed pattern.
+Path.match reports whether the whole of path matches the glob pattern, element by element. It looks
+only at the text, and is Err on a malformed pattern.
+
+In pattern, \* is any run of characters within an element, and ? is one character. \[a-z\] is one
+character of a set, and \[^a-z\] or \[!a-z\] one outside it. \*\* as a whole element is zero or more
+elements, or one or more as the last.
+
+On Unix \\ before a character makes it stand for itself. On Windows \\ separates elements, and
+brackets escape instead, as in \[\*\].
+
+A wildcard, a set included, does not match a dot that begins an element unless hidden is true. The
+empty path is one empty element, and a trailing separator adds none.
 
 <!-- end generated -->
 

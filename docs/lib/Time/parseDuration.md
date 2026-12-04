@@ -7,13 +7,18 @@
 func Time.parseDuration(s: string): Result[Time.Duration, Error]
 ```
 
-Time.parseDuration parses a duration from s, in ISO 8601, such as P1Y2M3DT4H5M6.5S, -PT1H or PT0S,
-or in Go's notation, such as 2h30m, -500ms or 1.5µs. Text whose first character after an optional
-sign is P is ISO 8601: PnYnMnWnDTnHnMnS, where only the last time component may have a fraction.
-Other text is read as Go's time.ParseDuration reads it: 0, or components of a number and a unit of
-h, m, s, ms, us, µs or ns, in any order and repeating, each adding to its own field. Either way the
-whole fields are kept as written, and a fraction is spread into the smaller fields, so PT1.5H and
-1.5h are 1 hour and 30 minutes; text it cannot parse is an Err.
+Time.parseDuration parses a duration from s, in ISO 8601 or in Go's notation. Text it cannot parse
+is an Err.
+
+Text whose first character after an optional sign is P is ISO 8601, such as P1Y2M3DT4H5M6.5S, -PT1H
+or PT0S. Its form is PnYnMnWnDTnHnMnS, where only the last time component may have a fraction.
+
+Other text is read as Go's time.ParseDuration reads it, such as 2h30m, -500ms or 1.5µs. It is 0, or
+components of a number and a unit of h, m, s, ms, us, µs or ns, in any order and repeating, each
+adding to its own field.
+
+Either way the whole fields are kept as written, and a fraction is spread into the smaller fields,
+so PT1.5H and 1.5h are 1 hour and 30 minutes.
 
 <!-- end generated -->
 
