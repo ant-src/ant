@@ -74,10 +74,11 @@ initialized, unless they call `Test.parallel()` (Parallel tests, below).
 ## Private imports
 
 The test above calls `s.peek()`, though `stack.ant` does not export `Stack.peek`. A test file's
-imports reach every top-level declaration of a module, exported or not, and the private functions
-declared on an imported type come with it. So you test a helper directly, without exporting it for
-the tests' sake. Nothing private leaks into a program, since only a test file can import a test
-file.
+imports reach every top-level declaration of a module of the same project, exported or not, and the
+private functions declared on an imported type come with it. So you test a helper directly, without
+exporting it for the tests' sake. Nothing private leaks into a program, since only a test file can
+import a test file. From a [package](packages.md) a test file gets the exports alone, as every file
+does.
 
 A script cannot be imported, by a test file or any other. Code in a script's top-level statements
 cannot be tested where it is:
