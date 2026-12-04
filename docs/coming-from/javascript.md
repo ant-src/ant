@@ -129,8 +129,7 @@ user 1
 ```
 
 `fetchName` returns a `string`, not a promise. When you want several calls at once, the way
-`Promise.all` runs them, use [`Parallel.map`](../lib/Parallel/map.md). See
-[Why goroutines and not async](../design/no-async.md).
+`Promise.all` runs them, use [`Parallel.map`](../lib/Parallel/map.md).
 
 ### Nothing is truthy
 
@@ -202,7 +201,7 @@ A record type is also how JSON gets a shape. `JSON.parse(text) as Config` only t
 what the text holds; in Ant, text becomes a `Config` through [Json.decode](../lib/Json/decode.md),
 which checks every field, as zod would.
 
-See [Records instead of classes](../design/records-not-classes.md).
+See the [records guide](../guide/records.md).
 
 ## Where to go next
 

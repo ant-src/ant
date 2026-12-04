@@ -92,7 +92,6 @@ A namespace alone, such as `ant doc Csv`, prints its doc and the signature of ev
 - [Language reference](../language/index.md): every keyword, operator, literal, and built-in type.
 - Coming from [JavaScript](../coming-from/javascript.md), [Go](../coming-from/go.md), or
   [Python](../coming-from/python.md): the equivalents, and the differences that bite.
-- [Design notes](../design/errors-are-values.md): why Ant is the way it is, one decision per page.
 
 The tools come in the same binary as `ant run`: [`ant check`](../tools/check.md),
 [`ant fmt`](../tools/fmt.md), [`ant test`](../tools/test.md), [`ant doc`](../tools/doc.md), and

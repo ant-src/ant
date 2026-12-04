@@ -90,18 +90,17 @@ run it. The program shows most of what makes Ant code look the way it does:
 
 ## Principles
 
-Four rules shape the language. The design note linked from each of the first three explains the rule
-and what it costs.
+Four rules shape the language. Each of the first three links to the guide chapter that explains it.
 
-- **[No implicit coercion.](design/no-coercion.md)** A value never changes type without a conversion
-  you can see. With `n` an `int`, `ant check` rejects `"n = " + n`; write `"n = ${n}"`. `n + 1.5`
-  needs `float64(n)`, and a condition must be a `bool`.
-- **[Everything is an expression.](design/expressions.md)** Blocks, `if`, and loops produce values,
+- **[No implicit coercion.](guide/types.md)** A value never changes type without a conversion you
+  can see. With `n` an `int`, `ant check` rejects `"n = " + n`; write `"n = ${n}"`. `n + 1.5` needs
+  `float64(n)`, and a condition must be a `bool`.
+- **[Everything is an expression.](guide/control-flow.md)** Blocks, `if`, and loops produce values,
   so a name can be bound once, to the result of a choice, instead of assigned in two branches, and
   markup chooses what to show with an ordinary `if`.
-- **[Errors are values.](design/errors-are-values.md)** `Result` carries an expected failure, such
-  as a missing file, and `null` carries absence. `try` passes a failure up to the caller. `panic` is
-  for bugs, such as an index out of range.
+- **[Errors are values.](guide/errors.md)** `Result` carries an expected failure, such as a missing
+  file, and `null` carries absence. `try` passes a failure up to the caller. `panic` is for bugs,
+  such as an index out of range.
 - **Minimal syntax.** The parser reads one token ahead and never asks the type checker what a name
   means, so you can see the shape of a line without knowing the types of its names.
 
