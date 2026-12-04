@@ -68,8 +68,7 @@ func docCommand(args []string, stdout, stderr io.Writer) int {
 		name = args[1]
 		namespaceDocs = f.NamespaceDocs
 	default:
-		fmt.Fprintln(stderr, usage)
-		return 2
+		return usageError(stderr, "doc", "takes a name, or a file.ant and a name")
 	}
 	if !p.Print(stdout, decls, name, namespaceDocs) {
 		msg := "ant doc: no declaration " + name

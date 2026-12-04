@@ -44,7 +44,7 @@ var commands = []command{
 		}
 		return files(word, "") // the program's own arguments
 	}},
-	{name: "check", flags: []string{"-json"}, args: func(n int, word string) []candidate {
+	{name: "check", flags: []string{"-json", "-strict", "-explain"}, values: []string{"-explain"}, args: func(n int, word string) []candidate {
 		return files(word, ".ant")
 	}},
 	{name: "test", flags: []string{"-run", "-skip", "-list", "-v", "-json", "-failfast", "-nocheck", "-parallel", "-timeout"}, values: []string{"-run", "-skip", "-list", "-parallel", "-timeout"}, args: func(n int, word string) []candidate {
@@ -68,7 +68,18 @@ var commands = []command{
 	{name: "lsp"},
 	{name: "dap"},
 	{name: "version"},
-	{name: "help"},
+	{name: "help", args: func(n int, word string) []candidate {
+		if n > 0 {
+			return nil
+		}
+		var names []string
+		for _, t := range topics {
+			if !strings.HasPrefix(t.name, "-") {
+				names = append(names, t.name)
+			}
+		}
+		return words(names, word)
+	}},
 }
 
 // codeFlags are the flags of each subcommand of ant code.
@@ -117,8 +128,7 @@ func completion(args []string, stdout io.Writer) bool {
 // ant.
 func compCommand(args []string, stdout, stderr io.Writer) int {
 	if len(args) != 1 {
-		fmt.Fprintln(stderr, "usage: ant --comp bash|zsh|fish")
-		return 2
+		return usageError(stderr, "--comp", "takes one shell")
 	}
 	switch args[0] {
 	case "bash":
@@ -128,8 +138,7 @@ func compCommand(args []string, stdout, stderr io.Writer) int {
 	case "fish":
 		fmt.Fprint(stdout, fishScript)
 	default:
-		fmt.Fprintf(stderr, "unknown shell %q; want bash, zsh, or fish\n", args[0])
-		return 2
+		return usageError(stderr, "--comp", fmt.Sprintf("unknown shell %q", args[0]))
 	}
 	return 0
 }

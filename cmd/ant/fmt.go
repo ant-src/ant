@@ -24,13 +24,14 @@ func fmtCommand(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		args = args[1:]
 	}
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, usage)
-		return 2
+		return usageError(stderr, "fmt", "no path given; the current directory is ant fmt .")
 	}
 	for _, arg := range args {
-		if strings.HasPrefix(arg, "-") && arg != "-" {
-			fmt.Fprintln(stderr, usage)
-			return 2
+		switch {
+		case arg == "--check":
+			return usageError(stderr, "fmt", "--check goes before the paths")
+		case strings.HasPrefix(arg, "-") && arg != "-":
+			return usageError(stderr, "fmt", "flag provided but not defined: "+arg)
 		}
 	}
 	f := &formatter{check: check, stdout: stdout, stderr: stderr}

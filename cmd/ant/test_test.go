@@ -158,7 +158,7 @@ func TestTestCommandErrors(t *testing.T) {
 		{[]string{"test", "-timeout", "1d", ok}, 2, "", `not a duration: "1d"`},
 		{[]string{"test", "-timeout", "P1M", ok}, 2, "", "a timeout cannot have years, months or weeks"},
 		{[]string{"test", "-timeout", "-5s", ok}, 2, "", "a timeout cannot be negative"},
-		{[]string{"test", "-h"}, 0, "", "(default 10m0s)"},
+		{[]string{"test", "-h"}, 0, "(default 10m0s)", ""},
 		// a pattern as a code lens writes it: / in a name escaped, and repeats of a subtest
 		{[]string{"test", "-v", "-run", `^x\/y$/^c( #[0-9]+)?$`, slash}, 0, "--- PASS: " + slash + ": x/y/c #2", ""},
 		{[]string{"test", "-v", "-run", `[/]/c`, slash}, 0, "ok    2 passed", ""},

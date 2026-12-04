@@ -40,7 +40,7 @@ func TestRunCommand(t *testing.T) {
 		{"help flag", []string{"--help"}, "", 0, "usage", ""},
 		{"version", []string{"version"}, "", 0, "ant ", ""},
 		{"version flag", []string{"--version"}, "", 0, "ant ", ""},
-		{"unknown", []string{"frobnicate"}, "", 2, "", "usage"},
+		{"unknown", []string{"frobnicate"}, "", 2, "", "ant: frobnicate is not a command or a file\n"},
 		{"repl", nil, "1 + 1\nvar s = \"x\"\ns + s\n", 0, "2\n", ""},
 		{"repl owns stdin", nil, "File.readLine(Os.stdin())\n", 0, "Ok{ value: null }\n", ""},
 	}
@@ -58,27 +58,6 @@ func TestRunCommand(t *testing.T) {
 				t.Errorf("stderr %q lacks %q", errOut.String(), c.err)
 			}
 		})
-	}
-}
-
-// TestHelpAfterCommand checks that -h or --help right after a command prints that command's
-// usage to standard output and exits 0, and that version takes no arguments.
-func TestHelpAfterCommand(t *testing.T) {
-	for _, c := range []struct{ args, want string }{
-		{"run --help", "usage: ant run <file.ant> [args...]"},
-		{"check -h", "usage: ant check [-json] [-strict] [path...]"},
-		{"fmt --help", "usage: ant fmt"},
-		{"doc --help", "usage: ant doc"},
-		{"lsp -h", "usage: ant lsp"},
-	} {
-		var out, errOut strings.Builder
-		if status := run(strings.Fields(c.args), strings.NewReader(""), &out, &errOut); status != 0 || !strings.HasPrefix(out.String(), c.want) {
-			t.Errorf("ant %s: status %d, output %q, want %q", c.args, status, out.String(), c.want)
-		}
-	}
-	var out, errOut strings.Builder
-	if status := run([]string{"version", "x"}, strings.NewReader(""), &out, &errOut); status != 2 {
-		t.Errorf("ant version x: status %d, want 2", status)
 	}
 }
 

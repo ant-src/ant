@@ -39,7 +39,10 @@ func TestComplete(t *testing.T) {
 		{"ant main.ant n", []string{"notes.txt"}},
 		{"ant check ", []string{"lib", "main.ant", "my dir"}},
 		{"ant check main.ant ", []string{"lib", "main.ant", "my dir"}},
-		{"ant check -", []string{"-json"}},
+		{"ant check -", []string{"-json", "-strict", "-explain"}},
+		{"ant check -explain ", nil},
+		{"ant help c", []string{"check", "code"}},
+		{"ant help check ", nil},
 		{"ant check -json ", []string{"lib", "main.ant", "my dir"}},
 		{"ant fmt -", []string{"--check"}},
 		{"ant test -f", []string{"-failfast"}},
@@ -47,7 +50,7 @@ func TestComplete(t *testing.T) {
 		{"ant fmt --check ", []string{"lib", "main.ant", "my dir"}},
 		{"ant fmt main.ant ", []string{"lib", "main.ant", "my dir"}},
 		{"ant doc ", []string{"lib", "main.ant", "my dir"}},
-		{"ant help ", nil},
+		{"ant help ", []string{"run", "check", "test", "fmt", "doc", "code", "lsp", "dap", "version", "help"}},
 		{"ant frobnicate ", nil},
 	}
 	for _, c := range cases {

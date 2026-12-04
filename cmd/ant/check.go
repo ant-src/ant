@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/json"
-	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -18,19 +17,11 @@ import (
 // together: each module once, however many of them import it.
 func checkCommand(args []string, stdout, stderr io.Writer) int {
 	fl := flag.NewFlagSet("ant check", flag.ContinueOnError)
-	fl.SetOutput(stderr)
-	jsonOut := fl.Bool("json", false, "print each error as a JSON line on standard output")
-	strict := fl.Bool("strict", false, "fail on warnings as on errors")
-	explainCode := fl.String("explain", "", "print what a code means, with an example, and exit")
-	fl.Usage = func() {
-		fmt.Fprintln(stderr, "usage: ant check [-json] [-strict] [path ...]\n       ant check -explain code")
-		fl.PrintDefaults()
-	}
-	if err := fl.Parse(args); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			return 0
-		}
-		return 2
+	jsonOut := fl.Bool("json", false, "print each diagnostic as a JSON line on standard output")
+	strict := fl.Bool("strict", false, "exit with 1 on a warning as on an error")
+	explainCode := fl.String("explain", "", "print what a `code` means, with an example, and exit")
+	if status, ok := parseFlags(fl, "check", args, stdout, stderr); !ok {
+		return status
 	}
 	if *explainCode != "" {
 		if fl.NArg() > 0 || *jsonOut {

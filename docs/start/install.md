@@ -39,6 +39,9 @@ ant test
 ant doc Array.map
 ```
 
+`ant help` lists every command, and `ant help check`, or `ant check -h`, says what a command does
+and which flags it takes.
+
 ## Shell completion
 
 Complete commands, flags, and files in the shell:

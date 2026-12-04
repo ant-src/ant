@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"fmt"
 	"io"
 
 	"ant-lang.org/internal/dap"
@@ -12,8 +11,7 @@ import (
 // standard input and standard output until the client disconnects, logging to standard error.
 func dapCommand(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(args) != 0 {
-		fmt.Fprintln(stderr, "usage: ant dap")
-		return 2
+		return usageError(stderr, "dap", "takes no arguments")
 	}
 	return dap.Serve(context.Background(), stdin, stdout, stderr)
 }

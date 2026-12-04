@@ -195,12 +195,16 @@ calc/eval.ant:22:6: func helper(): int
 		{[]string{"def", "nope.ant:1:1"}, 2, "", "ant code: cannot read nope.ant: no such file or directory\n"},
 		{[]string{"def", "main.ant"}, 2, "", "ant code: \"main.ant\" is not a location: file:line:col, file:line:name, file:Name, or Name\n"},
 		{[]string{"def", "-json", "main.ant:3"}, 2, `{"error":{"code":"usage","message":"\"main.ant:3\" is not a location: file:line:col, file:line:name, file:Name, or Name"}}` + "\n", ""},
-		{[]string{"def", "-decl", "Pos"}, 2, "", "ant code: flag provided but not defined: -decl\nusage: ant code def [-json] [-root dir] <loc>\n"},
+		{[]string{"def", "-decl", "Pos"}, 2, "", "ant code: flag provided but not defined: -decl\nusage: ant code def [-json] [-root <dir>] <loc>\n"},
 		{[]string{"rename", "calc/eval.ant:6:pos", "where"}, 1, "", "ant code: a record field is not renamed\n"},
 		{[]string{"rename", "Pos", "Token"}, 1, "", "ant code: Token is already declared where Pos is used\n"},
 		{[]string{"rename", "String.toInt", "parse"}, 1, "", "ant code: a name of the prelude cannot be renamed\n"},
 		{[]string{"rename", "Pos", "if"}, 1, "", "ant code: if is a keyword\n"},
-		{[]string{"refs", "-h"}, 0, "usage: ant code refs [-json] [-root dir] [-decl] <loc>\n", ""},
+		{[]string{"refs", "-h"}, 0, "usage: ant code refs [-json] [-root <dir>] [-decl] <loc>\n\n" +
+			"  -decl        include the declaration itself\n" +
+			"  -json        print JSON instead of text\n" +
+			"  -root <dir>  the workspace: every .ant file under dir (default .)\n\n" +
+			"A loc is file:line:col, file:line:name, file:Name, or Name.\n", ""},
 	} {
 		status, out, errOut := codeRun(c.args...)
 		if status != c.status || out != c.stdout || errOut != c.stderr {
@@ -426,10 +430,10 @@ func TestCodeRoots(t *testing.T) {
 // TestCodeUsageJSON checks that a wrong subcommand is a JSON error under -json.
 func TestCodeUsageJSON(t *testing.T) {
 	status, out, errOut := codeRun("bogus", "-json")
-	if status != 2 || !strings.HasPrefix(out, `{"error":{"code":"usage","message":"usage: ant code def`) || errOut != "" {
+	if status != 2 || !strings.HasPrefix(out, `{"error":{"code":"usage","message":"unknown subcommand \"bogus\"\nusage: ant code def`) || errOut != "" {
 		t.Errorf("status %d, stdout %q, stderr %q", status, out, errOut)
 	}
-	if status, out, errOut := codeRun("bogus"); status != 2 || out != "" || !strings.HasPrefix(errOut, "usage: ant code def") {
+	if status, out, errOut := codeRun("bogus"); status != 2 || out != "" || !strings.HasPrefix(errOut, "ant code: unknown subcommand \"bogus\"\nusage: ant code def") {
 		t.Errorf("text: status %d, stdout %q, stderr %q", status, out, errOut)
 	}
 }

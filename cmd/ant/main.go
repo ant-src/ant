@@ -11,6 +11,7 @@
 //	ant dap                      serve the Debug Adapter Protocol to an editor
 //	ant --comp bash|zsh|fish     print the script that completes ant's commands in the shell
 //	ant version                  print the version of ant
+//	ant help [command]           list the commands, or print what one does and the flags it takes
 //	ant                          start a REPL
 //
 // Exit status: 0 when the script ends or the check passes, 1 when the script returns an Err, the
@@ -70,26 +71,6 @@ import (
 	replpkg "ant-lang.org/internal/repl"
 )
 
-const usage = `usage:
-  ant run <file.ant> [args...]
-  ant <file.ant> [args...]
-  ant check [-json] [-strict] [path...]
-  ant check -explain <code>
-  ant test [flags] [path...]
-  ant fmt [--check] <path>...   (- for standard input)
-  ant doc <name> | <file.ant> [name]
-  ant code def [flags] <loc>
-  ant code refs [flags] <loc>
-  ant code type [flags] <loc>
-  ant code symbols [flags] [path...]
-  ant code rename [flags] <loc> <name>
-  ant lsp
-  ant dap
-  ant --comp bash|zsh|fish
-  ant version | --version
-  ant help | -h | --help
-  ant`
-
 func main() {
 	if completion(os.Args[1:], os.Stdout) {
 		return
@@ -108,18 +89,20 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
 		return repl(stdin, stdout, stderr)
 	}
-	if len(args) > 1 && (args[1] == "-h" || args[1] == "--help") && args[0] != "test" {
-		if lines := commandUsage(args[0]); lines != "" {
-			// -h or --help right after a command prints its usage; ant test prints its flags too
-			fmt.Fprintln(stdout, lines)
-			return 0
+	if len(args) > 1 && isHelpFlag(args[1]) {
+		switch args[0] {
+		case "check", "test":
+			// their help lists the flags they parse
+		default:
+			if printHelp(stdout, args[0], nil) {
+				return 0
+			}
 		}
 	}
 	switch args[0] {
 	case "run":
 		if len(args) < 2 {
-			fmt.Fprintln(stderr, usage)
-			return 2
+			return usageError(stderr, "run", "no file given")
 		}
 		prog, err := ant.Load(args[1])
 		if err != nil {
@@ -170,38 +153,24 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return compCommand(args[1:], stdout, stderr)
 	case "version", "--version":
 		if len(args) > 1 {
-			fmt.Fprintln(stderr, commandUsage("version"))
-			return 2
+			return usageError(stderr, "version", "takes no arguments")
 		}
 		fmt.Fprintln(stdout, "ant", antVersion())
 		return 0
 	case "help", "-h", "--help":
-		fmt.Fprintln(stdout, usage)
-		return 0
+		return helpCommand(args[1:], stdin, stdout, stderr)
 	default:
 		// a script, also one installed without its .ant suffix and run through its #! line
 		if info, err := os.Stat(args[0]); strings.HasSuffix(args[0], ".ant") || err == nil && info.Mode().IsRegular() {
 			return run(append([]string{"run"}, args...), stdin, stdout, stderr)
 		}
-		fmt.Fprintln(stderr, usage)
+		what := "is not a command or a file"
+		if strings.HasPrefix(args[0], "-") {
+			what = "is not a flag of ant"
+		}
+		fmt.Fprintf(stderr, "ant: %s %s\nRun \"ant help\" for the commands.\n", args[0], what)
 		return 2
 	}
-}
-
-// commandUsage is the usage line of one command, "usage: ant check <file.ant>", or "" for a name
-// that is no command.
-func commandUsage(name string) string {
-	var lines []string
-	for _, l := range strings.Split(usage, "\n")[1:] {
-		l = strings.TrimSpace(l)
-		if l == "ant "+name || strings.HasPrefix(l, "ant "+name+" ") {
-			lines = append(lines, l)
-		}
-	}
-	if len(lines) == 0 {
-		return ""
-	}
-	return "usage: " + strings.Join(lines, "\n       ")
 }
 
 func repl(stdin io.Reader, stdout, stderr io.Writer) int {

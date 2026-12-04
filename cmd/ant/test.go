@@ -28,27 +28,19 @@ import (
 // as a program of its own, and reports the tests that failed.
 func testCommand(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	fl := flag.NewFlagSet("ant test", flag.ContinueOnError)
-	fl.SetOutput(stderr)
 	runPat := fl.String("run", "", "run only the tests whose full name matches `regexp`")
-	listPat := fl.String("list", "", "list the top-level tests whose name matches `regexp`, and run none")
+	listPat := fl.String("list", "", "list the top-level tests that match `regexp`, and run none")
 	skipPat := fl.String("skip", "", "leave out the tests whose full name matches `regexp`")
 	verbose := fl.Bool("v", false, "print every test as it starts and ends, with its output")
 	jsonOut := fl.Bool("json", false, "print events as JSON lines")
 	failfast := fl.Bool("failfast", false, "start no test after the first failure")
 	nocheck := fl.Bool("nocheck", false, "run the tests without type-checking the test files first")
-	parallel := fl.Int("parallel", runtime.GOMAXPROCS(0), "the most tests that run at once after Test.parallel()")
+	parallel := fl.Int("parallel", runtime.GOMAXPROCS(0), "run at most `n` tests at once after Test.parallel()")
 	timeout := new(time.Duration)
 	*timeout = 10 * time.Minute
-	fl.Var((*testTimeout)(timeout), "timeout", "end the run after `d`, as Time.parseDuration reads it; 0 means no limit")
-	fl.Usage = func() {
-		fmt.Fprintln(stderr, "usage: ant test [flags] [path ...]")
-		fl.PrintDefaults()
-	}
-	if err := fl.Parse(args); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			return 0
-		}
-		return 2
+	fl.Var((*testTimeout)(timeout), "timeout", "stop after `d`, such as 30s; 0 means no limit")
+	if status, ok := parseFlags(fl, "test", args, stdout, stderr); !ok {
+		return status
 	}
 	run, err := ant.TestPattern(*runPat)
 	if err != nil {

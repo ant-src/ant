@@ -49,26 +49,32 @@ func codeCommand(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	if len(args) == 0 || codeOperands[args[0]] == "" {
-		if !c.json {
-			fmt.Fprintln(stderr, commandUsage("code"))
-			return 2
+		problem := "no subcommand given"
+		if len(args) > 0 {
+			problem = fmt.Sprintf("unknown subcommand %q", args[0])
 		}
-		return c.fail(&lsp.CodeError{Code: "usage", Message: commandUsage("code")})
+		return c.fail(&lsp.CodeError{Code: "usage", Message: problem + "\n" + topicOf("code").usageText()})
 	}
 	sub := args[0]
 	c.sub = sub
 	fl := flag.NewFlagSet("ant code "+sub, flag.ContinueOnError)
 	fl.SetOutput(io.Discard)
 	fl.BoolVar(&c.json, "json", false, "print JSON instead of text")
-	root := fl.String("root", ".", "the workspace")
+	root := fl.String("root", ".", "the workspace: every .ant file under `dir`")
 	decl := fl.Bool("decl", false, "include the declaration itself")
-	match := fl.String("match", "", "only declarations whose name contains text")
+	match := fl.String("match", "", "only declarations whose name contains `text`")
 	all := fl.Bool("all", false, "include fields and the declarations in functions")
 	diff := fl.Bool("diff", false, "print a unified diff and write nothing")
 	force := fl.Bool("force", false, "rename even when the search is incomplete or a program has errors")
 	err := fl.Parse(args[1:])
 	if errors.Is(err, flag.ErrHelp) {
-		fmt.Fprintln(stdout, c.usage())
+		fmt.Fprintf(stdout, "%s\n\n", c.usage())
+		printFlags(stdout, fl, func(name string) bool {
+			return name == "json" || name == "root" || contains(codeSubcommands[sub], "-"+name)
+		})
+		if strings.Contains(codeOperands[sub], "<loc>") {
+			fmt.Fprintf(stdout, "\n%s\n", codeLoc)
+		}
 		return 0
 	}
 	if err == nil {
@@ -135,11 +141,11 @@ type coder struct {
 }
 
 func (c *coder) usage() string {
-	flags := "[-json] [-root dir]"
+	flags := "[-json] [-root <dir>]"
 	for _, f := range codeSubcommands[c.sub] {
 		switch f {
 		case "-match":
-			flags += " [-match text]"
+			flags += " [-match <text>]"
 		default:
 			flags += " [" + f + "]"
 		}
