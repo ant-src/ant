@@ -50,6 +50,19 @@ func (c *Command) dir() (string, error) {
 	return abs, nil
 }
 
+// show gives a file as the messages of a command name it: by its path from the current
+// directory, as the commands that load a program show a file.
+func (c *Command) show(file string) string {
+	dir, err := c.dir()
+	if err != nil {
+		return file
+	}
+	if rel, err := filepath.Rel(dir, file); err == nil {
+		return rel
+	}
+	return file
+}
+
 // project reads the project file of the current directory. It is "" and an empty manifest when
 // there is none.
 func (c *Command) project() (file string, m *pkg.Manifest, err error) {
@@ -63,11 +76,11 @@ func (c *Command) project() (file string, m *pkg.Manifest, err error) {
 	}
 	data, err := os.ReadFile(file)
 	if err != nil {
-		return "", nil, fmt.Errorf("%s: the project file cannot be read: %s", file, reason(err))
+		return "", nil, fmt.Errorf("%s: the project file cannot be read: %s", c.show(file), reason(err))
 	}
 	m, err = pkg.ParseManifest(data, pkg.OfProject)
 	if err != nil {
-		return "", nil, fmt.Errorf("%s: the project file is malformed: %s", file, err)
+		return "", nil, fmt.Errorf("%s: the project file is malformed: %s", c.show(file), err)
 	}
 	return file, m, nil
 }
@@ -229,7 +242,7 @@ func (c *Command) Remove(names []string) error {
 	}
 	for _, name := range names {
 		if !m.Has(name) {
-			return fmt.Errorf("%s is not a dependency: %s has none of that name", name, file)
+			return fmt.Errorf("%s is not a dependency: %s has none of that name", name, c.show(file))
 		}
 		delete(m.Dependencies, name)
 		delete(m.DevDependencies, name)
@@ -258,7 +271,7 @@ func (c *Command) Update(names []string) error {
 	}
 	for _, name := range names {
 		if !m.Has(name) {
-			return fmt.Errorf("%s is not a dependency: %s has none of that name", name, file)
+			return fmt.Errorf("%s is not a dependency: %s has none of that name", name, c.show(file))
 		}
 		req, dev := m.Lookup(name)
 		versions, err := c.Packages.Store.Versions(req.Path)
@@ -315,7 +328,7 @@ func (c *Command) lockScript(script string) error {
 		return fmt.Errorf("%s is not a file", script)
 	}
 	if file := ProjectFile(filepath.Dir(real)); file != "" {
-		return fmt.Errorf("%s has a project file, %s, so it is not a script of its own: run ant lock, which writes the lock of the project", script, file)
+		return fmt.Errorf("%s has a project file, %s, so it is not a script of its own: run ant lock, which writes the lock of the project", script, c.show(file))
 	}
 	pins := loader.NewScanner(loader.Config{Packages: c.Packages}).Pins(script)
 	// A pin is exact, so two pins of one line have to agree.
@@ -350,7 +363,7 @@ func (c *Command) lockScript(script string) error {
 func (c *Command) writeProject(file string, m *pkg.Manifest) error {
 	// What is written has to read back: a name appears once, and a path once for each line.
 	if _, err := pkg.ParseManifest(m.Format(), pkg.OfProject); err != nil {
-		return fmt.Errorf("%s: %s", file, err)
+		return fmt.Errorf("%s: %s", c.show(file), err)
 	}
 	lockFile := filepath.Join(filepath.Dir(file), pkg.LockName)
 	lines, old, _, err := c.settle(m.Requirements(), lockFile)
@@ -369,14 +382,14 @@ func (c *Command) settle(reqs []pkg.Requirement, lockFile string) (lines []pkg.L
 	switch {
 	case err == nil:
 		if old, err = pkg.ParseLock(data); err != nil {
-			return nil, nil, nil, fmt.Errorf("%s: the lock is malformed: %s", lockFile, err)
+			return nil, nil, nil, fmt.Errorf("%s: the lock is malformed: %s", c.show(lockFile), err)
 		}
 	case !errors.Is(err, os.ErrNotExist):
-		return nil, nil, nil, fmt.Errorf("%s: the lock cannot be read: %s", lockFile, reason(err))
+		return nil, nil, nil, fmt.Errorf("%s: the lock cannot be read: %s", c.show(lockFile), reason(err))
 	}
 	known, err := old.Hashes()
 	if err != nil {
-		return nil, nil, nil, fmt.Errorf("%s: the lock is malformed: %s", lockFile, err)
+		return nil, nil, nil, fmt.Errorf("%s: the lock is malformed: %s", c.show(lockFile), err)
 	}
 	t := &trees{ps: c.Packages, known: known, ask: true, warn: c.Stderr}
 	if sel, err = pkg.Select(reqs, t); err != nil {
@@ -422,13 +435,13 @@ func (c *Command) write(m *pkg.Manifest, file, lockFile string, reqs []pkg.Requi
 	if m != nil {
 		if err := stage(file, m.Format()); err != nil {
 			drop()
-			return fmt.Errorf("cannot write %s: %s", file, reason(err))
+			return fmt.Errorf("cannot write %s: %s", c.show(file), reason(err))
 		}
 	}
 	if len(reqs) > 0 {
 		if err := stage(lockFile, pkg.FormatLock(pkg.Digest(reqs), lines)); err != nil {
 			drop()
-			return fmt.Errorf("cannot write %s: %s", lockFile, reason(err))
+			return fmt.Errorf("cannot write %s: %s", c.show(lockFile), reason(err))
 		}
 	}
 	for i, mv := range moves {
@@ -441,7 +454,7 @@ func (c *Command) write(m *pkg.Manifest, file, lockFile string, reqs []pkg.Requi
 	if len(reqs) == 0 {
 		// Nothing is required: no lock is written, and one that exists is removed.
 		if err := os.Remove(lockFile); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return fmt.Errorf("cannot remove %s: %s", lockFile, reason(err))
+			return fmt.Errorf("cannot remove %s: %s", c.show(lockFile), reason(err))
 		}
 	}
 	c.changes(old.Lines, lines)
