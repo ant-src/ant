@@ -7,18 +7,29 @@
 func Json.decode[T](text: string, t: Reflect.Type[T], rejectUnknown: bool = false): Result[T, Error]
 ```
 
-Json.decode reads text, one JSON value, into a value of the type t names. A record is built as a
-literal would build it: a field the object leaves out takes its default, one with no default is Err,
-and a member that names no field is skipped, or Err when rejectUnknown is true. An integer type
-takes a number written with no fraction and no exponent, exactly; nothing is converted, so "80" is
-not an int. A union is read by the kind of the JSON value, and a member of a union of two or more
-records by its name: \{"Circle":\{"radius":1.0\}\}, or "Empty" for one with no fields. An Err names
-the path, what the type wants, what the text has, and the line and column, as in
-"$.servers\[0\].port: want int, got \\"80\\" at line 1, column 30".
+Json.decode reads JSON text into a value of the type t names, so Json.decode(text, type(Config))
+reads a Config. The result is Ok of the value, or Err when text is not JSON or does not fit the
+type.
 
-It panics on a type with no JSON form, whatever the text: Bytes, Html, void, a function type, an
-anonymous record type, a sync or Reflect type, a map keyed by anything but a string, and a union in
-which two members read one kind of JSON value, such as UserId \| string.
+A record is read from an object: each member of the object fills the field it names. A field the
+object leaves out takes its default, and a field with no default must be there. A member that names
+no field is skipped, or is an Err when rejectUnknown is true.
+
+Nothing is converted to make the text fit: "80" is not an int, and null fits only a type that allows
+it, such as int \| null. An integer type takes a number written with no fraction and no exponent,
+and keeps every digit.
+
+A union is read by the kind of the JSON value: int \| string reads a number as the int and a string
+as the string. In a union of two or more records the text names the record: \{"Circle": \{"radius":
+1\}\} is a Circle, and "Empty" is a record with no fields. That is the form
+[`Json.encode`](encode.md) writes.
+
+When the text does not fit, the Err names the path of the value, what the type wants, what the text
+has, and the line and column, as in "$.servers\[0\].port: want int, got 80.5 at line 1, column 23".
+
+Json.decode panics, whatever the text, on a type with no JSON form: Bytes, Html, void, a function
+type, an anonymous record type, a sync or Reflect type, a map keyed by anything but a string, and a
+union in which two members read one kind of JSON value, such as UserId \| string.
 
 <!-- end generated -->
 
