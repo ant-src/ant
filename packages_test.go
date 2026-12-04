@@ -1,0 +1,185 @@
+package ant_test
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"testing/fstest"
+
+	"ant-lang.org"
+	"ant-lang.org/internal/pkg/pkgtest"
+	"ant-lang.org/internal/pkg/project"
+	"ant-lang.org/internal/pkg/store"
+)
+
+// packagesProject makes the repository of a package at two versions and a project that requires
+// the lower one, with git's own settings pointing https://example.test/ at the repository. It
+// returns the directory of the project and that of an empty store.
+func packagesProject(t *testing.T) (dir, storeDir string, add func(arg string)) {
+	t.Helper()
+	repos := pkgtest.New(t)
+	for _, kv := range repos.Env {
+		k, v, _ := strings.Cut(kv, "=")
+		t.Setenv(k, v)
+	}
+	for _, v := range []string{"1.2.0", "1.4.0"} {
+		repos.Tag("yaml", v, map[string]string{
+			"ant.json": `{ "main": "yaml.ant" }`,
+			"yaml.ant": "export func version(): string { \"" + v + "\" }\n",
+		})
+	}
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	storeDir = filepath.Join(t.TempDir(), "store")
+	add = func(arg string) {
+		t.Helper()
+		c := &project.Command{Packages: project.New(store.New(storeDir)), Dir: dir}
+		if err := c.Add([]string{arg}, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add("example.test/yaml@1.2.0")
+	return dir, storeDir, add
+}
+
+// TestWithStore: a program imports a package only when the host gives it a store, and beside
+// WithFS the option does nothing. A fetch says so on the writer of WithStderr.
+func TestWithStore(t *testing.T) {
+	dir, storeDir, _ := packagesProject(t)
+	main := filepath.Join(dir, "main.ant")
+	os.WriteFile(main, []byte("import \"yaml\" Yaml\n\nprintln(Yaml.version())\n"), 0o644)
+
+	message := func(err error) string {
+		var le *ant.LoadError
+		if !errors.As(err, &le) || len(le.Diagnostics) != 1 {
+			t.Fatalf("error %v, want a load error with one diagnostic", err)
+		}
+		return le.Diagnostics[0].Code + ": " + le.Diagnostics[0].Message
+	}
+	_, err := ant.Load(main)
+	if got := message(err); !strings.HasPrefix(got, "missing-module: cannot import \"yaml\": packages cannot be loaded here") {
+		t.Errorf("without a store: %s", got)
+	}
+	fsys := fstest.MapFS{"main.ant": {Data: []byte("import \"yaml\" Yaml\n\nprintln(Yaml.version())\n")}, "ant.json": {Data: []byte("{}")}}
+	_, err = ant.Load("main.ant", ant.WithFS(fsys), ant.WithStore(storeDir))
+	if got := message(err); !strings.HasPrefix(got, "missing-module: cannot import \"yaml\": packages cannot be loaded here") {
+		t.Errorf("beside WithFS: %s", got)
+	}
+
+	// an empty store: the lock says what to fetch
+	empty := filepath.Join(t.TempDir(), "store")
+	var log, out bytes.Buffer
+	prog, err := ant.Load(main, ant.WithStore(empty), ant.WithStderr(&log))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := log.String(); got != "ant: fetching example.test/yaml 1.2.0\n" {
+		t.Errorf("the fetch said %q", got)
+	}
+	if err := prog.Run(context.Background(), ant.WithStdout(&out)); err != nil || out.String() != "1.2.0\n" {
+		t.Errorf("run: %v, %q", err, out.String())
+	}
+	if diags := prog.Check(); len(diags) > 0 {
+		t.Errorf("check: %v", diags)
+	}
+	if diags, loaded := ant.Check([]string{main}, ant.WithStore(empty)); len(diags) > 0 || !loaded {
+		t.Errorf("Check: %v, loaded %v", diags, loaded)
+	}
+	if diags, loaded := ant.Check([]string{main}); len(diags) != 1 || loaded {
+		t.Errorf("Check without a store: %v, loaded %v", diags, loaded)
+	}
+}
+
+// TestSessionPackages: a session reads names through the project file of the current directory
+// at each input, and a package that is loaded keeps its version for the session.
+func TestSessionPackages(t *testing.T) {
+	dir, storeDir, add := packagesProject(t)
+	t.Chdir(dir)
+	var out bytes.Buffer
+	s, err := ant.NewSession(context.Background(), ant.WithStore(storeDir), ant.WithStdout(&out), ant.WithStderr(&out))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	eval := func(src string) any {
+		t.Helper()
+		v, err := s.Eval(src)
+		if err != nil {
+			t.Fatalf("%s: %v", src, err)
+		}
+		return v
+	}
+	eval(`import "yaml" Yaml`)
+	if v := eval(`Yaml.version()`); v != "1.2.0" {
+		t.Errorf("Yaml.version() = %v", v)
+	}
+	if typ, err := s.TypeOf("Yaml.version()"); err != nil || typ != "string" {
+		t.Errorf("TypeOf: %q, %v", typ, err)
+	}
+	found := false
+	for _, c := range s.Complete("Yaml.", 5) {
+		found = found || c.Label == "version"
+	}
+	if !found {
+		t.Errorf("completion after Yaml. does not offer version")
+	}
+
+	// A dependency raised from another terminal: the import in force keeps what it loaded, and
+	// an input that would load the other version does not load.
+	add("example.test/yaml@1.4.0")
+	if v := eval(`Yaml.version()`); v != "1.2.0" {
+		t.Errorf("Yaml.version() after the lock changed = %v", v)
+	}
+	_, err = s.Eval(`import "yaml" Again`)
+	if err == nil || !strings.Contains(err.Error(), "the session has loaded example.test/yaml at 1.2.0, and this input needs 1.4.0") ||
+		!strings.Contains(err.Error(), ":reset") {
+		t.Errorf("an input that changes the version of a loaded package: %v", err)
+	}
+	if v := eval(`Yaml.version()`); v != "1.2.0" {
+		t.Errorf("Yaml.version() after the failed input = %v", v)
+	}
+
+	// A new session, as :reset starts one, loads the version of the lock.
+	s2, err := ant.NewSession(context.Background(), ant.WithStore(storeDir), ant.WithStdout(&out), ant.WithStderr(&out))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s2.Close()
+	if _, err := s2.Eval(`import "yaml" Yaml`); err != nil {
+		t.Fatal(err)
+	}
+	if v, err := s2.Eval(`Yaml.version()`); err != nil || v != "1.4.0" {
+		t.Errorf("in a new session Yaml.version() = %v, %v", v, err)
+	}
+}
+
+// TestSessionPins: a session in a directory with no project file pins packages in its imports,
+// and a package that is loaded is a pin of the inputs after it.
+func TestSessionPins(t *testing.T) {
+	_, storeDir, _ := packagesProject(t)
+	t.Chdir(t.TempDir())
+	s, err := ant.NewSession(context.Background(), ant.WithStore(storeDir), ant.WithStdout(&bytes.Buffer{}), ant.WithStderr(&bytes.Buffer{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if _, err := s.Eval(`import "example.test/yaml@1.2.0" Yaml`); err != nil {
+		t.Fatal(err)
+	}
+	if v, err := s.Eval(`Yaml.version()`); err != nil || v != "1.2.0" {
+		t.Errorf("Yaml.version() = %v, %v", v, err)
+	}
+	_, err = s.Eval(`import "example.test/yaml@1.4.0" Other`)
+	if err == nil || !strings.Contains(err.Error(), "pinned at 1.4.0 here and at 1.2.0 in an input before") {
+		t.Errorf("a pin that disagrees with a package the session has loaded: %v", err)
+	}
+	if _, err := s.Eval(`import "yaml" Y`); err == nil || !strings.Contains(err.Error(), "no project file") {
+		t.Errorf("a name with no project file: %v", err)
+	}
+}

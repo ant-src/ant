@@ -39,7 +39,7 @@ func checkCommand(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "ant check: %s\n", err)
 		return 2
 	}
-	diags, loaded := ant.Check(files)
+	diags, loaded := ant.Check(files, ant.WithStderr(stderr), withStore())
 	if *jsonOut {
 		writeJSONDiagnostics(stdout, diags)
 	} else if len(diags) > 0 {

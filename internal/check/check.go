@@ -99,8 +99,19 @@ func Program(prog *loader.Program, cfg Config) []Diagnostic {
 				c.warnUnused(c.mods[m.Index])
 			}
 		}
-		// loader.Settle drops those of a module with an error, which was not checked as written
-		c.diags = append(c.diags, c.warns...)
+		// loader.Settle drops those of a module with an error, which was not checked as written.
+		// A module of a package in the store has none: its code is not the program's to change.
+		stored := map[string]bool{}
+		for _, m := range prog.Modules {
+			if m.Pkg != nil {
+				stored[m.File.Path] = true
+			}
+		}
+		for _, w := range c.warns {
+			if !stored[w.Path] {
+				c.diags = append(c.diags, w)
+			}
+		}
 	}
 	c.info.finish(c)
 	// What the check needed only while it ran; the Info keeps the checker for what it alone
@@ -701,6 +712,13 @@ func (c *Checker) declareFile(f *ast.File) (decls []*typeInfo, funcs []*funcInfo
 
 // ---- module declarations
 
+// samePackage reports whether two modules belong to one package: the program's own files are
+// one, and the files of each package in the store are another (section 10, Tests).
+func samePackage(a, b *moduleInfo) bool {
+	p, q := a.m.Pkg, b.m.Pkg
+	return p == q || p != nil && q != nil && p.Dir == q.Dir
+}
+
 func (c *Checker) declareModule(mi *moduleInfo) {
 	c.mod = mi
 	f := mi.m.File
@@ -717,10 +735,11 @@ func (c *Checker) declareModule(mi *moduleInfo) {
 			continue
 		}
 		target := c.mods[imp.Module]
-		// Only the target's own exported declarations are visible, and in a test file its
-		// private ones too (section 10, Tests): a name the target imported is not re-exported.
+		// Only the target's own exported declarations are visible, and in a test file the
+		// private ones of a module of its own package too (section 10, Tests): a name the
+		// target imported is not re-exported.
 		visible := target.exports
-		if mi.test {
+		if mi.test && samePackage(mi, target) {
 			visible = target.decls
 		}
 		if imp.Namespace != "" {

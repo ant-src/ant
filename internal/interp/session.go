@@ -69,14 +69,14 @@ func (s *Session) Eval(prog *loader.Program) (value.Value, error) {
 		if _, ok := s.known[lm.Path]; ok {
 			continue
 		}
-		m := newModule(lm)
+		m := s.in.newModule(lm)
 		s.known[lm.Path] = m
 		fresh = append(fresh, m)
 	}
 	// the session module: grow its record to the fields known now, keeping earlier values,
 	// and relink it, under its lock, since goroutines of earlier inputs may be using it
 	if s.mod == nil {
-		s.mod = newModule(root)
+		s.mod = s.in.newModule(root)
 		s.mod.grow = &sync.RWMutex{}
 	}
 	s.mod.grow.Lock()

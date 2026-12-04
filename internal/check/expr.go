@@ -557,9 +557,10 @@ func (c *Checker) entityPath(e ast.Expr, sc *scope) *entity {
 }
 
 // foreignPrivate reports a function declared without export on a type of another module,
-// which is a private field of that module (section 10) that only a test file sees (Tests).
+// which is a private field of that module (section 10) that only a test file of its package
+// sees (Tests).
 func (c *Checker) foreignPrivate(m *entity) bool {
-	return m.kind == entFunc && !m.exported && m.fn != nil && m.fn.mod != c.mod && !c.mod.test
+	return m.kind == entFunc && !m.exported && m.fn != nil && m.fn.mod != c.mod && !(c.mod.test && samePackage(c.mod, m.fn.mod))
 }
 
 // moduleMember reports a member of an imported module, or the reason it is not visible.

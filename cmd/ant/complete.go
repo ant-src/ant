@@ -53,6 +53,15 @@ var commands = []command{
 	{name: "fmt", flags: []string{"--check"}, args: func(n int, word string) []candidate {
 		return files(word, ".ant")
 	}},
+	{name: "add", flags: []string{"--dev"}},
+	{name: "remove", args: func(n int, word string) []candidate { return words(dependencyNames(), word) }},
+	{name: "update", args: func(n int, word string) []candidate { return words(dependencyNames(), word) }},
+	{name: "lock", args: func(n int, word string) []candidate {
+		if n == 0 {
+			return files(word, ".ant")
+		}
+		return nil
+	}},
 	{name: "doc", args: func(n int, word string) []candidate {
 		if n == 0 {
 			return files(word, ".ant")

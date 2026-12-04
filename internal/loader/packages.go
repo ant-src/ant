@@ -330,6 +330,28 @@ func (s *Scanner) Pins(root string) []Pin {
 	return s.pins([]target{{key: key, display: display, raw: root}})
 }
 
+// Group names the roots that root is loaded with, when packages can be loaded: the roots that
+// have its project file. A script that pins packages is a program of its own, since two scripts
+// may pin differently, and the roots that import no package and have no project file are one
+// group, named "".
+func (s *Scanner) Group(root string) string {
+	l := s.l
+	if l.cfg.Packages == nil || l.cfg.FS != nil {
+		return ""
+	}
+	real := realPath(root)
+	if p := l.locate(real); p != nil {
+		return "package " + p.Dir
+	}
+	if file := l.cfg.Packages.ProjectFile(filepath.Dir(real)); file != "" {
+		return "project " + file
+	}
+	if len(s.Pins(root)) > 0 {
+		return "script " + real
+	}
+	return ""
+}
+
 func (s *Scanner) pins(queue []target) []Pin {
 	var out []Pin
 	seen := map[string]bool{}

@@ -14,16 +14,17 @@ func TestComplete(t *testing.T) {
 		"lib/util.ant":     "",
 		"my dir/inner.ant": "",
 		"tab\tname.ant":    "",
+		"ant.json":         `{ "dependencies": { "yaml": "example.test/yaml@1.2.0" }, "devDependencies": { "golden": "example.test/golden@0.3.0" } }`,
 	}))
 	cases := []struct {
 		line string
 		want []string
 	}{
-		{"ant ", []string{"run", "check", "test", "fmt", "doc", "code", "lsp", "dap", "version", "help", "lib", "main.ant", "my dir"}},
-		{"ant r", []string{"run"}},
+		{"ant ", []string{"run", "check", "test", "fmt", "add", "remove", "update", "lock", "doc", "code", "lsp", "dap", "version", "help", "lib", "main.ant", "my dir"}},
+		{"ant r", []string{"run", "remove"}},
 		{"ant m", []string{"main.ant", "my dir"}},
 		{"ant -", []string{"-h", "--help", "--version", "--comp"}},
-		{"FOO=1 ant r", []string{"run"}},
+		{"FOO=1 ant ru", []string{"run"}},
 		{"sudo ./bin/ant run l", []string{"lib"}},
 		{"ant --comp ", []string{"bash", "zsh", "fish"}},
 		{"ant --comp z", []string{"zsh"}},
@@ -34,7 +35,7 @@ func TestComplete(t *testing.T) {
 		{"ant run .", []string{".hidden.ant"}},
 		{"ant run my\\ d", []string{"my dir"}},
 		{"ant run 'my dir/", []string{"my dir/inner.ant"}},
-		{"ant run main.ant ", []string{"lib", "main.ant", "my dir", "notes.txt"}},
+		{"ant run main.ant ", []string{"ant.json", "lib", "main.ant", "my dir", "notes.txt"}},
 		{"ant run main.ant -", nil},
 		{"ant main.ant n", []string{"notes.txt"}},
 		{"ant check ", []string{"lib", "main.ant", "my dir"}},
@@ -50,7 +51,13 @@ func TestComplete(t *testing.T) {
 		{"ant fmt --check ", []string{"lib", "main.ant", "my dir"}},
 		{"ant fmt main.ant ", []string{"lib", "main.ant", "my dir"}},
 		{"ant doc ", []string{"lib", "main.ant", "my dir"}},
-		{"ant help ", []string{"run", "check", "test", "fmt", "doc", "code", "lsp", "dap", "version", "help"}},
+		{"ant help ", []string{"run", "check", "test", "fmt", "add", "remove", "update", "lock", "doc", "code", "lsp", "dap", "version", "help"}},
+		{"ant add -", []string{"--dev"}},
+		{"ant add ", nil},
+		{"ant remove ", []string{"golden", "yaml"}},
+		{"ant update y", []string{"yaml"}},
+		{"ant lock ", []string{"lib", "main.ant", "my dir"}},
+		{"ant lock main.ant ", nil},
 		{"ant frobnicate ", nil},
 	}
 	for _, c := range cases {

@@ -20,8 +20,10 @@ import (
 // line with the keys of readline, highlights it as it is typed, and completes names, members,
 // and arguments with Tab, suggesting the first after the cursor. A line that begins with a colon
 // is a command (:help lists them). It returns the exit status: 130 when ctx ends first, which is
-// an interrupt, as it ends a run, or when Ctrl-C is pressed twice in a row at the prompt.
-func Run(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer) int {
+// an interrupt, as it ends a run, or when Ctrl-C is pressed twice in a row at the prompt. The
+// options are added to those of its sessions, as ant.WithStore, which lets an input import
+// packages.
+func Run(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer, opts ...ant.Option) int {
 	l := &looper{ctx: ctx}
 	var e *editor
 	if in, out, ok := terminal(stdin, stdout); ok {
@@ -45,8 +47,8 @@ func Run(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer) int {
 	l.stdout, l.stderr = stdout, stderr
 	l.open = func() (*ant.Session, error) {
 		// The REPL owns standard input, so a program's Os.stdin() is at end of file.
-		return ant.NewSession(ctx, ant.WithStdin(strings.NewReader("")), ant.WithStdout(stdout),
-			ant.WithStderr(stderr))
+		return ant.NewSession(ctx, append([]ant.Option{ant.WithStdin(strings.NewReader("")), ant.WithStdout(stdout),
+			ant.WithStderr(stderr)}, opts...)...)
 	}
 	s, err := l.open()
 	if err != nil {

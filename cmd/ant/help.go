@@ -66,6 +66,67 @@ writes the formatted source to standard output.
 written.`,
 	},
 	{
+		name: "add", operands: "<path>...", summary: "add a package to the project file, ant.json",
+		usage: []string{"add [--dev] [name:]<path>[@version]..."},
+		about: `Adds a package to the project file, the ant.json in the current directory
+or the nearest above, or changes the version of one that is there. It
+selects the versions of every package the project needs, fetches them,
+and writes ant.lock. With no ant.json it makes one here.
+
+  ant add github.com/ant-src/yaml         the highest release
+  ant add github.com/ant-src/yaml@1.2.0   that version
+  ant add y2:github.com/ant-src/yaml@2.0.0   under the name y2
+
+A program then imports the package by its name, the last segment of the
+path unless one is given: import "yaml" Yaml. Adding a package again
+raises it to the highest release of the line it is in; a version moves
+it to another line.
+
+  --dev  add it to devDependencies, which only test files import
+
+It prints what changed in the lock: + path version for a line added and
+- path version for one removed.`,
+		exit: `0 when the files were written, 1 when a package cannot be
+fetched or an entry cannot be told, 2 when the usage is wrong.`,
+	},
+	{
+		name: "remove", operands: "<name>...", summary: "remove a dependency from the project file",
+		usage: []string{"remove <name>..."},
+		about: `Removes the dependencies of those names from the project file, selects
+again, and writes ant.lock. It prints what changed in the lock.`,
+		exit: `0 when the files were written, 1 when a name is not a
+dependency or there is no project file, 2 when the usage is wrong.`,
+	},
+	{
+		name: "update", operands: "[name...]", summary: "raise dependencies to their highest release",
+		usage: []string{"update [name...]"},
+		about: `Raises the dependencies of those names in the project file, or all of
+them, to the highest release of their line, and writes ant.lock. A line
+is a major version, or a minor version below 1.0, so an update does not
+break a program; ant add <path>@<version> moves to another line. Only
+the project's own dependencies are raised. It prints what changed in the
+lock.`,
+		exit: `0 when the files were written, 1 when a package cannot be
+fetched or a name is not a dependency, 2 when the usage is wrong.`,
+	},
+	{
+		name: "lock", operands: "[file.ant]", summary: "select versions again and write ant.lock",
+		usage: []string{"lock", "lock <file.ant>"},
+		about: `Selects the versions of every package the project file requires and
+writes ant.lock beside it, which says what a program runs with: each
+package, its version, and the hash of its files. Run it after a change
+to ant.json by hand, or after a merge of ant.lock.
+
+With a script that has no project file and pins packages in its imports,
+as import "github.com/ant-src/yaml@1.2.0" Yaml, it writes the lock of
+the script, file.ant.lock, beside it.
+
+When nothing is required it writes no lock, and removes one that is
+there. It prints what changed in the lock.`,
+		exit: `0 when the lock was written, 1 when a package cannot be
+fetched or there is no project file, 2 when the usage is wrong.`,
+	},
+	{
 		name: "doc", operands: "<name>", summary: "print a declaration's signature and doc comment",
 		usage: []string{"doc <name>", "doc <file.ant> [name]"},
 		about: `Prints the signature and doc comment of a declaration.

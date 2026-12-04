@@ -11,6 +11,11 @@
 // returns when the program asked for one, and otherwise, or at the second, the run ends as it
 // does when the context given to Run is cancelled.
 //
+// A program imports its own files by relative path. It imports packages, by name through a
+// project file or pinned at a version, only when the host gives it a store of them with
+// WithStore: the library then reads the ant.json above the program and runs git to fetch what
+// the store lacks, which a host that runs programs it does not trust leaves out.
+//
 // # Calling across the boundary
 //
 // Program.Start initializes a program and returns an Instance, so a host loads a library, whose
@@ -73,6 +78,8 @@ import (
 	"ant-lang.org/internal/check"
 	"ant-lang.org/internal/interp"
 	"ant-lang.org/internal/loader"
+	"ant-lang.org/internal/pkg/project"
+	"ant-lang.org/internal/pkg/store"
 	"ant-lang.org/parser"
 	"ant-lang.org/value"
 )
@@ -92,6 +99,16 @@ type config struct {
 	removed    []string
 	interrupts <-chan struct{}
 	foreground func() func(os.Signal) bool
+	// packages finds the packages a program imports, when WithStore gave a store of them.
+	packages *packages
+}
+
+// packages is the store that WithStore gave, behind functions, so that a program which never
+// calls WithStore, as the wasm build, links nothing that fetches.
+type packages struct {
+	with    func(log io.Writer) loader.Packages // logging its fetches
+	offline func() loader.Packages              // never fetching
+	reset   func()                              // forgetting what was read of the projects
 }
 
 func defaultConfig() config {
@@ -120,6 +137,47 @@ type Option func(*config)
 // WithFS reads sources from fsys instead of the operating system. Paths are then fs.FS paths:
 // slash-separated and relative to the root of fsys.
 func WithFS(fsys fs.FS) Option { return func(c *config) { c.fsys = fsys } }
+
+// WithStore lets Load, Check and a session load the packages a program imports (packages.md):
+// they read the project file of the program, the ant.json in its directory or above, and its
+// lock, take the packages from the store in dir, and fetch what the store lacks with git, which
+// runs with the environment of the process. A fetch says so in one line on the writer of
+// WithStderr. Without the option a program imports files by relative path only, and an import
+// of a package is an error. Beside WithFS it does nothing, since sources then come from the
+// fs.FS alone.
+//
+// The loads that are given one Option value share what it read: a project file and its lock are
+// checked once, so a command that loads many programs of one project reads them once. A session
+// reads them again at each input.
+func WithStore(dir string) Option {
+	ps := project.New(store.New(dir))
+	p := &packages{
+		with:    func(log io.Writer) loader.Packages { return ps.With(log) },
+		offline: func() loader.Packages { return ps.Offline() },
+		reset:   ps.Reset,
+	}
+	return func(c *config) { c.packages = p }
+}
+
+// DefaultStore is the store of packages of the ant command: the directory the environment
+// variable ANT_STORE names, or ant/store in the user's directory for caches.
+func DefaultStore() (string, error) { return store.DefaultDir() }
+
+// loading is what a load reads packages through: nil without a store, and beside WithFS.
+func (c config) loading() loader.Packages {
+	if c.packages == nil || c.fsys != nil {
+		return nil
+	}
+	return c.packages.with(c.stderr)
+}
+
+// analyzing is the same for analysis, which never fetches.
+func (c config) analyzing() loader.Packages {
+	if c.packages == nil || c.fsys != nil {
+		return nil
+	}
+	return c.packages.offline()
+}
 
 // WithSource supplies the text of the module at path, overriding whatever the file system
 // holds, so a program can be loaded from a string.
@@ -207,7 +265,7 @@ func Load(path string, opts ...Option) (*Program, error) {
 		return nil, &LoadError{Diagnostics: []Diagnostic{{Message: err.Error()}}}
 	}
 	prog, diags := loader.Load(path, loader.Config{
-		FS: cfg.fsys, Sources: cfg.sources, Mode: parser.Program, Extra: extra,
+		FS: cfg.fsys, Sources: cfg.sources, Mode: parser.Program, Extra: extra, Packages: cfg.loading(),
 	})
 	if len(diags) > 0 {
 		return nil, &LoadError{Diagnostics: convert(diags)}
@@ -287,9 +345,11 @@ func (p *Program) Check() []Diagnostic {
 
 // Check checks the programs rooted at paths together: the module at each path and every module
 // it imports, each module once however many paths reach it. A path ending in .d.ant is a
-// declaration file, checked on its own. A program that does not load, as Load reports, is not
-// checked, and its load errors are returned in its place; the others are still checked. Check
-// returns every error sorted by path and position, and whether every program loaded.
+// declaration file, checked on its own. With WithStore, the paths that have one project file are
+// checked together, and a script that pins packages in its imports is a program of its own. A
+// program that does not load, as Load reports, is not checked, and its load errors are returned
+// in its place; the others are still checked. Check returns every error sorted by path and
+// position, and whether every program loaded.
 func Check(paths []string, opts ...Option) (diags []Diagnostic, loaded bool) {
 	cfg := defaultConfig().with(opts)
 	_, extra, nsDecls, err := cfg.prelude()
@@ -316,19 +376,22 @@ func Check(paths []string, opts ...Option) (diags []Diagnostic, loaded bool) {
 	}
 	// Recovery keeps checking past a syntax error, so that every error of a file is reported in
 	// one run; a load error still makes the program one that cannot be loaded.
-	lcfg := loader.Config{FS: cfg.fsys, Sources: cfg.sources, Mode: parser.Program, Extra: extra, Recover: true}
+	lcfg := loader.Config{FS: cfg.fsys, Sources: cfg.sources, Mode: parser.Program, Extra: extra, Recover: true, Packages: cfg.loading()}
 	// The roots are checked together, but for those with a host's declaration files beside
 	// them (section 10, Declaration files): their prelude is their own, so the roots of each
-	// such directory are a group, and a module two groups reach is checked in each.
+	// such directory are a group, and a module two groups reach is checked in each. The roots
+	// of a project are a group too, and so is a script that pins packages, since each reads
+	// the names and the versions of packages its own way (packages.md section 5).
 	var keys []string
 	groups := map[string][]string{}
 	checked := map[string]bool{} // the declaration files checked already
+	scanner := loader.NewScanner(lcfg)
 	for _, root := range roots {
 		beside := loader.Beside(root, lcfg)
 		for _, p := range beside {
 			checked[file(p)] = true
 		}
-		key := strings.Join(beside, "\x00")
+		key := strings.Join(beside, "\x00") + "\x00\x00" + scanner.Group(root)
 		if _, ok := groups[key]; !ok {
 			keys = append(keys, key)
 		}

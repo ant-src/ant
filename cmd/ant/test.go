@@ -70,10 +70,12 @@ func testCommand(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "ant test: %s\n", err)
 		return 2
 	}
+	// one store for the check and for every file, so that the lock of a project is checked once
+	packages := []ant.Option{ant.WithStderr(stderr), withStore()}
 	if !*nocheck {
 		// A green run means the test files check (test.md section 1): an error runs nothing.
 		// warnings are ant check's to report; the test report stays the tests' (test.md section 2)
-		if diags, loaded := ant.Check(files); len(ant.Errors(diags)) > 0 || !loaded {
+		if diags, loaded := ant.Check(files, packages...); len(ant.Errors(diags)) > 0 || !loaded {
 			diags = ant.Errors(diags)
 			if *jsonOut {
 				writeJSONCheckErrors(stdout, diags)
@@ -128,7 +130,7 @@ func testCommand(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		if ctx.Err() != nil || *failfast && halt.Load() {
 			break
 		}
-		prog, err := ant.Load(file)
+		prog, err := ant.Load(file, packages...)
 		if err != nil {
 			loadFailed(err)
 			continue

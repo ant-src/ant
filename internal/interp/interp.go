@@ -87,6 +87,9 @@ type Instance struct {
 	keep       map[string]any
 	keepMu     sync.Mutex
 	localTypes sync.Map // *ast.Block → the tags and constructors of the types it declares
+	// traceNames holds, by its path, how a trace names each module of a package in the store:
+	// path@version/file, which reads the same on every machine (section 8).
+	traceNames sync.Map
 	// typeExprs holds the value of each type expression once it is resolved, one per node for
 	// the whole run (section 4, Types as values), and typeMu serializes the resolution, which
 	// builds a declaration per tag the first time reflection reaches it.
@@ -735,10 +738,19 @@ func (g *Goroutine) trace(pos ast.Pos) []Frame {
 	var out []Frame
 	for i := len(g.stack) - 1; i >= 0; i-- {
 		f := g.stack[i]
-		out = append(out, Frame{Function: f.Function, Path: f.path(), Pos: pos})
+		out = append(out, Frame{Function: f.Function, Path: g.in.traceName(f.path()), Pos: pos})
 		pos = f.Pos // the call site, in the caller
 	}
 	return out
+}
+
+// traceName is how a trace names the module at path: a module of a package in the store by its
+// package, version and file, and any other by its path.
+func (in *Instance) traceName(path string) string {
+	if name, ok := in.traceNames.Load(path); ok {
+		return name.(string)
+	}
+	return path
 }
 
 // check is the cancellation check at calls and loop back-edges.

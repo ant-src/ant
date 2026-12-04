@@ -69,15 +69,18 @@ type importRef struct {
 func (in *Instance) setupModules() {
 	in.modules = make([]*module, len(in.prog.Modules))
 	for _, lm := range in.prog.Modules {
-		in.modules[lm.Index] = newModule(lm)
+		in.modules[lm.Index] = in.newModule(lm)
 	}
 	for _, m := range in.modules {
 		in.linkModule(m, func(i int) *module { return in.modules[i] })
 	}
 }
 
-func newModule(lm *loader.Module) *module {
+func (in *Instance) newModule(lm *loader.Module) *module {
 	f := lm.File
+	if lm.Name != "" {
+		in.traceNames.Store(f.Path, lm.Name)
+	}
 	tag := value.NewTag(f.Path, value.RecordTag, f.Scope.Fields)
 	tag.Fixed = f.Scope.Let
 	tag.Namespace = value.ModuleNamespace
@@ -286,7 +289,7 @@ func (in *Instance) initModules(g *Goroutine) {
 }
 
 func (in *Instance) initModule(g *Goroutine, m *module) {
-	g.push("module "+m.m.File.Path, m.m.File.Path, ast.Pos{})
+	g.push("module "+in.traceName(m.m.File.Path), m.m.File.Path, ast.Pos{})
 	if g.d != nil {
 		m.root.frame = g.stack[len(g.stack)-1].id
 	}

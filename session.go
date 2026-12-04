@@ -14,6 +14,7 @@ import (
 	"ant-lang.org/internal/lexer"
 	"ant-lang.org/internal/loader"
 	"ant-lang.org/internal/lsp"
+	"ant-lang.org/internal/pkg"
 	"ant-lang.org/internal/token"
 	"ant-lang.org/internal/types"
 	"ant-lang.org/parser"
@@ -39,6 +40,9 @@ type Session struct {
 	// lastExpr is the source of the expression whose value _ reads, or "" when the last
 	// result came from elsewhere, as a return; TypeOf puts it in place of _.
 	lastExpr string
+	// loaded holds the packages the session has loaded, each of which keeps its version: an
+	// input that would load another does not load (packages.md section 5).
+	loaded []*pkg.Package
 }
 
 type declEntry struct {
@@ -85,12 +89,23 @@ func (s *Session) EvalFile(path string) (value.Value, error) {
 }
 
 func (s *Session) evalAt(path, src string) (value.Value, error) {
+	if s.cfg.packages != nil {
+		// The project is read again at each input, so that a dependency added from another
+		// terminal is seen.
+		s.cfg.packages.reset()
+	}
 	prog, diags := loader.Load(path, loader.Config{
 		FS: s.cfg.fsys, Sources: withSource(s.cfg.sources, path, src),
 		Mode: parser.Session, Extra: s.extra, Session: s.s.Fields, Imports: s.importDecls,
+		Packages: s.cfg.loading(), Loaded: s.loaded,
 	})
 	if len(diags) > 0 {
 		return nil, &LoadError{Diagnostics: convert(diags)}
+	}
+	for _, m := range prog.Modules {
+		if m.Pkg != nil && !slices.ContainsFunc(s.loaded, func(p *pkg.Package) bool { return p.Dir == m.Pkg.Dir }) {
+			s.loaded = append(s.loaded, m.Pkg)
+		}
 	}
 	f := prog.Root.File
 	own := f.Imports[len(s.importDecls):]
@@ -463,7 +478,8 @@ func (s *Session) transcript(src string) (string, int) {
 // types, in a scope where a name may be declared again, with the imports in force.
 func (s *Session) analysisConfig() loader.Config {
 	return loader.Config{FS: s.cfg.fsys, Sources: s.cfg.sources, Extra: s.extra,
-		Session: &ast.ModuleScope{Index: map[string]int{}}, Imports: s.importDecls}
+		Session: &ast.ModuleScope{Index: map[string]int{}}, Imports: s.importDecls,
+		Packages: s.cfg.analyzing(), Loaded: s.loaded}
 }
 
 // typeVar is the variable TypeOf gives the expression to, so that any expression, markup too,

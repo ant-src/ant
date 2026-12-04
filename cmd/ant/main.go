@@ -5,6 +5,10 @@
 //	ant check [-json] [-strict] [path...]  type-check the files under the paths and every module they import
 //	ant test [flags] [path...]   run the tests of the test files under the paths (spec/test.md)
 //	ant fmt [--check] path...    format files in place, or list those that are not formatted
+//	ant add [--dev] path...      add a package to the project file, ant.json, and write the lock
+//	ant remove name...           remove a dependency from the project file and write the lock
+//	ant update [name...]         raise dependencies to the highest release of their line
+//	ant lock [file.ant]          select again and write ant.lock, or the lock of a script
 //	ant doc [file.ant] [name]    print a declaration's signature and doc comment
 //	ant code <subcommand> ...    find declarations, uses, and types, and rename
 //	ant lsp                      serve the Language Server Protocol to an editor
@@ -24,6 +28,13 @@
 // 2 when the usage is wrong, a file cannot be read, parsed, or written, or an answer is incomplete.
 // ant lsp exits 0 when the client sends shutdown and then exit, 1 when the connection ends
 // otherwise. ant dap exits 0 when the client disconnects, 1 when the connection ends first.
+// ant add, ant remove, ant update and ant lock exit 1 when they could not do their work, as when a
+// package cannot be fetched, and 2 when the usage is wrong.
+//
+// A program imports packages through the project file above it, or pinned at a version in a
+// script (spec/packages.md). The commands that load a program take them from the store of
+// packages, the directory ANT_STORE names or ant/store in the user's directory for caches, and
+// fetch what it lacks with git; ant lsp and ant code never fetch.
 //
 // ant check, and ant run when it cannot load or run a program, print each error as path:line:col:
 // message, then the lines of code it is about, numbered, with what it covers underlined (the
@@ -104,7 +115,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		if len(args) < 2 {
 			return usageError(stderr, "run", "no file given")
 		}
-		prog, err := ant.Load(args[1])
+		prog, err := ant.Load(args[1], ant.WithStderr(stderr), withStore())
 		if err != nil {
 			printLoadError(stderr, err)
 			return ant.ExitStatus(err)
@@ -141,6 +152,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return testCommand(args[1:], stdin, stdout, stderr)
 	case "fmt":
 		return fmtCommand(args[1:], stdin, stdout, stderr)
+	case "add", "remove", "update", "lock":
+		return packagesCommand(args[0], args[1:], stdout, stderr)
 	case "doc":
 		return docCommand(args[1:], stdout, stderr)
 	case "code":
@@ -176,5 +189,5 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 func repl(stdin io.Reader, stdout, stderr io.Writer) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	return replpkg.Run(ctx, stdin, stdout, stderr)
+	return replpkg.Run(ctx, stdin, stdout, stderr, withStore())
 }
