@@ -7,9 +7,9 @@ ant update              # every entry of the project file
 ant update <name>...    # the entries named
 ```
 
-`ant update` raises entries of the project file, `ant.json`, to the highest release of their lines.
-It reads the tags of each repository, writes the new versions to `ant.json`, selects again, fetches
-what the store lacks, and writes `ant.lock`.
+`ant update` raises entries of the project file, `ant.json`, to the highest release of their
+[lines](../guide/packages.md#versions). It reads the tags of each repository, writes the new
+versions to `ant.json`, selects again, fetches what the store lacks, and writes `ant.lock`.
 
 ```sh
 $ ant update
@@ -29,13 +29,16 @@ ant: fetching example.com/slug 1.4.0
   is asked for. To raise it, add it to your own `dependencies`.
 - It changes all or nothing, as `ant add` does.
 
-A new release of a package reaches a project only this way: nothing else changes a version.
+A new release reaches a project only when you ask for it, with `ant update` or `ant add`: no run
+takes a version that no `ant.json` names.
+
+## Exit status
 
 | Exit status | When                                                                                    |
 | ----------- | --------------------------------------------------------------------------------------- |
 | `0`         | the files were written, or nothing had a higher release                                 |
 | `1`         | a name is not a dependency, a repository cannot be reached, or there is no project file |
-| `2`         | the usage is wrong: an unknown flag                                                     |
+| `2`         | the usage is wrong: an unknown flag, or an argument that is not a name                  |
 
 ## See also
 

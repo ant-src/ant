@@ -35,9 +35,9 @@ ant code rename  [flags] <loc> <name>   # rename a declaration and its uses
 - A [declaration file](../guide/modules.md#declaration-files) (`.d.ant`) in the directory of a
   program's root module is read with that program, as `ant check` reads it. A name a host provides
   then resolves to its declaration in that file.
-- A name of a [package](../guide/packages.md) resolves to its declaration in the store of packages,
-  and `rename` refuses to change a file there. `ant code` reads the store and never fetches: for a
-  package the store lacks, its message names `ant check`, which fetches it.
+- A name that a [package](../guide/packages.md) declares resolves to its declaration in the store of
+  packages, and `rename` refuses to change a file there. `ant code` reads the store and never
+  fetches: for a package the store lacks, its message names `ant check`, which fetches it.
 - The exit status is 0 for an answer, 1 when nothing is found, a location is ambiguous, or a rename
   is refused, and 2 when the usage is wrong, a file cannot be read, parsed, or written, or an answer
   may be incomplete.

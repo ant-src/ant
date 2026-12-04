@@ -77,12 +77,12 @@ ant doc Time
 ant doc geometry.ant distance
 ```
 
-Use a library from a git repository, by its path. `ant add` writes it to the project's `ant.json`
-and locks its version and hash in `ant.lock`:
+Use a package, a git repository of Ant libraries, by its path. `ant add` writes it to the project's
+`ant.json` and locks its version and hash in `ant.lock`:
 
 ```sh
 ant add example.com/slug    # then: import "slug" Slug
-ant update                  # raise the project's packages within their major versions
+ant update                  # raise the project's packages to their highest compatible release
 ```
 
 Complete commands, flags, and files in the shell:

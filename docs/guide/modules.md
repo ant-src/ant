@@ -5,7 +5,8 @@
 Every `.ant` file except a declaration file is a module. A program is one script, the file you run,
 and the libraries it imports. An `import` names a file by its path, relative to the file that holds
 the `import`, and there is no search path. Libraries from other people come in
-[packages](packages.md), which a program imports by name.
+[packages](packages.md), which a program imports by the name its project gives them, or by path and
+version in a script with no project file.
 
 This chapter builds one small program, a word counter, and uses it to show how the parts fit.
 

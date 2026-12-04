@@ -94,22 +94,27 @@ Active voice, present tense, second person.
 - **One term per concept**, from the word list. Plain American English, sentence-case headings, no
   emoji, no exclamation marks.
 
-| Use                       | Not                                             |
-| ------------------------- | ----------------------------------------------- |
-| Ant (the language)        | ANT, ant                                        |
-| `ant` (the command)       | Ant CLI, the ant tool                           |
-| record                    | struct, object, class                           |
-| function on a type        | method                                          |
-| union, tagged union       | sum type (once, on the coming-from pages)       |
-| enumeration               | enum                                            |
-| panic                     | exception, throw                                |
-| error, `Result`           | exception                                       |
-| goroutine                 | thread, task, async function                    |
-| script, library           | main module                                     |
-| package                   | module, library (each file of a package is one) |
-| type checker, `ant check` | compiler                                        |
-| compile error             | type error, check error                         |
-| interpreter, `ant run`    | VM, runtime engine                              |
+| Use                          | Not                                       |
+| ---------------------------- | ----------------------------------------- |
+| Ant (the language)           | ANT, ant                                  |
+| `ant` (the command)          | Ant CLI, the ant tool                     |
+| record                       | struct, object, class                     |
+| function on a type           | method                                    |
+| union, tagged union          | sum type (once, on the coming-from pages) |
+| enumeration                  | enum                                      |
+| panic                        | exception, throw                          |
+| error, `Result`              | exception                                 |
+| goroutine                    | thread, task, async function              |
+| script, library              | main module                               |
+| package                      | module, library (a package holds them)    |
+| line (of a version)          | major version, series                     |
+| project file, `ant.json`     | manifest, package file                    |
+| lock, `ant.lock`             | lockfile                                  |
+| store (of packages)          | cache, module cache                       |
+| pin (a version in an import) | lock (for an import)                      |
+| type checker, `ant check`    | compiler                                  |
+| compile error                | type error, check error                   |
+| interpreter, `ant run`       | VM, runtime engine                        |
 
 ## Page format
 
@@ -325,12 +330,14 @@ when a page needs one.
   program of a page does.
 - A project is a named block for its `ant.json`, such as ` ```json [blog/ant.json] `, with the
   programs beside it as named blocks that run with `test: cmd`. The test writes the project's
-  `ant.lock` with `ant lock` before any block runs, so a page shows no hashes it would have to keep
-  right. A page that names a block `ant.lock` keeps the lock it writes.
+  `ant.lock` with `ant lock` before any block runs, so a page need show no hashes it would have to
+  keep right. A page that shows a lock names the block, as ` ```text [blog/ant.lock] `: the test
+  then keeps that lock, so its hashes are checked against the store.
 - Keep a project in a directory of its own when the page also has a script that pins: an `ant.json`
   in the page's directory would make every program of the page part of that project.
-- `ant add`, `ant remove` and `ant update` read the tags of a repository, which no page can reach.
-  Show them in ` ```sh ` blocks, with output copied from a real run.
+- `ant add` and `ant update` read the tags of a repository, which no page can reach. Show them in
+  ` ```sh ` blocks, with output copied from a real run. `ant remove` and `ant lock` read only the
+  store, so a page runs them with `test: cmd`.
 
 ### Rules for every block
 

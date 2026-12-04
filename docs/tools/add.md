@@ -22,7 +22,9 @@ ant: fetching example.com/slug 2.0.0
 ```
 
 The project file is the `ant.json` in the current directory or the nearest directory above. With
-none, `ant add` creates one in the current directory:
+none, `ant add` creates one in the current directory. An `ant.json` makes one project of every
+script in its directory and below, so a script there that pins a version in an import stops loading
+until it imports by name.
 
 ```json [ant.json]
 {
@@ -54,9 +56,9 @@ A version you write has to be a tag of the repository: `1.2.0` is the tag `v1.2.
 version:
 
 - A package the project file does not have gets the highest release among the repository's tags.
-- A package it has already gets the highest release of the line its entry is in, as
-  [`ant update`](update.md) gives it. Adding a package again never moves it to another major
-  version.
+- A package it has already gets the highest release of the [line](../guide/packages.md#versions) its
+  entry is in, as [`ant update`](update.md) gives it. Adding a package again never moves it to
+  another line.
 - Where there is no release, the highest prerelease stands in for it.
 
 ## Which entry
@@ -70,14 +72,20 @@ for the path in the project file:
 
   ```sh
   $ ant add example.com/slug@1.2.0
+  ant: fetching example.com/slug 1.2.0
   + example.com/slug 1.2.0
   - example.com/slug 2.0.0
   ```
 
 - With no version, it changes the one entry that has the path.
-- When the name is taken, or several entries could be meant, it stops and asks for `name:`.
+- When another entry has the name it would give, or several entries have the path, it stops and asks
+  for `name:`:
 
-To use two major versions side by side, give the second a name of its own:
+  ```text
+  ant add: example.com/slug is in the project file as slug and slug2: say which is meant, as slug:example.com/slug
+  ```
+
+To use two lines of a package side by side, give the second a name of its own:
 
 ```sh
 ant add slug1:example.com/slug@1.2.0
@@ -89,8 +97,8 @@ line two names. To rename an entry, [remove](remove.md) it and add it again.
 ## Dev dependencies
 
 `--dev` puts the entry under `devDependencies`, which only test files import. Without it the entry
-goes under `dependencies`. Either way it leaves the other section, so adding a package again moves
-it.
+goes under `dependencies`. Either way it leaves the other section, so `ant add example.com/golden`
+without `--dev` moves a dev dependency to `dependencies`.
 
 ```sh
 ant add --dev example.com/golden
@@ -102,8 +110,10 @@ ant add --dev example.com/golden
 selected and fetched, so a failure leaves both as they were.
 
 It writes `ant.json` whole, in one form: two spaces of indentation, `main`, `bin`, `dependencies`,
-then `devDependencies`, a section with nothing in it left out, and the names of each section in
-order.
+then `devDependencies`, a section with nothing in it left out, the names of each section sorted, and
+a newline at the end.
+
+## Exit status
 
 | Exit status | When                                                                                                                            |
 | ----------- | ------------------------------------------------------------------------------------------------------------------------------- |

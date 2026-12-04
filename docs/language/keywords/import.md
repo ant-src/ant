@@ -9,9 +9,10 @@ namespace.
 
 - A path that starts with `./` or `../` names a file, relative to the importing file, extension
   included.
-- Any other path names a library of a [package](../../guide/packages.md): by the name the project's
-  `ant.json` gives the package, as `"slug"`, or by the package's path and version, as
-  `"example.com/slug@1.2.0"`, in a script with no project.
+- A path that starts with a name, as `"slug"` or `"slug/words.ant"`, names a library of a
+  [package](../../guide/packages.md), by the name the project's `ant.json` gives the package.
+- A path that starts with a host, as `"example.com/slug@1.2.0"`, names a package and its version, in
+  a program with no project file.
 - Imports come first in a file, before any declaration or statement.
 - An imported name is read-only, and live: it reads the exporting module's current value each time.
 - Each module is initialized once, after the modules it imports, however many files import it. Two
@@ -216,8 +217,9 @@ main: a, after b; b
 
 ### Private names in test files
 
-A test file may import the private names of any module, such as `square` here. Nothing but a test
-file can import a test file, so the private names stay private in the program:
+A test file may import the private names of any module of its own program, such as `square` here.
+The private names of a package stay private. Nothing but a test file can import a test file, so the
+private names stay private in the program:
 
 <!-- test: cmd ant test . -->
 
@@ -323,6 +325,14 @@ import "./shapes.ant" { Point, make } // error: Point is not exported by ./shape
 
 Import `Point` from `geometry.ant` itself, next to `make` from `shapes.ant`.
 
+The path of your own file starts with `./` or `../`. Without it, the path reads as the name of a
+package, and the message offers the path that was meant:
+
+```ant
+import "counter.ant" { count }
+// error: cannot import "counter.ant": a file is imported by a path relative to the importing file, as "./counter.ant"
+```
+
 Two modules that import each other are an import cycle, which `ant` rejects before any module runs.
 When `x.ant` starts with `import "./y.ant" { y }` and `y.ant` with `import "./x.ant" { x }`, a
 program that imports `x.ant` fails with `y.ant:1:1: import cycle through x.ant`. Move the
@@ -331,4 +341,5 @@ declarations both need into a third module that both import.
 ## See also
 
 [`export`](export.md), [`test`](test.md), [Modules](../../tour/19-modules.md),
-[Modules guide](../../guide/modules.md), [`ant run`](../../tools/run.md)
+[Modules guide](../../guide/modules.md), [Packages](../../guide/packages.md),
+[`ant run`](../../tools/run.md)

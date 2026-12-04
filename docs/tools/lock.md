@@ -16,9 +16,11 @@ With no argument, `ant lock` works on the project file, the `ant.json` in the cu
 the nearest above, and writes `ant.lock` beside it. [`ant add`](add.md), [`ant remove`](remove.md),
 and [`ant update`](update.md) write the lock themselves, so run `ant lock` after you:
 
-- change an entry of `ant.json` by hand,
-- merge two branches that both changed `ant.lock`, keeping the lines of both sides,
-- delete the lock.
+- change a path or a version in `ant.json` by hand
+- merge two branches that both changed `ant.lock`, keeping the lines of both sides
+- delete the lock
+
+After `slug1` in `ant.json` goes from `1.2.0` to `1.4.0` by hand:
 
 ```sh
 $ ant lock
@@ -28,10 +30,11 @@ $ ant lock
 
 Standard output lists what changed in the lock, and nothing when the lock was right already. A
 version that the lock names keeps its hash: `ant lock` never replaces the files a project runs with
-others under the same version.
+others under the same version. Deleting the lock drops its hashes: `ant lock` then records the files
+the store holds, or those the server serves now.
 
-Until you run it, a program that imports a package does not load. `ant run`, `ant check`, and
-`ant test` stop with exit status 2:
+While the lock is missing or out of date, a program that imports a package does not load. `ant run`,
+`ant check`, and `ant test` stop with exit status 2:
 
 ```text
 ant.lock: the lock is out of date: the requirements changed since it was written; run ant lock, which selects again [missing-module]
@@ -65,26 +68,29 @@ hash the lock gives. Change a pin and the lock is out of date, until `ant lock s
 it again.
 
 - The lock is found beside the script's real path, so a symlink to the script finds it.
-- Two pins of one package and line have to agree, and a pin cannot be below the version a package of
-  the script asks for. `ant lock` stops at either, and writes nothing.
+- Two pins of one package and [line](../guide/packages.md#versions) have to agree, and a pin cannot
+  be below the version a package of the script asks for. `ant lock` stops at either, and writes
+  nothing.
 - A file with an `ant.json` in its directory or above is part of that project, not a script of its
   own. `ant lock file.ant` is an error there, and its message names `ant lock`.
 
 ## Merge conflicts
 
-Both sides of a merge that changed the entries of `ant.json` changed the second line of the lock, so
-git reports a conflict in `ant.lock`. Keep the package lines of both sides, take out git's conflict
-markers, and run `ant lock`. It reads the hashes from the lines and writes the lock the merged
-`ant.json` asks for.
+When both sides of a merge changed the entries of `ant.json`, both changed the second line of the
+lock, so git reports a conflict in `ant.lock`. Keep the package lines of both sides, take out git's
+conflict markers, and run `ant lock`. It reads the hashes from the lines and writes the lock the
+merged `ant.json` asks for.
 
 Two lines that give one version two hashes are an error that names both: the two sides fetched
 different files under one tag.
 
-| Exit status | When                                                                                          |
-| ----------- | --------------------------------------------------------------------------------------------- |
-| `0`         | the lock was written, or was right already                                                    |
-| `1`         | a package cannot be fetched or is refused, the lock is malformed, or there is no project file |
-| `2`         | the usage is wrong: an unknown flag, or more than one script                                  |
+## Exit status
+
+| Exit status | When                                                                                                                                                            |
+| ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `0`         | the lock was written, or was right already                                                                                                                      |
+| `1`         | a package cannot be fetched or is refused, the lock is malformed, there is no project file, the pins of a script do not agree, or the file belongs to a project |
+| `2`         | the usage is wrong: an unknown flag, or more than one script                                                                                                    |
 
 ## See also
 

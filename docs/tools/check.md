@@ -302,19 +302,12 @@ let n: int = 1
 
 ### `missing-module`
 
-A module given or imported cannot be read, or a package cannot be had: a name the project's
+A module given or imported cannot be read, or a package cannot be loaded: a name the project's
 `ant.json` does not have, a file the package does not hold, or a lock that is missing or out of
 date.
 
 ```ant
 import "./words.ant" { parse } // error: cannot find module "./words.ant"
-```
-
-A name needs a project file to give it a package:
-
-```ant
-import "slug" Slug
-// error: cannot import "slug": the program has no project file, an ant.json in its directory or above, to give the name slug a package
 ```
 
 Fixed, importing a module that exists:
@@ -324,6 +317,15 @@ import "./geometry.ant" { Point }
 
 println(Point{ x: 1.0, y: 2.0 })
 ```
+
+A name needs a project file to give it a package:
+
+```ant
+import "slug" Slug
+// error: cannot import "slug": the program has no project file, an ant.json in its directory or above, to give the name slug a package
+```
+
+Fixed by `ant add`, which writes the project file and gives the package its name.
 
 ### `import`
 

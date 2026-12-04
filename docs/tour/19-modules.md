@@ -42,9 +42,8 @@ println(Point.distance(p, Geometry.origin()))
 ```
 
 Save the script as `main.ant` next to `geometry.ant` and run `ant run main.ant`. The path in an
-`import` starts with `./` or `../` and is relative to the importing file, extension included.
-Libraries from other people come in [packages](../guide/packages.md), which a program imports by
-name.
+`import` is relative to the importing file: it starts with `./` or `../` and includes the extension.
+Libraries from other people come in [packages](../guide/packages.md).
 
 The first `import` picks names out of the module with braces, the way you destructure a record, and
 `{ origin: zero }` would rename one. The second binds the whole module to one name, `Geometry`, and
