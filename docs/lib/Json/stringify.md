@@ -7,19 +7,21 @@
 func Json.stringify[T](value: T, indent: string = ""): string
 ```
 
-Json.stringify returns the compact JSON text of value. Records become objects without their tag,
-sets arrays, and time values strings; a [`Json.Raw`](types/Raw.md) is written as its tokens. It
-panics with "cyclic value" on a value that contains itself, and panics on what has no JSON form: NaN
-and the infinities, Bytes, which a program writes with
-[`Encoding.toBase64`](../Encoding/toBase64.md) instead, a function, void, a type, or a reference
-such as a channel or a Random. A map key must be a string or a named primitive over one, which is
-written without its tag; any other key panics, as do two keys that give one property name. Text that
+Json.stringify returns the JSON text of value. A record becomes an object without its tag, a set an
+array, and a time value a string. A [`Json.Raw`](types/Raw.md) is written as its tokens. Text that
 [`Json.decode`](decode.md) is to read back is written with [`Json.encode`](encode.md).
 
+A map becomes an object, so a map key must be a string or a named primitive over one, which is
+written without its tag. Any other key panics, and so do two keys that give one property name.
+
 With an empty indent the text is one line. Otherwise each member of an array or object is on a line
-of its own, indented by indent once per level, ": " follows a property name, and an empty array or
-object stays \[\] or \{\}; the text ends without a newline. It panics on an indent that is not all
-spaces and tabs.
+of its own, indented by indent once per level, and ": " follows a property name. An empty array or
+object stays \[\] or \{\}, and the text ends without a newline.
+
+Json.stringify panics on a value with no JSON form: NaN and the infinities, Bytes, a function, void,
+a type, or a reference such as a channel or a Random. A program writes Bytes with
+[`Encoding.toBase64`](../Encoding/toBase64.md) instead. It panics with "cyclic value" on a value
+that contains itself, and on an indent that is not all spaces and tabs.
 
 <!-- end generated -->
 

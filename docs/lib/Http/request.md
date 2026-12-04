@@ -7,16 +7,22 @@
 func Http.request(method: string, url: string, body: string | Bytes = "", headers: Map[string, string] = Map{}, timeout: Time.Duration | null = null, ctx: Context | null = null): Result[Http.Response, Error]
 ```
 
-Http.request sends one request with method, body, and headers to url and reads the whole response.
-The client adds Host from url, unless headers give one, and Content-Length from body, and no other
-header. url is http or https, which verifies the server's certificate. A response of any status is
-Ok, and no redirect is followed; Err means no response: a malformed url, a method that is not a
-token, header names that differ only in case, no connection, the timeout ("timeout"), or ctx done.
-Its message is the method lowercased ("request" when it is not a token), the url as given, and the
-reason, as in get "http://127.0.0.1:1/": connection refused; a timeout that passes and a done ctx
-give their reason alone. timeout bounds the whole call and is no deadline when null; one that is not
-positive or has years, months, or weeks is Err; when both timeout and ctx are given, the earlier
-wins.
+Http.request sends one request to url, with method, body, and headers as given, and reads the whole
+response. url is http or https, and an https request verifies the server's certificate.
+
+The client adds two headers: Host from url, unless headers give one, and Content-Length from body.
+It adds no other.
+
+A response of any status is Ok, and no redirect is followed. Err means that no response came: a
+malformed url, a method that is not a token, header names that differ only in case, no connection,
+the timeout, or a done ctx.
+
+The message of an Err is the method in lower case, the url as given, and the reason, as in get
+"http://127.0.0.1:1/": connection refused. A method that is not a token is shown as request. A
+timeout that passes gives "timeout" alone, and a done ctx its reason alone.
+
+timeout bounds the whole call, and null sets no deadline. A timeout that is not positive, or that
+has years, months, or weeks, is an Err. When both timeout and ctx are given, the earlier wins.
 
 <!-- end generated -->
 

@@ -2023,13 +2023,18 @@ func File.writeLine(f: File.Handle, line: string): Result[void, Error]
 // Err. It closes neither.
 func File.pipe(src: File.Handle, dst: File.Handle, ctx: Context | null = null): Result[void, Error]
 
-// File.close closes f, and is Err when the close fails; f is closed either way. A buffered handle
-// writes its buffer out first and then closes the handle under it, reporting the first error. When
-// a write of it is in progress on another goroutine, it closes the handle under first, which ends
-// that write, and is Err when what the buffer held is lost. It does nothing and is Ok on a standard
-// stream and on a handle already closed, so a deferred close can follow an explicit one. A read or
-// a write after it is Err, as is a flush of a buffered handle. Called from another goroutine, it
-// ends a read or write in progress on f with an Err.
+// File.close closes f. It is Err when the close fails, and f is closed either way, so a read or a
+// write after it is Err, as is a flush of a buffered handle.
+//
+// It does nothing and is Ok on a handle already closed and on a standard stream, so a deferred
+// close can follow an explicit one.
+//
+// A buffered handle writes its buffer out first, then closes the handle under it, and reports the
+// first error of the two.
+//
+// Called from another goroutine, File.close ends a read or a write in progress on f with an Err.
+// It does not wait behind a write of a buffered handle: it closes the handle under it at once,
+// which ends that write, and is Err when what the buffer held is lost.
 func File.close(f: File.Handle): Result[void, Error]
 
 // File.readAll reads the rest of f as text. Bytes that are not valid UTF-8 become U+FFFD.
@@ -2052,14 +2057,19 @@ func File.writeChunk(f: File.Handle, bytes: Bytes): Result[void, Error]
 // File.writeText writes text to f as UTF-8, without adding a newline.
 func File.writeText(f: File.Handle, text: string): Result[void, Error]
 
-// File.buffered returns a handle over f whose writes collect in a buffer of size bytes, written to f
-// when a write does not fit, at [File.flush], and at [File.close], and at nothing else: a buffered
-// handle neither flushed nor closed when the run ends loses what it holds. It is for a loop of many
-// small writes. A write is Err at once when f cannot be written, such as a handle from [File.open].
-// f itself is returned when it is buffered with at least size bytes; a size below 1 gives the
-// default. Reads of the handle read f. The first error writing the buffer out is kept
-// and returned by every later write and flush, and by the first close. A write to f itself goes
-// past the buffer.
+// File.buffered returns a handle over f that collects writes in a buffer of size bytes, for a
+// loop of many small writes. The buffer is written to f when a write does not fit, at
+// [File.flush], and at [File.close], and at nothing else: a buffered handle neither flushed nor
+// closed when the run ends loses what it holds.
+//
+// A size below 1 gives the default. When f is itself buffered with at least size bytes,
+// File.buffered returns f.
+//
+// A read of the handle reads f. A write to f itself goes past the buffer.
+//
+// A write is Err at once when f cannot be written, such as a handle from [File.open]. The first
+// error from writing the buffer out is kept, and every later write and flush returns it, as does
+// the first close.
 func File.buffered(f: File.Handle, size: int = 4096): File.Handle
 
 // File.flush writes out the buffer of a buffered handle, and of every buffered handle under it, so
@@ -2163,16 +2173,23 @@ type Http.Reply = { status: int, headers: Map[string, string], body: string | By
 // name, each name in canonical form.
 type Http.Request = { method: string, path: string, query: string, headers: Map[string, string], bytes: Bytes, remote: string }
 
-// Http.request sends one request with method, body, and headers to url and reads the whole
-// response. The client adds Host from url, unless headers give one, and Content-Length from body,
-// and no other header. url is http or https, which verifies the server's certificate. A response of
-// any status is Ok, and no redirect is followed; Err means no response: a malformed url, a method
-// that is not a token, header names that differ only in case, no connection, the timeout
-// ("timeout"), or ctx done. Its message is the method lowercased ("request" when it is not a
-// token), the url as given, and the reason, as in get "http://127.0.0.1:1/": connection refused; a
-// timeout that passes and a done ctx give their reason alone. timeout bounds the whole call and is
-// no deadline when null; one that is not positive or has years, months, or weeks is Err; when both
-// timeout and ctx are given, the earlier wins.
+// Http.request sends one request to url, with method, body, and headers as given, and reads the
+// whole response. url is http or https, and an https request verifies the server's certificate.
+//
+// The client adds two headers: Host from url, unless headers give one, and Content-Length from
+// body. It adds no other.
+//
+// A response of any status is Ok, and no redirect is followed. Err means that no response came:
+// a malformed url, a method that is not a token, header names that differ only in case, no
+// connection, the timeout, or a done ctx.
+//
+// The message of an Err is the method in lower case, the url as given, and the reason, as in
+// get "http://127.0.0.1:1/": connection refused. A method that is not a token is shown as
+// request. A timeout that passes gives "timeout" alone, and a done ctx its reason alone.
+//
+// timeout bounds the whole call, and null sets no deadline. A timeout that is not positive, or
+// that has years, months, or weeks, is an Err. When both timeout and ctx are given, the earlier
+// wins.
 func Http.request(method: string, url: string, body: string | Bytes = "", headers: Map[string, string] = Map{}, timeout: Time.Duration | null = null, ctx: Context | null = null): Result[Http.Response, Error]
 
 // Http.get sends a GET request to url and reads the whole response. It is [Http.request] with the
@@ -3033,18 +3050,21 @@ func Json.decode[T](text: string, t: Reflect.Type[T], rejectUnknown: bool = fals
 //     Json.encode(type(Array[int | null]), [1, null])   // "[1,null]"
 func Json.encode[T](t: Reflect.Type[T], value: T, indent: string = ""): string
 
-// Json.stringify returns the compact JSON text of value. Records become objects without their tag,
-// sets arrays, and time values strings; a [Json.Raw] is written as its tokens. It panics with
-// "cyclic value" on a value that contains itself, and panics on what has no JSON form: NaN and the
-// infinities, Bytes, which a program writes with [Encoding.toBase64] instead, a function, void, a
-// type, or a reference such as a channel or a Random. A map key must be a string or a named
-// primitive over one, which is written without its tag; any other key panics, as do two keys that
-// give one property name. Text that [Json.decode] is to read back is written with [Json.encode].
+// Json.stringify returns the JSON text of value. A record becomes an object without its tag, a
+// set an array, and a time value a string. A [Json.Raw] is written as its tokens. Text that
+// [Json.decode] is to read back is written with [Json.encode].
+//
+// A map becomes an object, so a map key must be a string or a named primitive over one, which is
+// written without its tag. Any other key panics, and so do two keys that give one property name.
 //
 // With an empty indent the text is one line. Otherwise each member of an array or object is on a
-// line of its own, indented by indent once per level, ": " follows a property name, and an empty
-// array or object stays [] or {}; the text ends without a newline. It panics on an indent that is
-// not all spaces and tabs.
+// line of its own, indented by indent once per level, and ": " follows a property name. An empty
+// array or object stays [] or {}, and the text ends without a newline.
+//
+// Json.stringify panics on a value with no JSON form: NaN and the infinities, Bytes, a function,
+// void, a type, or a reference such as a channel or a Random. A program writes Bytes with
+// [Encoding.toBase64] instead. It panics with "cyclic value" on a value that contains itself, and
+// on an indent that is not all spaces and tabs.
 //
 //     Json.stringify(Map{ "a": [1, 2] })               // "{\"a\":[1,2]}"
 //     Json.stringify(Map{ "a": [1] }, indent: "  ")    // "{\n  \"a\": [\n    1\n  ]\n}"

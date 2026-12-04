@@ -7,13 +7,18 @@
 func File.close(f: File.Handle): Result[void, Error]
 ```
 
-File.close closes f, and is Err when the close fails; f is closed either way. A buffered handle
-writes its buffer out first and then closes the handle under it, reporting the first error. When a
-write of it is in progress on another goroutine, it closes the handle under first, which ends that
-write, and is Err when what the buffer held is lost. It does nothing and is Ok on a standard stream
-and on a handle already closed, so a deferred close can follow an explicit one. A read or a write
-after it is Err, as is a flush of a buffered handle. Called from another goroutine, it ends a read
-or write in progress on f with an Err.
+File.close closes f. It is Err when the close fails, and f is closed either way, so a read or a
+write after it is Err, as is a flush of a buffered handle.
+
+It does nothing and is Ok on a handle already closed and on a standard stream, so a deferred close
+can follow an explicit one.
+
+A buffered handle writes its buffer out first, then closes the handle under it, and reports the
+first error of the two.
+
+Called from another goroutine, File.close ends a read or a write in progress on f with an Err. It
+does not wait behind a write of a buffered handle: it closes the handle under it at once, which ends
+that write, and is Err when what the buffer held is lost.
 
 <!-- end generated -->
 

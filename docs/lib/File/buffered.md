@@ -7,14 +7,19 @@
 func File.buffered(f: File.Handle, size: int = 4096): File.Handle
 ```
 
-File.buffered returns a handle over f whose writes collect in a buffer of size bytes, written to f
-when a write does not fit, at [`File.flush`](flush.md), and at [`File.close`](close.md), and at
-nothing else: a buffered handle neither flushed nor closed when the run ends loses what it holds. It
-is for a loop of many small writes. A write is Err at once when f cannot be written, such as a
-handle from [`File.open`](open.md). f itself is returned when it is buffered with at least size
-bytes; a size below 1 gives the default. Reads of the handle read f. The first error writing the
-buffer out is kept and returned by every later write and flush, and by the first close. A write to f
-itself goes past the buffer.
+File.buffered returns a handle over f that collects writes in a buffer of size bytes, for a loop of
+many small writes. The buffer is written to f when a write does not fit, at
+[`File.flush`](flush.md), and at [`File.close`](close.md), and at nothing else: a buffered handle
+neither flushed nor closed when the run ends loses what it holds.
+
+A size below 1 gives the default. When f is itself buffered with at least size bytes, File.buffered
+returns f.
+
+A read of the handle reads f. A write to f itself goes past the buffer.
+
+A write is Err at once when f cannot be written, such as a handle from [`File.open`](open.md). The
+first error from writing the buffer out is kept, and every later write and flush returns it, as does
+the first close.
 
 <!-- end generated -->
 
