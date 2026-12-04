@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -355,12 +356,13 @@ func TestProjectFaults(t *testing.T) {
 	about(w.fails("main.ant", "missing-module", "the lock is malformed"), lockFile)
 
 	// A lock with the lines of both sides of a merge is out of date for a program, and good
-	// enough for ant lock, which keeps the hash of a version it names.
+	// enough for ant lock, which keeps the hash of a version it names. The format line is the
+	// same on both sides, so a merge leaves it once.
 	theirs := strings.SplitAfter(lock, "\n")
 	theirs[1] = "# requires " + strings.Repeat("0", 64) + "\n"
-	w.write("ant.lock", lock+strings.Join(theirs, ""))
+	w.write("ant.lock", lock+strings.Join(theirs[1:], ""))
 	about(w.fails("main.ant", "missing-module", "the lock is out of date: it has 2 requires lines"), lockFile)
-	if out := w.must(func(c *project.Command) error { return c.Lock("") }); out != "" {
+	if out := w.must(func(c *project.Command) error { return c.Lock() }); out != "" {
 		t.Errorf("ant lock printed %q for a lock whose lines did not change", out)
 	}
 	if got := w.read("ant.lock"); got != lock {
@@ -453,11 +455,11 @@ func TestScript(t *testing.T) {
 	if d.Pos.Line != 1 {
 		t.Errorf("the error is at line %d, want the pin", d.Pos.Line)
 	}
-	_, _, err := w.run(func(c *project.Command) error { return c.Lock("low.ant") })
+	_, _, err := w.run(func(c *project.Command) error { return c.LockScript("low.ant") })
 	if err == nil || !strings.Contains(err.Error(), "low.ant:1: example.test/httpx 0.4.1 requires example.test/yaml 1.4.0: write @1.4.0") || w.exists("low.ant.lock") {
 		t.Errorf("ant lock low.ant: %v", err)
 	}
-	_, _, err = w.run(func(c *project.Command) error { return c.Lock("two.ant") })
+	_, _, err = w.run(func(c *project.Command) error { return c.LockScript("two.ant") })
 	if err == nil || !strings.Contains(err.Error(), "the pins have to agree") || w.exists("two.ant.lock") {
 		t.Errorf("ant lock two.ant: %v", err)
 	}
@@ -473,7 +475,7 @@ func TestScript(t *testing.T) {
 	w.fails("named.ant", "missing-module", "the program has no project file")
 
 	// The lock of a script lies beside its real path.
-	out := w.must(func(c *project.Command) error { return c.Lock("via.ant") })
+	out := w.must(func(c *project.Command) error { return c.LockScript("via.ant") })
 	if out != "+ example.test/httpx 0.4.1\n+ example.test/yaml 1.4.0\n" {
 		t.Errorf("ant lock via.ant printed %q", out)
 	}
@@ -501,7 +503,7 @@ func TestScript(t *testing.T) {
 	}
 	// With no pin left the lock is removed.
 	w.write("via.ant", "println(1)\n")
-	w.must(func(c *project.Command) error { return c.Lock("via.ant") })
+	w.must(func(c *project.Command) error { return c.LockScript("via.ant") })
 	if w.exists("via.ant.lock") {
 		t.Errorf("ant lock left the lock of a script that pins nothing")
 	}
@@ -510,7 +512,7 @@ func TestScript(t *testing.T) {
 	w.write("ant.json", "{}\n")
 	w.write("one.ant", "import \"example.test/yaml@1.2.0\" Y\nprintln(Y.version())\n")
 	w.fails("one.ant", "import", "the program has a project file")
-	_, _, err = w.run(func(c *project.Command) error { return c.Lock("tool.ant") })
+	_, _, err = w.run(func(c *project.Command) error { return c.LockScript("tool.ant") })
 	if err == nil || !strings.Contains(err.Error(), "not a script of its own: run ant lock") {
 		t.Errorf("ant lock tool.ant in a project: %v", err)
 	}
@@ -542,7 +544,7 @@ func TestMovedTag(t *testing.T) {
 	if d.Path != filepath.Join(w.dir, "tool.ant") || d.Pos.Line != 0 {
 		t.Errorf("the fault is about %s:%d, want the script and no position", d.Path, d.Pos.Line)
 	}
-	_, warning, err := w.run(func(c *project.Command) error { return c.Lock("tool.ant") })
+	_, warning, err := w.run(func(c *project.Command) error { return c.LockScript("tool.ant") })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -558,7 +560,7 @@ func TestMovedTag(t *testing.T) {
 	w.repos.Tag("yaml", "1.2.0", map[string]string{
 		"ant.json": `{ "main": "yaml.ant" }`, "yaml.ant": "export func version(): string { \"moved again\" }\n",
 	})
-	if out := w.must(func(c *project.Command) error { return c.Lock("tool.ant") }); out != "" || w.read("tool.ant.lock") != lock {
+	if out := w.must(func(c *project.Command) error { return c.LockScript("tool.ant") }); out != "" || w.read("tool.ant.lock") != lock {
 		t.Errorf("ant lock changed the hash of a version the lock names: %q", out)
 	}
 }
@@ -711,7 +713,7 @@ func TestCommands(t *testing.T) {
 	// no project file where one is needed
 	fail("there is no project file", false, func(c *project.Command) error { return c.Remove([]string{"yaml"}) })
 	fail("there is no project file", false, func(c *project.Command) error { return c.Update(nil) })
-	fail("there is no project file", false, func(c *project.Command) error { return c.Lock("") })
+	fail("there is no project file", false, func(c *project.Command) error { return c.Lock() })
 	// what cannot be had
 	fail("cannot list the versions of example.test/nothing", false, add(host+"/nothing"))
 	fail("example.test/yaml has no version 1.9.0: its repository has no tag v1.9.0", false, add(host+"/yaml@1.9.0"))
@@ -806,14 +808,154 @@ func TestCommands(t *testing.T) {
 
 	// A malformed project file or lock stops a command.
 	w.write("ant.lock", "<<<<<<<\n"+w.read("ant.lock"))
-	fail("the lock is malformed", false, func(c *project.Command) error { return c.Lock("") })
+	fail("the lock is malformed", false, func(c *project.Command) error { return c.Lock() })
 	lock := strings.TrimPrefix(w.read("ant.lock"), "<<<<<<<\n")
 	fields := strings.Fields(strings.SplitAfter(lock, "\n")[2])
 	w.write("ant.lock", lock+fields[0]+" "+fields[1]+" h1:"+strings.Repeat("A", 43)+"=\n")
-	fail("it has two hashes for example.test/yaml 1.2.0", false, func(c *project.Command) error { return c.Lock("") })
+	fail("it has two hashes for example.test/yaml 1.2.0", false, func(c *project.Command) error { return c.Lock() })
 	w.write("ant.lock", lock)
 	w.write("ant.json", "{ \"name\": \"x\" }\n")
 	fail("the project file is malformed", false, add(host+"/yaml"))
+}
+
+// TestInStore: the four commands change nothing in the store of packages, where a tree holds
+// what its name says, and a message about a lock of the store names no command that writes one.
+func TestInStore(t *testing.T) {
+	w := newWorld(t)
+	w.yaml("1.2.0", "1.4.0")
+	// a package that was published with a lock that is out of date
+	w.repos.Tag("stale", "1.0.0", map[string]string{
+		"ant.json": `{ "main": "s.ant", "dependencies": { "yaml": "example.test/yaml@1.4.0" } }`,
+		"ant.lock": pkgtest.Lock([]pkg.Requirement{{Path: host + "/yaml", Version: "1.2.0"}}),
+		"s.ant":    "import \"yaml\" Y\nexport func s(): string { Y.version() }\n",
+	})
+	w.write("main.ant", "import \"stale\" S\nprintln(S.s())\n")
+	w.must(add(host + "/stale"))
+	tree := w.loads("main.ant")["example.test/stale@1.0.0/s.ant"].Pkg.Dir
+	held := func() string {
+		manifest, _ := os.ReadFile(filepath.Join(tree, "ant.json"))
+		lock, _ := os.ReadFile(filepath.Join(tree, "ant.lock"))
+		entries, _ := os.ReadDir(tree)
+		return string(manifest) + string(lock) + string(rune('0'+len(entries)))
+	}
+	before := held()
+
+	w.ps.Reset()
+	_, diags := loader.Load(filepath.Join(tree, "s.ant"), loader.Config{Mode: parser.Program, Packages: w.ps})
+	if len(diags) != 1 || !strings.Contains(diags[0].Msg, "the lock is out of date") || !strings.Contains(diags[0].Msg, "published with") ||
+		strings.Contains(diags[0].Msg, "run ant lock") {
+		t.Errorf("a file of a package with a lock out of date, as a root: %v", diags)
+	}
+	for _, dir := range []string{tree, filepath.Dir(tree), w.store.Dir} {
+		in := &world{t: t, ps: w.ps, dir: dir}
+		for name, do := range map[string]func(c *project.Command) error{
+			"add":    add(host + "/yaml"),
+			"remove": func(c *project.Command) error { return c.Remove([]string{"yaml"}) },
+			"update": func(c *project.Command) error { return c.Update(nil) },
+			"lock":   func(c *project.Command) error { return c.Lock() },
+		} {
+			if _, _, err := in.run(do); err == nil || !strings.Contains(err.Error(), "in the store of packages") {
+				t.Errorf("ant %s in %s: %v", name, dir, err)
+			}
+		}
+	}
+	_, _, err := w.run(func(c *project.Command) error { return c.LockScript(filepath.Join(tree, "s.ant")) })
+	if err == nil || !strings.Contains(err.Error(), "in the store of packages") {
+		t.Errorf("ant lock of a file of the store: %v", err)
+	}
+	if held() != before {
+		t.Errorf("a command changed a tree of the store")
+	}
+	if _, err := os.Stat(filepath.Join(w.store.Dir, "ant.json")); err == nil {
+		t.Errorf("ant add made a project file in the store")
+	}
+	if _, _, err := w.run(func(c *project.Command) error { return c.LockScript("") }); err == nil || !strings.Contains(err.Error(), "is not a file") {
+		t.Errorf("ant lock of no file: %v", err)
+	}
+}
+
+// TestReadNotSelected: the hash of a lock line binds a version that is selected. A version that
+// selection reads and does not select gets no line, so a tag of it that has moved stops nothing.
+func TestReadNotSelected(t *testing.T) {
+	w := newWorld(t)
+	w.yaml("1.2.0", "1.4.0")
+	w.repos.Tag("httpx", "0.4.1", map[string]string{"ant.json": `{ "dependencies": { "yaml": "example.test/yaml@1.4.0" } }`})
+	w.repos.Tag("other", "1.0.0", nil)
+	w.must(add(host + "/yaml@1.2.0"))
+	manifest, lock := w.read("ant.json"), w.read("ant.lock")
+
+	// The tag moves, and this machine has not fetched the version.
+	w.repos.Tag("yaml", "1.2.0", map[string]string{"ant.json": `{ "main": "yaml.ant" }`, "yaml.ant": "export func version(): string { \"moved\" }\n"})
+	w.emptyStore()
+
+	// While the version stays selected, its line keeps its hash, and the fetch has to bring it.
+	_, _, err := w.run(add(host + "/other"))
+	if err == nil || !strings.Contains(err.Error(), "cannot fetch example.test/yaml 1.2.0") || !strings.Contains(err.Error(), "the tag was moved") {
+		t.Errorf("a selected version whose tag has moved: %v", err)
+	}
+	if w.read("ant.json") != manifest || w.read("ant.lock") != lock {
+		t.Errorf("a command that failed changed the files")
+	}
+
+	// httpx requires 1.4.0, so 1.2.0 is read for its requirements and is not selected.
+	out := w.must(add(host + "/httpx"))
+	if want := "+ example.test/httpx 0.4.1\n- example.test/yaml 1.2.0\n+ example.test/yaml 1.4.0\n"; out != want {
+		t.Errorf("ant add printed:\n%swant:\n%s", out, want)
+	}
+	if trees := w.store.Trees(host+"/yaml", "1.2.0"); len(trees) != 0 {
+		t.Errorf("a tree that does not match its lock line entered the store: %v", trees)
+	}
+}
+
+// TestWrite: a command changes both files or neither, writes through a link, and leaves a file
+// that is there its mode.
+func TestWrite(t *testing.T) {
+	w := newWorld(t)
+	w.yaml("1.2.0", "1.4.0")
+	w.must(add(host + "/yaml@1.2.0"))
+	manifest, lock := w.read("ant.json"), w.read("ant.lock")
+
+	// The lock cannot be moved into its place: the project file gets back what it held.
+	*project.Rename = func(from, to string) error {
+		if filepath.Base(to) == "ant.lock" {
+			return errors.New("the disk is full")
+		}
+		return os.Rename(from, to)
+	}
+	_, _, err := w.run(add(host + "/yaml@1.4.0"))
+	*project.Rename = os.Rename
+	if err == nil || !strings.Contains(err.Error(), "cannot write ant.lock: the disk is full") {
+		t.Errorf("a lock that cannot be written: %v", err)
+	}
+	if w.read("ant.json") != manifest || w.read("ant.lock") != lock {
+		t.Errorf("a command that failed changed the files:\n%s%s", w.read("ant.json"), w.read("ant.lock"))
+	}
+	if entries, _ := os.ReadDir(w.dir); len(entries) != 2 {
+		t.Errorf("a command that failed left %d files, want the two", len(entries))
+	}
+
+	if runtime.GOOS == "windows" {
+		return
+	}
+	// The project file is a link to a file elsewhere, which only its owner reads.
+	elsewhere := filepath.Join(t.TempDir(), "ant.json")
+	if err := os.WriteFile(elsewhere, []byte(manifest), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	os.Remove(filepath.Join(w.dir, "ant.json"))
+	if err := os.Symlink(elsewhere, filepath.Join(w.dir, "ant.json")); err != nil {
+		t.Fatal(err)
+	}
+	w.must(add(host + "/yaml@1.4.0"))
+	if info, err := os.Lstat(filepath.Join(w.dir, "ant.json")); err != nil || info.Mode()&os.ModeSymlink == 0 {
+		t.Errorf("the link was replaced by a file: %v", err)
+	}
+	if data, _ := os.ReadFile(elsewhere); !strings.Contains(string(data), "yaml@1.4.0") {
+		t.Errorf("the file the link names was not changed:\n%s", data)
+	}
+	if info, err := os.Stat(elsewhere); err != nil || info.Mode().Perm() != 0o600 {
+		t.Errorf("the mode of the project file changed: %v, %v", info.Mode().Perm(), err)
+	}
 }
 
 // TestTempDir: an ant.json directly in the directory for temporary files is not a project file,
@@ -830,6 +972,13 @@ func TestTempDir(t *testing.T) {
 	t.Setenv("TEMP", tmp)
 	if !project.IsTempDir(tmp) {
 		t.Skip("the directory for temporary files cannot be set here")
+	}
+	// /tmp is one as well where it exists, whatever the environment names: every user can write it.
+	if _, err := os.Stat("/tmp"); err == nil && runtime.GOOS != "windows" && !project.IsTempDir("/tmp") {
+		t.Errorf("/tmp is not taken for a directory for temporary files")
+	}
+	if project.IsTempDir(w.dir) {
+		t.Errorf("%s is taken for a directory for temporary files", w.dir)
 	}
 	_, _, err = (&world{t: t, ps: w.ps, dir: tmp}).run(add(host + "/yaml"))
 	if err == nil || !strings.Contains(err.Error(), "the directory for temporary files") {

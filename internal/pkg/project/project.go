@@ -94,16 +94,21 @@ func ProjectFile(dir string) string {
 	}
 }
 
-// IsTempDir reports whether dir is the system's directory for temporary files, the one Go's
-// os.TempDir gives. The two are compared as files, since that directory is reached through a
-// link on macOS.
+// IsTempDir reports whether dir is a directory of the system for temporary files: the one Go's
+// os.TempDir gives, which the environment may name, or /tmp or /var/tmp, which every user can
+// write where they exist. They are compared as files, since such a directory is reached through
+// a link on macOS.
 func IsTempDir(dir string) bool {
-	tmp, err := os.Stat(os.TempDir())
+	info, err := os.Stat(dir)
 	if err != nil {
 		return false
 	}
-	info, err := os.Stat(dir)
-	return err == nil && os.SameFile(tmp, info)
+	for _, tmp := range []string{os.TempDir(), "/tmp", "/var/tmp"} {
+		if t, err := os.Stat(tmp); err == nil && os.SameFile(t, info) {
+			return true
+		}
+	}
+	return false
 }
 
 // manifest reads the ant.json of a package of the store, once.
@@ -140,7 +145,8 @@ type project struct {
 	// about is the file that a fault of a package is about: the lock, the ant.json of a package
 	// at the root that has no lock, or "" for the script at the root.
 	about string
-	// lockCommand is the command that writes the lock: ant lock, with the script for a script.
+	// lockCommand is the command that writes the lock: ant lock, with the script for a script,
+	// or "" for a package of the store at the root.
 	lockCommand string
 }
 
@@ -154,7 +160,13 @@ type selected struct {
 func (ps *Packages) Open(o loader.Opening) (loader.Project, *loader.Fault) {
 	var pr *project
 	var fault *loader.Fault
-	if p, _, ok := ps.Store.Locate(o.Root); o.Root != "" && ok {
+	// A session has no root: it reads names as a file of the current directory would, which
+	// may be a directory of a package in the store.
+	at := o.Root
+	if at == "" {
+		at = o.Dir
+	}
+	if p, _, ok := ps.Store.Locate(at); at != "" && ok {
 		pr, fault = ps.openPackage(p)
 	} else if file := ProjectFile(o.Dir); file != "" {
 		pr, fault = ps.openProject(file)
@@ -235,7 +247,12 @@ func readLock(file string, reqs []pkg.Requirement, command string) (*pkg.Lock, *
 	return lock, nil
 }
 
+// outOfDate is the fault of a lock that is out of date. command is the command that writes the
+// lock, or "" for the lock of a package in the store, which nothing writes.
 func outOfDate(file, why, command string) *loader.Fault {
+	if command == "" {
+		return &loader.Fault{File: file, Msg: fmt.Sprintf("the lock is out of date: %s; it is the lock the package was published with", why)}
+	}
 	return &loader.Fault{File: file, Msg: fmt.Sprintf("the lock is out of date: %s; run %s, which selects again", why, command)}
 }
 
@@ -252,7 +269,8 @@ func (ps *Packages) openPackage(p *pkg.Package) (*project, *loader.Fault) {
 	if err != nil {
 		return nil, &loader.Fault{File: file, Msg: "the ant.json of the package is malformed: " + err.Error()}
 	}
-	pr := &project{file: file, manifest: m, root: p, about: file, lockCommand: "ant lock"}
+	// No command writes a lock in the store, so no message names one.
+	pr := &project{file: file, manifest: m, root: p, about: file}
 	reqs := m.Requirements()
 	if len(reqs) == 0 {
 		return pr, nil
@@ -431,8 +449,9 @@ func (r *resolver) Resolve(from *pkg.Package, path string, test bool) (string, *
 		}
 		file = m.Main
 	}
+	// A file is a path from the package root that stays under it on every system.
 	full := filepath.Join(p.Dir, filepath.FromSlash(file))
-	if info, err := os.Lstat(full); err != nil || !info.Mode().IsRegular() {
+	if info, err := os.Lstat(full); err != nil || !info.Mode().IsRegular() || !filepath.IsLocal(filepath.FromSlash(file)) {
 		return "", nil, missing("cannot import %q: %s %s holds no file %s", path, p.Path, p.Version, file)
 	}
 	return full, p, nil
@@ -523,12 +542,19 @@ type trees struct {
 	command string
 	warn    io.Writer
 	got     map[pkg.Requirement]*pkg.Package
+	// mismatched holds the versions whose fetch brought another tree than the lock names.
+	mismatched map[pkg.Requirement]*store.Mismatch
 }
 
+// tree is the tree of a version. For a version that a lock names and whose fetch brought another
+// tree, it is a *store.Mismatch, each time it is asked.
 func (t *trees) tree(path, version string) (*pkg.Package, error) {
 	req := pkg.Requirement{Path: path, Version: version}
 	if p, ok := t.got[req]; ok {
 		return p, nil
+	}
+	if mismatch, ok := t.mismatched[req]; ok {
+		return nil, mismatch
 	}
 	s := t.ps.Store
 	var p *pkg.Package
@@ -558,6 +584,14 @@ func (t *trees) tree(path, version string) (*pkg.Package, error) {
 			}
 		}
 	}
+	var mismatch *store.Mismatch
+	if errors.As(err, &mismatch) {
+		if t.mismatched == nil {
+			t.mismatched = map[pkg.Requirement]*store.Mismatch{}
+		}
+		t.mismatched[req] = mismatch
+		return nil, mismatch
+	}
 	if err != nil {
 		return nil, errors.New(fetchError(err, path, version))
 	}
@@ -571,6 +605,13 @@ func (t *trees) tree(path, version string) (*pkg.Package, error) {
 // Requirements is the dependencies of a version's ant.json, as selection reads them.
 func (t *trees) Requirements(path, version string) ([]pkg.Requirement, error) {
 	p, err := t.tree(path, version)
+	var mismatch *store.Mismatch
+	if errors.As(err, &mismatch) {
+		// The hash of a lock line binds a version that is selected. This one may not be, and then
+		// its ant.json is read from the tree that came. When it is selected after all, its tree is
+		// asked for again, and the mismatch is the error.
+		return mismatch.Manifest.Requirements(), nil
+	}
 	if err != nil {
 		return nil, err
 	}

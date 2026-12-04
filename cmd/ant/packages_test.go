@@ -126,13 +126,16 @@ func TestPackagesProject(t *testing.T) {
 	// A requirement changed by hand puts the lock out of date: nothing loads, with status 2,
 	// until ant lock selects again.
 	os.WriteFile("ant.json", []byte(strings.Replace(read(t, "ant.json"), "yaml@1.4.0", "yaml@1.2.0", 1)), 0o644)
+	// A second test file: the lock is reported once, however many files meet it.
+	os.WriteFile("other_test.ant", []byte("import \"yaml\" Yaml\n\ntest \"other\" {\n  assert(Yaml.parse(\"\") == 0)\n}\n"), 0o644)
+	defer os.Remove("other_test.ant")
 	for _, args := range [][]string{{"run", "main.ant", "abc"}, {"check"}, {"test"}, {"test", "-nocheck"}} {
 		out, errOut := antLine(t, 2, args...)
 		if !strings.Contains(errOut, "ant.lock: the lock is out of date: the requirements changed since it was written; run ant lock") ||
 			strings.Contains(out, "1.4.0") {
 			t.Errorf("ant %s with a lock out of date:\nstdout: %s\nstderr: %s", strings.Join(args, " "), out, errOut)
 		}
-		if n := strings.Count(errOut, "the lock is out of date"); n != 1 && args[len(args)-1] != "-nocheck" {
+		if n := strings.Count(errOut, "the lock is out of date"); n != 1 {
 			t.Errorf("ant %s reports the lock %d times", strings.Join(args, " "), n)
 		}
 	}
@@ -142,6 +145,7 @@ func TestPackagesProject(t *testing.T) {
 	if out, _ := antLine(t, 0, "lock"); out != "+ example.test/yaml 1.2.0\n- example.test/yaml 1.4.0\n" {
 		t.Errorf("ant lock: %q", out)
 	}
+	os.Remove("other_test.ant")
 	antLine(t, 0, "check")
 
 	// ant remove, and from a directory below: the project file is the nearest above.
@@ -182,6 +186,12 @@ func TestPackagesUsage(t *testing.T) {
 		if status != c.status || out != "" || !strings.Contains(errOut, c.want) {
 			t.Errorf("ant %s: status %d, stdout %q, stderr %q; want status %d and %q", c.line, status, out, errOut, c.status, c.want)
 		}
+	}
+	// An operand that is empty, as a variable of a shell with nothing in it gives, is no file: it
+	// does not stand for the project.
+	var out, errOut strings.Builder
+	if status := run([]string{"lock", ""}, strings.NewReader(""), &out, &errOut); status != 1 || !strings.Contains(errOut.String(), `ant lock: "" is not a file`) {
+		t.Errorf("ant lock \"\": status %d, stderr %q", status, errOut.String())
 	}
 	if _, err := os.Stat("ant.json"); err == nil {
 		t.Errorf("a command that failed made an ant.json")

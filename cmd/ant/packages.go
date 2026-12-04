@@ -68,9 +68,9 @@ func packagesCommand(name string, args []string, stdout, stderr io.Writer) int {
 	case "lock":
 		switch len(operands) {
 		case 0:
-			err = c.Lock("")
+			err = c.Lock()
 		case 1:
-			err = c.Lock(operands[0])
+			err = c.LockScript(operands[0])
 		default:
 			return usageError(stderr, name, "takes one script at most")
 		}

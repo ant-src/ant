@@ -159,6 +159,32 @@ func TestSessionPackages(t *testing.T) {
 	}
 }
 
+// TestSessionInStore: a session in a directory of a package in the store reads names as a file
+// there would: through the package's ant.json, with a field it does not know ignored.
+func TestSessionInStore(t *testing.T) {
+	_, storeDir, _ := packagesProject(t)
+	dir := filepath.Join(storeDir, "example.test")
+	hash := pkgtest.Fill(t, storeDir, "example.test/tool", "1.0.0", map[string]string{
+		"ant.json": `{ "dependencies": { "yaml": "example.test/yaml@1.2.0" }, "later": true }`,
+	})
+	entries, err := filepath.Glob(filepath.Join(dir, "tool@1.0.0-*"))
+	if err != nil || len(entries) != 1 || hash == "" {
+		t.Fatalf("the tree of the package: %v, %v", entries, err)
+	}
+	t.Chdir(entries[0])
+	s, err := ant.NewSession(context.Background(), ant.WithStore(storeDir), ant.WithStdout(&bytes.Buffer{}), ant.WithStderr(&bytes.Buffer{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if _, err := s.Eval(`import "yaml" Yaml`); err != nil {
+		t.Fatal(err)
+	}
+	if v, err := s.Eval(`Yaml.version()`); err != nil || v != "1.2.0" {
+		t.Errorf("Yaml.version() = %v, %v", v, err)
+	}
+}
+
 // TestSessionPins: a session in a directory with no project file pins packages in its imports,
 // and a package that is loaded is a pin of the inputs after it.
 func TestSessionPins(t *testing.T) {

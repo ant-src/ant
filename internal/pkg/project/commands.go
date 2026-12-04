@@ -63,12 +63,19 @@ func (c *Command) show(file string) string {
 	return file
 }
 
+// errInStore is the error of a command that is run in the store of packages, where a tree holds
+// what its name says: the ant.json there is the one its package was published with.
+var errInStore = errors.New("the current directory is in the store of packages, where nothing is changed: a package is changed in its own repository")
+
 // project reads the project file of the current directory. It is "" and an empty manifest when
 // there is none.
 func (c *Command) project() (file string, m *pkg.Manifest, err error) {
 	dir, err := c.dir()
 	if err != nil {
 		return "", nil, err
+	}
+	if c.Packages.Store.Holds(dir) {
+		return "", nil, errInStore
 	}
 	file = ProjectFile(dir)
 	if file == "" {
@@ -290,13 +297,9 @@ func (c *Command) Update(names []string) error {
 	return c.writeProject(file, m)
 }
 
-// Lock selects again and writes ant.lock beside the project file, or, with a script, the lock
-// beside the script's real path. When nothing is required it writes no file and removes one
-// that exists.
-func (c *Command) Lock(script string) error {
-	if script != "" {
-		return c.lockScript(script)
-	}
+// Lock selects again and writes ant.lock beside the project file. When nothing is required it
+// writes no file and removes one that exists.
+func (c *Command) Lock() error {
 	file, m, err := c.project()
 	if err != nil {
 		return err
@@ -312,7 +315,12 @@ func (c *Command) Lock(script string) error {
 	return c.write(nil, "", lockFile, m.Requirements(), lines, old)
 }
 
-func (c *Command) lockScript(script string) error {
+// LockScript selects again for a script and writes its lock beside the script's real path, or
+// removes it when the script pins nothing.
+func (c *Command) LockScript(script string) error {
+	if script == "" {
+		return errors.New(`"" is not a file`)
+	}
 	if !filepath.IsAbs(script) && c.Dir != "" {
 		script = filepath.Join(c.Dir, script)
 	}
@@ -326,6 +334,9 @@ func (c *Command) lockScript(script string) error {
 	}
 	if info, err := os.Stat(real); err != nil || !info.Mode().IsRegular() {
 		return fmt.Errorf("%s is not a file", script)
+	}
+	if c.Packages.Store.Holds(real) {
+		return fmt.Errorf("%s is in the store of packages, where nothing is changed: a package is changed in its own repository", script)
 	}
 	if file := ProjectFile(filepath.Dir(real)); file != "" {
 		return fmt.Errorf("%s has a project file, %s, so it is not a script of its own: run ant lock, which writes the lock of the project", script, c.show(file))
@@ -405,11 +416,19 @@ func (c *Command) settle(reqs []pkg.Requirement, lockFile string) (lines []pkg.L
 	return lines, old, sel, nil
 }
 
+// rename moves a file into its place. A test puts a failure in its place.
+var rename = os.Rename
+
 // write writes the project file, when m is one, and the lock, and prints what changed in the
-// lock. The two are written beside their places first and then moved there, so that a failure
-// leaves both as they were.
+// lock. The two are written beside their places first and then moved there, and when the second
+// cannot be, the first gets back what it held: a failure leaves both as they were.
 func (c *Command) write(m *pkg.Manifest, file, lockFile string, reqs []pkg.Requirement, lines []pkg.Locked, old *pkg.Lock) error {
-	type pending struct{ tmp, file string }
+	type pending struct {
+		tmp, file string
+		was       []byte // what the file held, when it was there
+		there     bool
+		mode      os.FileMode
+	}
 	var moves []pending
 	drop := func() {
 		for _, mv := range moves {
@@ -417,16 +436,30 @@ func (c *Command) write(m *pkg.Manifest, file, lockFile string, reqs []pkg.Requi
 		}
 	}
 	stage := func(file string, data []byte) error {
+		// A link is followed, so that the file it names is the one that changes, and a file that
+		// is there keeps its mode.
+		if real, err := filepath.EvalSymlinks(file); err == nil {
+			file = real
+		}
+		mv := pending{file: file, mode: 0o644}
+		if info, err := os.Stat(file); err == nil {
+			mv.mode = info.Mode().Perm()
+			if mv.was, err = os.ReadFile(file); err != nil {
+				return err
+			}
+			mv.there = true
+		}
 		tmp, err := os.CreateTemp(filepath.Dir(file), "."+filepath.Base(file)+".*")
 		if err != nil {
 			return err
 		}
-		moves = append(moves, pending{tmp.Name(), file})
+		mv.tmp = tmp.Name()
+		moves = append(moves, mv)
 		if _, err := tmp.Write(data); err != nil {
 			tmp.Close()
 			return err
 		}
-		if err := tmp.Chmod(0o644); err != nil {
+		if err := tmp.Chmod(mv.mode); err != nil {
 			tmp.Close()
 			return err
 		}
@@ -444,16 +477,28 @@ func (c *Command) write(m *pkg.Manifest, file, lockFile string, reqs []pkg.Requi
 			return fmt.Errorf("cannot write %s: %s", c.show(lockFile), reason(err))
 		}
 	}
+	// undo gives the files that were moved into place what they held before.
+	undo := func(done []pending) {
+		for _, mv := range done {
+			if mv.there {
+				os.WriteFile(mv.file, mv.was, mv.mode)
+			} else {
+				os.Remove(mv.file)
+			}
+		}
+	}
 	for i, mv := range moves {
-		if err := os.Rename(mv.tmp, mv.file); err != nil {
+		if err := rename(mv.tmp, mv.file); err != nil {
+			undo(moves[:i])
 			moves = moves[i:]
 			drop()
-			return fmt.Errorf("cannot write %s: %s", mv.file, reason(err))
+			return fmt.Errorf("cannot write %s: %s", c.show(mv.file), reason(err))
 		}
 	}
 	if len(reqs) == 0 {
 		// Nothing is required: no lock is written, and one that exists is removed.
 		if err := os.Remove(lockFile); err != nil && !errors.Is(err, os.ErrNotExist) {
+			undo(moves)
 			return fmt.Errorf("cannot remove %s: %s", c.show(lockFile), reason(err))
 		}
 	}

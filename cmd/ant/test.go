@@ -117,14 +117,34 @@ func testCommand(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	status := 0
 	// A file that cannot be loaded when it is run is reported as ant run reports one, or under
 	// -json as "error" events (test.md section 4); the other files still run.
+	// A fault of a project, which every file of the project meets, is reported once
+	// (packages.md section 5): it is about a file, with no position.
+	faults := map[string]bool{}
 	loadFailed := func(err error) {
 		status = 2
 		var le *ant.LoadError
-		if *jsonOut && errors.As(err, &le) && len(le.Diagnostics) > 0 {
-			writeJSONCheckErrors(stdout, le.Diagnostics)
+		if !errors.As(err, &le) || len(le.Diagnostics) == 0 {
+			printLoadError(stderr, err)
 			return
 		}
-		printLoadError(stderr, err)
+		var diags []ant.Diagnostic
+		for _, d := range le.Diagnostics {
+			if d.Pos.Line == 0 && d.Code == "missing-module" {
+				key := d.Pos.Path + "\x00" + d.Message
+				if faults[key] {
+					continue
+				}
+				faults[key] = true
+			}
+			diags = append(diags, d)
+		}
+		switch {
+		case len(diags) == 0:
+		case *jsonOut:
+			writeJSONCheckErrors(stdout, diags)
+		default:
+			printDiagnostics(stderr, diags)
+		}
 	}
 	for _, file := range files {
 		if ctx.Err() != nil || *failfast && halt.Load() {
