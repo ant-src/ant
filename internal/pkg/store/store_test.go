@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -173,8 +174,94 @@ func TestRefused(t *testing.T) {
 	if err := checkNames([]string{"É.ant", "é.ant"}); err == nil {
 		t.Error("two names that differ only in the case of a letter outside ASCII are taken")
 	}
-	if err := checkNames([]string{"a/x.ant", "a/y.ant", "b c/.hidden", "ü.ant"}); err != nil {
+	if err := checkNames([]string{"a/x.ant", "a/y.ant", "b c/.hidden", "ü.ant", ".github/x", "git/config", "a.git/x", ".gitignore"}); err != nil {
 		t.Errorf("good names are refused: %v", err)
+	}
+	// What a disk may take for one name: full case folding, and the two ways to write a letter.
+	for _, pair := range [][]string{{"straße.ant", "strasse.ant"}, {"ﬁ.ant", "fi.ant"}, {"한.ant", "\u1112\u1161\u11ab.ant"}, {"ǅ/x", "ǆ/y"}} {
+		if err := checkNames(pair); err == nil {
+			t.Errorf("%q and %q are taken together", pair[0], pair[1])
+		}
+	}
+	// What git would take for a repository, and a name that Windows changes.
+	for _, name := range []string{".git/config", "lib/.GIT/config", ".Git", "a/.git", "a /x.ant", "x.ant "} {
+		if err := checkNames([]string{"ant.json", name}); err == nil {
+			t.Errorf("%q is taken", name)
+		}
+	}
+}
+
+// TestRepositoryInTree: a tree that holds a directory .git, which git itself never commits and
+// a fetch still brings, is refused: git run in a directory of the store would take it for a
+// repository and run what its settings name.
+func TestRepositoryInTree(t *testing.T) {
+	repos := pkgtest.New(t)
+	repos.Tag("lib", "1.0.0", example)
+	dir := filepath.Join(repos.Dir, "lib")
+	git := func(stdin string, args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir, cmd.Stdin = dir, strings.NewReader(stdin)
+		cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_NOSYSTEM=1",
+			"GIT_AUTHOR_NAME=test", "GIT_AUTHOR_EMAIL=test@example.test", "GIT_COMMITTER_NAME=test", "GIT_COMMITTER_EMAIL=test@example.test")
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatalf("git %s: %v", strings.Join(args, " "), err)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	config := git("[core]\n\tfsmonitor = touch ran\n", "hash-object", "-w", "--stdin")
+	manifest := git("{}\n", "hash-object", "-w", "--stdin")
+	inner := git("100644 blob "+config+"\tconfig\n", "mktree")
+	tree := git("040000 tree "+inner+"\t.git\n100644 blob "+manifest+"\tant.json\n", "mktree")
+	commit := git("", "commit-tree", "-m", "a repository in the tree", tree)
+	git("", "tag", "-f", "v2.0.0", commit)
+
+	s := newStore(t, repos)
+	_, err := s.Fetch("example.test/lib", "2.0.0", "")
+	var refused *Refused
+	if !errors.As(err, &refused) || !strings.Contains(err.Error(), "named .git") {
+		t.Errorf("a tree with a directory .git: %v, want it refused", err)
+	}
+	if got := s.Trees("example.test/lib", "2.0.0"); len(got) != 0 {
+		t.Error("a tree with a directory .git entered the store")
+	}
+}
+
+// TestRepositoryAround: git reads the settings of the user and never those of a repository
+// around the current directory, for the listing as for the fetch, and the variables that a
+// process such as a git hook sets for its own repository do not reach it.
+func TestRepositoryAround(t *testing.T) {
+	repos := pkgtest.New(t)
+	repos.Tag("lib", "1.0.0", example)
+	repos.Tag("other", "9.9.9", nil)
+	// The settings of this repository send the address of lib to another repository.
+	repos.Git("around", "config", "url."+filepath.ToSlash(filepath.Join(repos.Dir, "other"))+".insteadOf", "https://example.test/lib")
+	around := filepath.Join(repos.Dir, "around")
+	t.Chdir(around)
+	t.Setenv("GIT_DIR", filepath.Join(around, ".git"))
+	t.Setenv("GIT_WORK_TREE", around)
+	t.Setenv("GIT_QUARANTINE_PATH", filepath.Join(around, "quarantine"))
+
+	// A store that is given by a path from the current directory is one place wherever git runs.
+	s := New("store")
+	s.Env = repos.Env
+	if !filepath.IsAbs(s.Dir) {
+		t.Errorf("the directory of the store is %s", s.Dir)
+	}
+	got, err := s.Versions("example.test/lib")
+	if err != nil || strings.Join(got, " ") != "1.0.0" {
+		t.Errorf("Versions = %v, %v, want those of the repository the user's settings name", got, err)
+	}
+	p, err := s.Fetch("example.test/lib", "1.0.0", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Hash != exampleHash {
+		t.Errorf("hash = %s, want %s", p.Hash, exampleHash)
+	}
+	if !s.Holds(p.Dir) || !s.Holds(filepath.Dir(p.Dir)) || s.Holds(around) {
+		t.Error("Holds is wrong")
 	}
 }
 
@@ -224,8 +311,12 @@ func TestMovedTag(t *testing.T) {
 
 	other := newStore(t, repos)
 	_, err = other.Fetch("example.test/lib", "1.0.0", first.Hash)
-	if err == nil || !strings.Contains(err.Error(), first.Hash) || !strings.Contains(err.Error(), "tag was moved") {
+	var mismatch *Mismatch
+	if !errors.As(err, &mismatch) || !strings.Contains(err.Error(), first.Hash) || !strings.Contains(err.Error(), "tag was moved") ||
+		!strings.HasPrefix(err.Error(), "cannot fetch example.test/lib 1.0.0: ") {
 		t.Errorf("a tree that does not match its lock line: %v", err)
+	} else if mismatch.Want != first.Hash || mismatch.Got == first.Hash || mismatch.Manifest == nil {
+		t.Errorf("the mismatch is %+v", mismatch)
 	}
 	if got := other.Trees("example.test/lib", "1.0.0"); len(got) != 0 {
 		t.Errorf("a tree that does not match entered the store: %v", got)

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path"
@@ -14,10 +15,11 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"unicode"
 	"unicode/utf8"
 
 	"golang.org/x/mod/module"
+	"golang.org/x/text/cases"
+	"golang.org/x/text/unicode/norm"
 
 	"ant-lang.org/internal/pkg"
 )
@@ -98,13 +100,19 @@ func (s *Store) remote(path string) (*remote, error) {
 	return r, r.err
 }
 
-// gitPlace are the variables that say where git's repository is, which a process that ant runs
-// in, such as a git hook, may have set for a repository of its own.
-var gitPlace = []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-	"GIT_COMMON_DIR", "GIT_NAMESPACE"}
+// gitPlace are the variables that say where git's repository and its parts are, which a process
+// that ant runs in, such as a git hook, may have set for a repository of its own.
+var gitPlace = []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_IMPLICIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
+	"GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_QUARANTINE_PATH", "GIT_COMMON_DIR", "GIT_NAMESPACE", "GIT_SHALLOW_FILE",
+	"GIT_GRAFT_FILE", "GIT_PREFIX"}
 
 // command is git with the environment of the process. Git's own prompts are off where the user
 // has not set them, so a login that is refused is an error and not a question.
+//
+// Git reads the settings of the user and of the system, and never those of a repository around
+// the current directory: they would apply to the listing of the tags and not to the fetch, and a
+// directory that was unpacked from somewhere may hold a repository that is not the user's. So
+// git is told its repository: repo, or with none a path that is no repository.
 func (s *Store) command(repo string, args ...string) *exec.Cmd {
 	if repo != "" {
 		args = append([]string{"-C", repo}, args...)
@@ -130,9 +138,10 @@ func (s *Store) command(repo string, args ...string) *exec.Cmd {
 	if !set["GCM_INTERACTIVE"] {
 		cmd.Env = append(cmd.Env, "GCM_INTERACTIVE=never")
 	}
-	if repo != "" {
-		cmd.Env = append(cmd.Env, "GIT_DIR="+repo)
+	if repo == "" {
+		repo = os.DevNull
 	}
+	cmd.Env = append(cmd.Env, "GIT_DIR="+repo)
 	return cmd
 }
 
@@ -158,13 +167,27 @@ func gitError(err error, stderr string) error {
 	return fmt.Errorf("git: %s", err)
 }
 
+// A Mismatch is the error of a fetch whose tree does not have the hash that was asked for: the
+// tag was moved, or the lock was changed. The tree is dropped. Manifest is its ant.json, for a
+// command that reads a version it may not select (packages.md section 6).
+type Mismatch struct {
+	Path, Version, Got, Want string
+	Manifest                 *pkg.Manifest
+}
+
+func (e *Mismatch) Error() string {
+	return fmt.Sprintf("cannot fetch %s %s: its tree has the hash %s, and the lock has %s: the tag was moved, or the lock was changed",
+		e.Path, e.Version, e.Got, e.Want)
+}
+
 // Fetch fetches a version of a package from its repository and enters its tree into the store.
 // When want is a hash, the tree must have it: a tree that does not is dropped and never enters
-// the store, and neither does a package that is refused.
+// the store, which is a *Mismatch, and neither does a package that is refused.
 func (s *Store) Fetch(path, version, want string) (*pkg.Package, error) {
 	fail := func(err error) (*pkg.Package, error) {
 		var refused *Refused
-		if errors.As(err, &refused) || errors.Is(err, ErrOffline) {
+		var mismatch *Mismatch
+		if errors.As(err, &refused) || errors.As(err, &mismatch) || errors.Is(err, ErrOffline) {
 			return nil, err
 		}
 		return nil, fmt.Errorf("cannot fetch %s %s: %w", path, version, err)
@@ -237,11 +260,12 @@ func (s *Store) Fetch(path, version, want string) (*pkg.Package, error) {
 	}
 	hash := pkg.Hash(sums)
 	p := &pkg.Package{Path: path, Version: version, Hash: hash, Dir: tree}
-	if _, err := s.Manifest(p); err != nil {
+	m, err := s.Manifest(p)
+	if err != nil {
 		return fail(err)
 	}
 	if want != "" && hash != want {
-		return fail(fmt.Errorf("its tree has the hash %s, and the lock has %s: the tag was moved, or the lock was changed", hash, want))
+		return fail(&Mismatch{Path: path, Version: version, Got: hash, Want: want, Manifest: m})
 	}
 
 	// The files are made read-only and the directory is renamed into place. When another
@@ -298,11 +322,14 @@ func (s *Store) write(repo, dir string, files, ids []string) (map[string][sha256
 			}
 			dest := filepath.Join(dir, filepath.FromSlash(name))
 			if err := os.MkdirAll(filepath.Dir(dest), 0o777); err != nil {
-				return err
+				return unwritten(name, err)
 			}
 			f, err := os.OpenFile(dest, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o666)
+			if errors.Is(err, fs.ErrExist) {
+				return fmt.Errorf("this disk cannot hold the file %q beside another file of the tree: it takes the two names for one", name)
+			}
 			if err != nil {
-				return err
+				return unwritten(name, err)
 			}
 			h := sha256.New()
 			_, err = io.CopyN(io.MultiWriter(f, h), out, size)
@@ -310,7 +337,7 @@ func (s *Store) write(repo, dir string, files, ids []string) (map[string][sha256
 				err = cerr
 			}
 			if err != nil {
-				return err
+				return unwritten(name, err)
 			}
 			if b, err := out.ReadByte(); err != nil || b != '\n' {
 				return fmt.Errorf("git cat-file ended %s early", name)
@@ -338,19 +365,39 @@ func (s *Store) write(repo, dir string, files, ids []string) (map[string][sha256
 	return sums, nil
 }
 
-// checkNames reports why a machine could not hold a tree: a file's path has to be one that every
-// system can write, by Go's rule for a file of a module, and no two paths, of a file or of a
-// directory above one, may differ only in letter case.
+// unwritten is the error for a file of a tree that could not be written, without its place under
+// tmp, which is gone when the message is read.
+func unwritten(name string, err error) error {
+	var pe *fs.PathError
+	if errors.As(err, &pe) {
+		err = pe.Err
+	}
+	return fmt.Errorf("cannot write the file %q: %s", name, err)
+}
+
+// checkNames reports why a machine could not hold a tree, or should not. A file's path has to be
+// one that every system can write, by Go's rule for a file of a module, with no segment that
+// ends in a space, which Windows drops. No segment is .git in any letter case: git would take
+// the directory around it for a repository, and run what its settings name. And no two paths, of
+// a file or of a directory above one, may be the same to a disk that does not tell case apart.
 func checkNames(files []string) error {
 	folded := map[string]string{}
 	for _, name := range files {
 		if err := module.CheckFilePath(name); err != nil {
 			return fmt.Errorf("the file %q has a name that not every system can write: %s", name, reason(err))
 		}
+		for _, seg := range strings.Split(name, "/") {
+			if strings.HasSuffix(seg, " ") {
+				return fmt.Errorf("the file %q has a name that not every system can write: a segment ends in a space", name)
+			}
+			if strings.EqualFold(seg, ".git") {
+				return fmt.Errorf("the file %q is in a tree that git would take for a repository: no file or directory of a package is named .git", name)
+			}
+		}
 		for p := name; p != "."; p = path.Dir(p) {
 			fold := fold(p)
 			if other, ok := folded[fold]; ok && other != p {
-				return fmt.Errorf("%q and %q differ only in letter case, and a disk that does not tell case apart cannot hold both", other, p)
+				return fmt.Errorf("%q and %q differ only in letter case, or in how one letter is written, and a disk that does not tell case apart cannot hold both", other, p)
 			}
 			folded[fold] = p
 		}
@@ -367,32 +414,14 @@ func reason(err error) string {
 	return err.Error()
 }
 
-// fold maps a path to a text that is the same for the paths that differ only in letter case.
+// fold maps a path to a text that is the same for the paths a disk may take for one: those that
+// are equal without regard to letter case, by Unicode's canonical caseless matching. So are
+// straße and strasse, and a letter of Hangul written as one character and as its parts.
 func fold(s string) string {
-	ascii := true
 	for i := 0; i < len(s); i++ {
-		if c := s[i]; c >= utf8.RuneSelf || 'A' <= c && c <= 'Z' {
-			ascii = false
-			break
+		if s[i] >= utf8.RuneSelf {
+			return norm.NFD.String(cases.Fold().String(norm.NFD.String(s)))
 		}
 	}
-	if ascii {
-		return s
-	}
-	var sb strings.Builder
-	for _, r := range s {
-		// SimpleFold cycles to the next equivalent rune above r or wraps around: the lowest of
-		// the cycle stands for them all.
-		for {
-			from := r
-			if r = unicode.SimpleFold(from); r <= from {
-				break
-			}
-		}
-		if 'A' <= r && r <= 'Z' {
-			r += 'a' - 'A'
-		}
-		sb.WriteRune(r)
-	}
-	return sb.String()
+	return strings.ToLower(s)
 }

@@ -38,9 +38,16 @@ type state struct {
 	remotes map[string]*remote // the address and the tags of each package asked for, until Reset
 }
 
-// New is a store in dir. With "" for dir it holds nothing and fetches nothing: a machine with
-// no directory for it.
-func New(dir string) *Store { return &Store{Dir: dir, state: &state{}} }
+// New is a store in dir, which is taken from the current directory when it is not absolute. With
+// "" for dir it holds nothing and fetches nothing: a machine with no directory for it.
+func New(dir string) *Store {
+	if dir != "" {
+		if abs, err := filepath.Abs(dir); err == nil {
+			dir = abs
+		}
+	}
+	return &Store{Dir: dir, state: &state{}}
+}
 
 // DefaultDir is the store of the ant command: ANT_STORE, or ant/store in the user's directory
 // for caches, the one Os.cacheDir gives.
@@ -152,6 +159,16 @@ func (s *Store) Locate(file string) (*pkg.Package, string, bool) {
 		return &pkg.Package{Path: path, Version: version, Hash: hash, Dir: dir}, strings.Join(elems[i+1:], "/"), true
 	}
 	return nil, "", false
+}
+
+// Holds reports whether a real path is the store's directory or lies under it.
+func (s *Store) Holds(path string) bool {
+	root := s.realDir()
+	if root == "" {
+		return false
+	}
+	rel, err := filepath.Rel(root, path)
+	return err == nil && filepath.IsLocal(rel)
 }
 
 // realDir is the store's directory with its links resolved, or "" while it does not exist. That
