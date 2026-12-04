@@ -21,6 +21,7 @@ import (
 	"ant-lang.org/ast"
 	"ant-lang.org/internal/format"
 	"ant-lang.org/internal/lexer"
+	"ant-lang.org/internal/pkg/pkgtest"
 	"ant-lang.org/parser"
 )
 
@@ -480,6 +481,7 @@ func TestDocs(t *testing.T) {
 		t.Fatalf("no pages under %s match %q", docsRoot, only)
 	}
 	bin := buildAnt(t)
+	docsStore(t)
 	for _, rel := range pages {
 		t.Run(rel, func(t *testing.T) {
 			t.Parallel()
@@ -492,6 +494,42 @@ func TestDocs(t *testing.T) {
 			}
 		})
 	}
+}
+
+// docsStore gives the commands of the pages a store of packages that holds every version under
+// packages/lib (README.md, Packages), so a page that imports a package runs with nothing to
+// fetch. A fetch that a page asks for by mistake fails at once and reaches no server: git's
+// own settings point every https address at a directory that does not exist.
+func docsStore(t *testing.T) {
+	t.Helper()
+	store := filepath.Join(t.TempDir(), "store")
+	pkgtest.FillFrom(t, store, filepath.Join("packages", "lib"))
+	t.Setenv("ANT_STORE", store)
+	t.Setenv("GIT_CONFIG_COUNT", "1")
+	t.Setenv("GIT_CONFIG_KEY_0", "url."+filepath.ToSlash(filepath.Join(t.TempDir(), "no-server"))+"/.insteadOf")
+	t.Setenv("GIT_CONFIG_VALUE_0", "https://")
+}
+
+// lockProjects writes the lock of each project the page holds: a directory with an ant.json
+// and no ant.lock gets its lock from ant lock, as ant add would have left it, so a page shows
+// its project file and not the hashes of a lock.
+func lockProjects(bin, rel, dir string) []string {
+	var problems []string
+	filepath.WalkDir(dir, func(file string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() || d.Name() != "ant.json" {
+			return nil
+		}
+		project := filepath.Dir(file)
+		if _, err := os.Stat(filepath.Join(project, "ant.lock")); err == nil {
+			return nil
+		}
+		if out, status := runDocAnt(bin, project, "", "lock"); status != 0 {
+			name, _ := filepath.Rel(dir, file)
+			problems = append(problems, fmt.Sprintf("%s: ant lock for %s:\n%s", rel, filepath.ToSlash(name), out))
+		}
+		return nil
+	})
+	return problems
 }
 
 // buildAnt builds the ant command into a temporary directory, so a page runs its examples as a
@@ -534,6 +572,7 @@ func pageProblems(t *testing.T, bin, rel, src string, files map[string]bool) []s
 			problems = append(problems, writeDocFile(rel, b.line, dir, b.name, b.src)...)
 		}
 	}
+	problems = append(problems, lockProjects(bin, rel, dir)...)
 	for _, b := range parts.blocks {
 		if !b.signature {
 			problems = append(problems, blockProblems(t, bin, rel, dir, b)...)

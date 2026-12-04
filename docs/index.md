@@ -123,6 +123,9 @@ Four rules shape the language. Each of the first three links to the guide chapte
   [reading and writing a file](howto/files/read-write.md),
   [reading standard input](howto/cli/stdin.md), [running a command](howto/processes/run.md), and
   [reading the environment](howto/cli/env.md).
+- **Packages.** [Packages](guide/packages.md) shows how a program imports a library from a git
+  repository, by name in a project or with its version in a script, and how `ant.json` and
+  `ant.lock` say what it runs.
 - **Embedding.** The Go package [`ant-lang.org`](https://pkg.go.dev/ant-lang.org) loads, checks, and
   runs Ant programs inside a Go program, and calls their functions.
   [Embedding Ant](guide/embedding.md) builds a host step by step, and the package's documentation is

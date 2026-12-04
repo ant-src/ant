@@ -1,0 +1,8 @@
+//! Slug makes the part of an address that names a page from the page's title.
+
+import "./words.ant" { words }
+
+// make returns the words of title in lower case, joined by "-".
+export func make(title: string): string {
+  words(title) | String.join("-")
+}

@@ -1,0 +1,6 @@
+//! Words splits a text into its words.
+
+// words returns the runs of letters and digits in text, of any script, in lower case.
+export func words(text: string): Array[string] {
+  Regex.findAll(/[\p{L}\p{N}]+/, text.toLower()) | Array.map({ x.text })
+}

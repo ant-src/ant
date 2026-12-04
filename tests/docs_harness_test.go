@@ -81,6 +81,8 @@ func TestDocsHarness(t *testing.T) {
 		{name: "directive before no ant block", page: "<!-- test: stdin\nx\n-->\n\n" + f + "sh\nls\n" + f + "\n\n<!-- test: args a -->\n", want: []string{"not an ant block", "before no ant block"}},
 		{name: "file outside the directory", page: "<!-- test: file ../x\nx\n-->\n\n" + f + "ant\nprintln(1)\n" + f + "\n", want: []string{"relative path inside"}},
 		{name: "unclosed comment", page: "<!-- note\n\n" + f + "ant\nthis is (not ant\n" + f + "\n", want: []string{"comment is not closed"}},
+		{name: "a project with a package", page: f + "json [app/ant.json]\n{\n  \"dependencies\": {\n    \"slug\": \"example.com/slug@1.2.0\"\n  }\n}\n" + f + "\n\n<!-- test: cmd ant run app/main.ant -->\n\n" + f + "ant [app/main.ant]\nimport \"slug\" Slug\n\nprintln(Slug.make(\"Hello, Ant\"))\n" + f + "\n\n" + f + "text\nhello-ant\n" + f + "\n\n" + f + "ant\nimport \"example.com/slug@1.2.0\" Slug\n\nprintln(Slug.make(\"A b\"))\n" + f + "\n\n" + f + "text\na-b\n" + f + "\n"},
+		{name: "a project with a package the store lacks", page: f + "json [ant.json]\n{\n  \"dependencies\": {\n    \"nope\": \"example.com/nope@1.0.0\"\n  }\n}\n" + f + "\n", want: []string{"ant lock for ant.json"}},
 		{name: "unclosed block", page: f + "ant\nprintln(1)\n", want: []string{"block is not closed"}},
 		{name: "value below the last expression", page: f + "ant\nlet xs = [2, 1]\nxs.length()\n// 9\n" + f + "\n", want: []string{"p.md:5: this input has a value that nothing checks"}},
 		{name: "value below the last case", page: f + "ant\n1 + 1 // 2\n[1, 2]\n// [9]\n" + f + "\n", want: []string{"p.md:5: this input has a value that nothing checks"}},
@@ -89,6 +91,7 @@ func TestDocsHarness(t *testing.T) {
 		{name: "draft without examples", rel: "lib/X/y.md", page: "## Basic examples\n\n## See also\n", want: []string{"needs ## Basic examples with an example"}},
 	}
 	bin := buildAnt(t)
+	docsStore(t)
 	files := map[string]bool{"probe/p.md": true, "probe/other.md": true, "README.md": true, "lib/X/y.md": true}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

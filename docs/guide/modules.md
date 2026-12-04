@@ -3,8 +3,9 @@
 # Modules
 
 Every `.ant` file except a declaration file is a module. A program is one script, the file you run,
-and the libraries it imports. There are no packages and no search path: an `import` names a file by
-its path, relative to the file that holds the `import`.
+and the libraries it imports. An `import` names a file by its path, relative to the file that holds
+the `import`, and there is no search path. Libraries from other people come in
+[packages](packages.md), which a program imports by name.
 
 This chapter builds one small program, a word counter, and uses it to show how the parts fit.
 
@@ -397,11 +398,14 @@ wordcount/
   to run it as `./main.ant`; see [ant run](../tools/run.md#running-a-file-directly).
 - Start each library with a `//!` doc comment that says what it is for. `ant doc text.ant` prints it
   with the module's exports; see [Documenting code](docs.md).
+- A project that uses packages has an `ant.json` at its top, which names them, and an `ant.lock`
+  beside it. Every file below reads the names of that `ant.json`; see [Packages](packages.md).
 
 ## Coming from other languages
 
-- **No packages.** There is no `node_modules`, `GOPATH`, or `sys.path`. An import is a path to a
-  file, extension included: `"./text.ant"`, not `"./text"` or `"text"`.
+- **No search path.** There is no `node_modules`, `GOPATH`, or `sys.path`. An import of your own
+  file is a path to it from `./` or `../`, extension included: `"./text.ant"`, not `"./text"` or
+  `"text.ant"`. A [package](packages.md) is imported by the name your project gives it.
 - **No `if __name__ == "__main__"`.** A file is a script or a library, never both. Move the code you
   want to reuse into a library, and import it from a thin script.
 - **No index files or barrels.** There is no re-export, so a module cannot gather the exports of
@@ -416,9 +420,10 @@ wordcount/
 
 ## See also
 
-[Modules in the tour](../tour/19-modules.md), [`import`](../language/keywords/import.md),
-[`export`](../language/keywords/export.md), [`test`](../language/keywords/test.md),
-[Testing](testing.md), [`ant run`](../tools/run.md), [`ant test`](../tools/test.md),
-[`ant check`](../tools/check.md), [`ant code`](../tools/code.md), [`ant doc`](../tools/doc.md),
-[Embedding Ant in a Go program](embedding.md) and [the Go API](https://pkg.go.dev/ant-lang.org) for
-running Ant from a Go program, where a host gives its namespaces
+[Modules in the tour](../tour/19-modules.md), [Packages](packages.md),
+[`import`](../language/keywords/import.md), [`export`](../language/keywords/export.md),
+[`test`](../language/keywords/test.md), [Testing](testing.md), [`ant run`](../tools/run.md),
+[`ant test`](../tools/test.md), [`ant check`](../tools/check.md), [`ant code`](../tools/code.md),
+[`ant doc`](../tools/doc.md), [Embedding Ant in a Go program](embedding.md) and
+[the Go API](https://pkg.go.dev/ant-lang.org) for running Ant from a Go program, where a host gives
+its namespaces

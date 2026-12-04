@@ -5,6 +5,7 @@ package pkgtest
 
 import (
 	"crypto/sha256"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -145,6 +146,52 @@ func Fill(t testing.TB, dir, path, version string, files map[string]string) stri
 		}
 	}
 	return hash
+}
+
+// FillFrom enters every directory under lib whose name is path@version into the store in dir,
+// with the files it holds, as Fill does. It is how the programs under tests/packages and the
+// examples of the documentation get their packages.
+func FillFrom(t testing.TB, dir, lib string) {
+	t.Helper()
+	filled := 0
+	err := filepath.WalkDir(lib, func(tree string, d fs.DirEntry, err error) error {
+		if err != nil || !d.IsDir() {
+			return err
+		}
+		rel, err := filepath.Rel(lib, tree)
+		if err != nil {
+			return err
+		}
+		path, version, ok := strings.Cut(filepath.ToSlash(rel), "@")
+		if !ok {
+			return nil
+		}
+		files := map[string]string{}
+		err = filepath.WalkDir(tree, func(file string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() {
+				return err
+			}
+			name, err := filepath.Rel(tree, file)
+			if err != nil {
+				return err
+			}
+			text, err := os.ReadFile(file)
+			files[filepath.ToSlash(name)] = string(text)
+			return err
+		})
+		if err != nil {
+			return err
+		}
+		Fill(t, dir, path, version, files)
+		filled++
+		return filepath.SkipDir
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if filled == 0 {
+		t.Fatalf("no packages under %s", lib)
+	}
 }
 
 // Lock is the text of a lock for the requirements, which holds the lines given: each a path, a

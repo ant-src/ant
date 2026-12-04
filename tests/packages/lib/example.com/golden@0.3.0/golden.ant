@@ -1,0 +1,17 @@
+//! Golden compares the text a test got with the text it expects.
+
+// diff returns one line for each line of got that is not the same line of want, and for each
+// line that one of them lacks. It is empty when the two are the same.
+export func diff(got: string, want: string): Array[string] {
+  let a = got.lines()
+  let b = want.lines()
+  var out: Array[string] = []
+  for i in Array.range(0, Math.max(a.length(), b.length())) {
+    let have = if i < a.length() { a[i] } else { null }
+    let need = if i < b.length() { b[i] } else { null }
+    if have != need {
+      out.push("line ${i + 1}: got ${have ?? "nothing"}, want ${need ?? "nothing"}")
+    }
+  }
+  out
+}

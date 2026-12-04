@@ -98,6 +98,10 @@ each program there with no `git` on the `PATH`: a test file with `ant test`, any
 The lock, the four commands, fetching and the store are tested in Go, in `internal/pkg` and
 `cmd/ant`, against git repositories the tests make.
 
+The examples of the documentation run against a store with the same content (`docs/README.md`,
+Packages). The packages under `packages/lib/example.com` are the ones its pages import, and the
+programs here use those under `packages/lib/example.org`.
+
 ## Where to add a test
 
 - A rule the checker enforces: `check/`, in the file for its chapter.

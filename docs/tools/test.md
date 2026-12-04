@@ -19,6 +19,8 @@ ant test [flags] [path ...]
 - Before any test runs, `ant test` type-checks the test files with their imports, as
   [ant check](check.md) does. An error stops the run before the first test. `-nocheck` leaves the
   check out.
+- A test file may import the dev dependencies of its project, the [packages](../guide/packages.md)
+  under `devDependencies` in `ant.json`. `ant test` fetches one when a test file first needs it.
 - A passing test prints nothing. What a test prints is shown when it fails, or under `-v`.
 - Output printed while a file's modules initialize, outside any test, is not collected: it goes to
   standard output, or to standard error under `-json`.
@@ -367,11 +369,11 @@ event without a message is passed over.
 
 ## Exit status
 
-| Status | When                                                                                                                                             |
-| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `0`    | No test failed, including when tests were skipped and when there were none                                                                       |
-| `1`    | A test failed, the checker reported an error, or the time ran out                                                                                |
-| `2`    | A file could not be loaded, such as for a syntax error, a missing module, or a name that only a declaration file declares, or the usage is wrong |
+| Status | When                                                                                                                                                                              |
+| ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `0`    | No test failed, including when tests were skipped and when there were none                                                                                                        |
+| `1`    | A test failed, the checker reported an error, or the time ran out                                                                                                                 |
+| `2`    | A file could not be loaded, such as for a syntax error, a missing module, a package that could not be had, or a name that only a declaration file declares, or the usage is wrong |
 
 A file the check cannot load is reported on standard error, and no test runs.
 `ant test syntax_test.ant sum_test.ant` reports the syntax error, prints nothing on standard output,

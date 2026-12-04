@@ -21,6 +21,9 @@ ant
   editor and in CI.
 - The arguments after the file name reach the script through `Os.args()`. The file name is not one
   of them.
+- A program that imports a [package](../guide/packages.md) reads it from the store of packages.
+  `ant run` fetches a package the store lacks, and says so in one line on standard error, such as
+  `ant: fetching example.com/slug 1.2.0`. It never changes `ant.json` or a lock.
 
 ## Basic examples
 
@@ -86,14 +89,14 @@ keep its `.ant` extension or drop it: `ant` runs any existing file.
 
 ## Exit status
 
-| Status       | When                                                                                                                                                               |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `0`          | The script ends with its last line, or returns anything but an `Err`.                                                                                              |
-| `1`          | The script returns an `Err`, or the main goroutine panics.                                                                                                         |
-| `2`          | The program cannot be loaded: a syntax error, a missing module, an import cycle, an import of a script, or a read of a name that only a declaration file declares. |
-| `141`        | A write to standard output or standard error after its reader has gone, as in `ant run gen.ant \| head`.                                                           |
-| `130`, `143` | Ctrl-C or SIGTERM ends a program that has not called `Os.interrupt()`.                                                                                             |
-| any          | `Os.exit(n)` ends the process with `n`.                                                                                                                            |
+| Status       | When                                                                                                                                                                                                                                      |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `0`          | The script ends with its last line, or returns anything but an `Err`.                                                                                                                                                                     |
+| `1`          | The script returns an `Err`, or the main goroutine panics.                                                                                                                                                                                |
+| `2`          | The program cannot be loaded: a syntax error, a missing module, an import cycle, an import of a script, a package that cannot be had, such as with a lock that is out of date, or a read of a name that only a declaration file declares. |
+| `141`        | A write to standard output or standard error after its reader has gone, as in `ant run gen.ant \| head`.                                                                                                                                  |
+| `130`, `143` | Ctrl-C or SIGTERM ends a program that has not called `Os.interrupt()`.                                                                                                                                                                    |
+| any          | `Os.exit(n)` ends the process with `n`.                                                                                                                                                                                                   |
 
 ### Failing with an error
 
@@ -243,6 +246,12 @@ pipe input into `ant`.
 The REPL reads no declaration files, so a host's names are not defined in it, even when it starts in
 the directory of a `.d.ant` file: with `store.d.ant` there, `Store.LIMIT` gives
 `panic: Store is not defined`.
+
+The REPL imports [packages](../guide/packages.md) as a script does: by name when it starts in a
+project, and by path and version elsewhere. It reads `ant.json` and the lock at each input that
+imports a package, so a package you add from another terminal is there for the next input. A package
+that is loaded keeps its version for the session. An input that would change it is an error, and
+`:reset` starts a session that takes the new version.
 
 ### Commands and keys
 

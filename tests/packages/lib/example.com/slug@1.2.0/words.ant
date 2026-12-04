@@ -1,0 +1,6 @@
+//! Words splits a text into its words.
+
+// words returns the runs of ASCII letters and digits in text, in lower case.
+export func words(text: string): Array[string] {
+  Regex.findAll(/[a-z0-9]+/, text.toLower()) | Array.map({ x.text })
+}

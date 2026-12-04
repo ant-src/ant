@@ -1,7 +1,6 @@
 package main
 
 import (
-	"io/fs"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -35,7 +34,7 @@ func TestPackagesCorpus(t *testing.T) {
 		t.Fatal(err)
 	}
 	store := filepath.Join(t.TempDir(), "store")
-	fillStore(t, store, filepath.Join(src, "lib"))
+	pkgtest.FillFrom(t, store, filepath.Join(src, "lib"))
 	t.Setenv("ANT_STORE", store)
 	t.Setenv("PATH", t.TempDir())
 
@@ -151,50 +150,6 @@ func packagesProgram(t *testing.T, file, trailer, store string) {
 		if !strings.Contains(cerr.String(), text) {
 			t.Errorf("ant check: stderr lacks %q:\n%s", text, cerr.String())
 		}
-	}
-}
-
-// fillStore enters every directory under lib whose name is path@version into the store, as a
-// fetch of that version would.
-func fillStore(t *testing.T, store, lib string) {
-	t.Helper()
-	filled := 0
-	err := filepath.WalkDir(lib, func(dir string, d fs.DirEntry, err error) error {
-		if err != nil || !d.IsDir() {
-			return err
-		}
-		rel, err := filepath.Rel(lib, dir)
-		if err != nil {
-			return err
-		}
-		path, version, ok := strings.Cut(filepath.ToSlash(rel), "@")
-		if !ok {
-			return nil
-		}
-		files := map[string]string{}
-		err = filepath.WalkDir(dir, func(file string, d fs.DirEntry, err error) error {
-			if err != nil || d.IsDir() {
-				return err
-			}
-			name, err := filepath.Rel(dir, file)
-			if err != nil {
-				return err
-			}
-			files[filepath.ToSlash(name)] = read(t, file)
-			return nil
-		})
-		if err != nil {
-			return err
-		}
-		pkgtest.Fill(t, store, path, version, files)
-		filled++
-		return filepath.SkipDir
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if filled == 0 {
-		t.Fatalf("no packages under %s", lib)
 	}
 }
 

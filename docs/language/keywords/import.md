@@ -7,8 +7,11 @@ namespace.
 
 ## Details
 
-- The path is relative to the importing file and includes the extension. There are no packages: a
-  program is its script and the files it imports.
+- A path that starts with `./` or `../` names a file, relative to the importing file, extension
+  included.
+- Any other path names a library of a [package](../../guide/packages.md): by the name the project's
+  `ant.json` gives the package, as `"slug"`, or by the package's path and version, as
+  `"example.com/slug@1.2.0"`, in a script with no project.
 - Imports come first in a file, before any declaration or statement.
 - An imported name is read-only, and live: it reads the exporting module's current value each time.
 - Each module is initialized once, after the modules it imports, however many files import it. Two
@@ -125,6 +128,25 @@ println(loud(["hello", "ant"]))
 ```text
 HELLO ANT
 ```
+
+### Packages
+
+A script with no project file names a package and its version in the path. The first run fetches the
+package, and `Slug` is then a namespace like any other:
+
+```ant
+import "example.com/slug@1.2.0" Slug
+
+println(Slug.make("Hello, Ant"))
+```
+
+```text
+hello-ant
+```
+
+A file after the version, as in `"example.com/slug@1.2.0/words.ant"`, names another library of the
+package. In a project, `ant.json` gives the package a name and holds its version, and the import
+reads `import "slug" Slug`; see [Packages](../../guide/packages.md).
 
 ### Imported variables
 

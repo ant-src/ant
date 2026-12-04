@@ -129,6 +129,11 @@ ant check main.ant lib     # one script, and every file under lib
 A module is checked once however many of the files import it, so an error in a shared library is
 reported once.
 
+A program that imports a [package](../guide/packages.md) is checked with the package's files, from
+the store of packages. `ant check` fetches a package the store lacks, as `ant run` does, and never
+changes `ant.json` or a lock. What is wrong with the project as a whole, such as an `ant.lock` that
+is out of date, is one error about that file, with no line, and exit status 2.
+
 ## Reading errors
 
 Each error starts with the file, line, and column it is about, then its message, then its code in
@@ -197,7 +202,8 @@ Each warning goes away when the code says what it means: here `try save("out.txt
 error on, or `_ = save("out.txt")` to drop it on purpose. There are four, listed under
 [Codes](#codes): `unused-result`, `unused-import`, `unused-variable`, and `named-interpolation`. A
 module with an error gets no warnings until the error is fixed, since it was not checked as written.
-`-strict` makes a warning fail the check as an error does.
+A module of a package gets none either: its code is not yours to change. `-strict` makes a warning
+fail the check as an error does.
 
 ## Errors before checking
 
@@ -296,10 +302,19 @@ let n: int = 1
 
 ### `missing-module`
 
-A module given or imported cannot be read.
+A module given or imported cannot be read, or a package cannot be had: a name the project's
+`ant.json` does not have, a file the package does not hold, or a lock that is missing or out of
+date.
 
 ```ant
 import "./words.ant" { parse } // error: cannot find module "./words.ant"
+```
+
+A name needs a project file to give it a package:
+
+```ant
+import "slug" Slug
+// error: cannot import "slug": the program has no project file, an ant.json in its directory or above, to give the name slug a package
 ```
 
 Fixed, importing a module that exists:
@@ -312,8 +327,9 @@ println(Point{ x: 1.0, y: 2.0 })
 
 ### `import`
 
-An import that is not allowed: an import cycle, or an import of a script, a declaration file, or,
-outside a test file, a test file.
+An import that is not allowed: an import cycle; an import of a script, a declaration file, or,
+outside a test file, a test file; a path in none of the forms an import takes; or a package imported
+where it may not be, such as a dev dependency outside a test file.
 
 ```ant
 import "./report.ant" { total }

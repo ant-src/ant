@@ -94,21 +94,22 @@ Active voice, present tense, second person.
 - **One term per concept**, from the word list. Plain American English, sentence-case headings, no
   emoji, no exclamation marks.
 
-| Use                       | Not                                       |
-| ------------------------- | ----------------------------------------- |
-| Ant (the language)        | ANT, ant                                  |
-| `ant` (the command)       | Ant CLI, the ant tool                     |
-| record                    | struct, object, class                     |
-| function on a type        | method                                    |
-| union, tagged union       | sum type (once, on the coming-from pages) |
-| enumeration               | enum                                      |
-| panic                     | exception, throw                          |
-| error, `Result`           | exception                                 |
-| goroutine                 | thread, task, async function              |
-| script, library           | main module, package                      |
-| type checker, `ant check` | compiler                                  |
-| compile error             | type error, check error                   |
-| interpreter, `ant run`    | VM, runtime engine                        |
+| Use                       | Not                                             |
+| ------------------------- | ----------------------------------------------- |
+| Ant (the language)        | ANT, ant                                        |
+| `ant` (the command)       | Ant CLI, the ant tool                           |
+| record                    | struct, object, class                           |
+| function on a type        | method                                          |
+| union, tagged union       | sum type (once, on the coming-from pages)       |
+| enumeration               | enum                                            |
+| panic                     | exception, throw                                |
+| error, `Result`           | exception                                       |
+| goroutine                 | thread, task, async function                    |
+| script, library           | main module                                     |
+| package                   | module, library (each file of a package is one) |
+| type checker, `ant check` | compiler                                        |
+| compile error             | type error, check error                         |
+| interpreter, `ant run`    | VM, runtime engine                              |
 
 ## Page format
 
@@ -312,6 +313,24 @@ Bob
 
 `check-only` is for output that depends on goroutine order, `Random`, the clock, the network, or a
 process. Prefer an example that runs: a fixed seed, a fixed instant, a local listener.
+
+### Packages
+
+A page may import a package, by name or pinned. The tests give every command a store of packages
+that holds the versions under `tests/packages/lib`, each in a directory `path@version`, so nothing
+is fetched. The pages use the packages there under `example.com`: add a version in that directory
+when a page needs one.
+
+- A script that pins its imports, such as `import "example.com/slug@1.2.0" Slug`, runs as any
+  program of a page does.
+- A project is a named block for its `ant.json`, such as ` ```json [blog/ant.json] `, with the
+  programs beside it as named blocks that run with `test: cmd`. The test writes the project's
+  `ant.lock` with `ant lock` before any block runs, so a page shows no hashes it would have to keep
+  right. A page that names a block `ant.lock` keeps the lock it writes.
+- Keep a project in a directory of its own when the page also has a script that pins: an `ant.json`
+  in the page's directory would make every program of the page part of that project.
+- `ant add`, `ant remove` and `ant update` read the tags of a repository, which no page can reach.
+  Show them in ` ```sh ` blocks, with output copied from a real run.
 
 ### Rules for every block
 
