@@ -1,0 +1,12 @@
+// spec: 10 Packages
+// The path of an import takes one of four forms, told apart by its first segment. A path in
+// none of them is a load error, and for one such as "util.ant" the message offers the relative
+// path (section 10, Packages).
+import "missing_module.ant" M
+
+println("never")
+
+// expect
+// exit: 2
+// err: cannot import "missing_module.ant"
+// err: "./missing_module.ant"

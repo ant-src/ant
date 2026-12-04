@@ -171,7 +171,7 @@ const summary = `{
 `
 
 func TestManifest(t *testing.T) {
-	m, err := ParseManifest([]byte(summary), true)
+	m, err := ParseManifest([]byte(summary), OfProject)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -197,7 +197,7 @@ func TestManifest(t *testing.T) {
 	if got := string(full.Format()); got != want {
 		t.Errorf("Format:\n%s\nwant:\n%s", got, want)
 	}
-	again, err := ParseManifest(full.Format(), true)
+	again, err := ParseManifest(full.Format(), OfProject)
 	if err != nil || !bytes.Equal(again.Format(), full.Format()) {
 		t.Errorf("a manifest read again differs: %v", err)
 	}
@@ -205,7 +205,7 @@ func TestManifest(t *testing.T) {
 
 func TestManifestErrors(t *testing.T) {
 	for _, src := range []string{"{}", " { } \n", `{"main": "a.ant"}`, `{"bin": {"serve": "cli.ant"}}`} {
-		if _, err := ParseManifest([]byte(src), true); err != nil {
+		if _, err := ParseManifest([]byte(src), OfProject); err != nil {
 			t.Errorf("ParseManifest(%s) = %v", src, err)
 		}
 	}
@@ -220,25 +220,30 @@ func TestManifestErrors(t *testing.T) {
 		`{"scripts": {}}`, `{"name": "x"}`, `{"main": "a.ant",}`, "{\"main\": \"\xff.ant\"}", `{"dependencies": {"sqlite": "sqlite@1"}}`,
 	}
 	for _, src := range bad {
-		if _, err := ParseManifest([]byte(src), true); err == nil {
+		if _, err := ParseManifest([]byte(src), OfProject); err == nil {
 			t.Errorf("ParseManifest(%s) = nil, want an error", src)
 		}
 	}
 	// Two lines of one package are two entries.
-	if _, err := ParseManifest([]byte(`{"dependencies": {"a": "x.test/a@1.2.0", "a2": "x.test/a@2.0.0", "a03": "x.test/a@0.3.0", "a04": "x.test/a@0.4.0"}}`), true); err != nil {
+	if _, err := ParseManifest([]byte(`{"dependencies": {"a": "x.test/a@1.2.0", "a2": "x.test/a@2.0.0", "a03": "x.test/a@0.3.0", "a04": "x.test/a@0.4.0"}}`), OfProject); err != nil {
 		t.Errorf("two lines of one package: %v", err)
 	}
 	// A dependency's ant.json: an unknown field is ignored, and devDependencies are not read.
 	dep := `{"scripts": {"x": [1, {"y": null}]}, "main": "a.ant", "devDependencies": {"bad name": 1}, "dependencies": {"b": "x.test/b@1.0.0"}}`
-	m, err := ParseManifest([]byte(dep), false)
+	m, err := ParseManifest([]byte(dep), OfDependency)
 	if err != nil {
 		t.Fatalf("a dependency's ant.json: %v", err)
 	}
 	if m.Main != "a.ant" || len(m.Dependencies) != 1 || m.DevDependencies != nil {
 		t.Errorf("a dependency's ant.json reads as %+v", m)
 	}
+	// As the root of a program it is read as a dependency's, and devDependencies too.
+	root, err := ParseManifest([]byte(`{"scripts": 1, "devDependencies": {"g": "x.test/g@0.1.0"}}`), OfRoot)
+	if err != nil || len(root.DevDependencies) != 1 {
+		t.Errorf("the ant.json of a root in the store reads as %+v, %v", root, err)
+	}
 	for _, src := range []string{`{"main": "../a.ant"}`, `{"dependencies": {"a": "x.test/a"}}`, `{"bin": {"a": ""}}`, `{"main": "a.ant", "main": "a.ant"}`} {
-		if _, err := ParseManifest([]byte(src), false); err == nil {
+		if _, err := ParseManifest([]byte(src), OfDependency); err == nil {
 			t.Errorf("a dependency's ant.json %s is not refused", src)
 		}
 	}

@@ -12,6 +12,7 @@ import (
 
 	"ant-lang.org/ast"
 	"ant-lang.org/internal/codes"
+	"ant-lang.org/internal/pkg"
 	"ant-lang.org/internal/resolve"
 	"ant-lang.org/parser"
 )
@@ -98,6 +99,18 @@ type Config struct {
 	// cycle leaves its import's Module at -1, and the program comes back with the diagnostics
 	// instead of nil. Such a program is for analysis only and must not be run. Mode is Program.
 	Recover bool
+	// Packages finds the packages the program imports (packages.go). Nil means that none can be
+	// loaded, and so does FS, since sources then come from the fs.FS alone.
+	Packages Packages
+	// Dir, for a session, is the directory whose project the inputs read the names of packages
+	// through; "" is the current directory.
+	Dir string
+	// Loaded lists the packages a session has loaded, each of which keeps its version: an
+	// input that would load another version of one, or another tree, does not load.
+	Loaded []*pkg.Package
+	// AtImports reports a failure of a step of loading a program with packages at each import it
+	// leaves unresolved, instead of once about the file it concerns, for a language server.
+	AtImports bool
 }
 
 // Module is one loaded module.
@@ -105,6 +118,13 @@ type Module struct {
 	Path  string // canonical, the module's identity
 	File  *ast.File
 	Index int
+	// Pkg is the package of the store that holds the module, or nil for a file of the program's
+	// own. The files of a package are one package, and the program's own files are another
+	// (section 10, Tests).
+	Pkg *pkg.Package
+	// Name is how a trace names a module of a package, path@version/file, which reads the same
+	// on every machine; "" for a file of the program's own, which its path names.
+	Name string
 	// Src, Layout, and Resolve are the module's source, layout, and the resolver's findings,
 	// kept when loading with Recover.
 	Src     string
@@ -150,18 +170,44 @@ type loader struct {
 	state    map[string]int  // 1: in progress, 2: done, 3: failed to parse
 	index    map[string]*Module
 	files    map[string]os.FileInfo // each module file read from the OS, by key
+
+	// The program's packages (packages.go): the roots of the load, where its project is looked
+	// for, and the project once a file of its own imported a package.
+	roots       []target
+	placed      bool
+	rootKey     string // the real path of the first root, or "" for a session
+	rootDisplay string
+	dir         string
+	opened      bool
+	project     Project
+	failed      *Fault                  // the last failure of a step
+	reported    map[diagKey]bool        // the failures reported
+	pkgs        map[string]*pkg.Package // the packages of the load's modules, by directory
 }
 
 func newLoader(cfg Config) *loader {
-	return &loader{cfg: cfg, state: map[string]int{}, index: map[string]*Module{}, files: map[string]os.FileInfo{}, beside: map[string]bool{}}
+	return &loader{cfg: cfg, state: map[string]int{}, index: map[string]*Module{}, files: map[string]os.FileInfo{}, beside: map[string]bool{},
+		reported: map[diagKey]bool{}, pkgs: map[string]*pkg.Package{}}
+}
+
+// root notes a root of the load, and returns its key, the path messages show, and its package
+// when it is a file of the store, which is read as a file of its own package.
+func (l *loader) root(root string) (key, display string, p *pkg.Package) {
+	key, display = l.canonical(root, "")
+	l.roots = append(l.roots, target{key: key, display: display, raw: root})
+	l.place(root, key, display)
+	if l.cfg.Session == nil {
+		p = l.locate(realPath(root))
+	}
+	return key, display, p
 }
 
 // Load loads the module at root and everything it imports.
 func Load(root string, cfg Config) (*Program, []Diagnostic) {
 	l := newLoader(cfg)
-	key, display := l.canonical(root, "")
+	key, display, p := l.root(root)
 	l.declare(root)
-	m := l.visit(key, display, root, root, Diagnostic{}, true)
+	m := l.visit(key, display, root, root, Diagnostic{}, true, p)
 	if len(l.diags) > 0 {
 		sort.SliceStable(l.diags, func(i, j int) bool {
 			if l.diags[i].Path != l.diags[j].Path {
@@ -185,7 +231,8 @@ func Load(root string, cfg Config) (*Program, []Diagnostic) {
 // graphs loaded without one: a root that does not load is left out, with every module that only
 // it reaches. Under cfg.Recover it keeps every module that parsed, with what recovery kept of
 // it, so that the program can be checked past its errors. The program has no Root. A root must
-// not be a declaration file.
+// not be a declaration file. The roots have one project: that of the first is opened for all,
+// so the roots of two project files, and a script that pins packages, are loaded apart.
 func LoadRoots(roots []string, cfg Config) (*Program, []Diagnostic) {
 	l := newLoader(cfg)
 	mods := make([]*Module, len(roots))
@@ -194,9 +241,17 @@ func LoadRoots(roots []string, cfg Config) (*Program, []Diagnostic) {
 	for _, r := range roots {
 		l.declare(r)
 	}
+	type placed struct {
+		key, display string
+		pkg          *pkg.Package
+	}
+	places := make([]placed, len(roots))
 	for i, r := range roots {
-		key, display := l.canonical(r, "")
-		mods[i] = l.visit(key, display, r, r, Diagnostic{}, true)
+		key, display, p := l.root(r)
+		places[i] = placed{key, display, p}
+	}
+	for i, r := range roots {
+		mods[i] = l.visit(places[i].key, places[i].display, r, r, Diagnostic{}, true, places[i].pkg)
 	}
 	if len(l.diags) == 0 {
 		return &Program{Modules: l.modules, Declared: l.declared}, nil
@@ -439,8 +494,9 @@ func (l *loader) canonical(raw, importer string) (key, display string) {
 }
 
 // join returns the path of the module raw names, as written in importer, the raw path of the
-// importing module, or "" for the root. An absolute path names the module itself, wherever it was
-// written; a relative one is resolved against the importing file.
+// importing module, or "" for the root. An absolute path names the module itself, as a file of a
+// package and an import that a session keeps are named; a relative one is resolved against the
+// importing file.
 func (l *loader) join(raw, importer string) string {
 	if importer == "" || path.IsAbs(raw) || filepath.IsAbs(raw) {
 		return raw
@@ -476,7 +532,7 @@ func (l *loader) read(key, raw string) (string, bool) {
 	return string(data), true
 }
 
-func (l *loader) visit(key, display, raw, written string, at Diagnostic, root bool) *Module {
+func (l *loader) visit(key, display, raw, written string, at Diagnostic, root bool, p *pkg.Package) *Module {
 	switch l.state[key] {
 	case 1:
 		l.diags = append(l.diags, Diagnostic{Path: at.Path, Pos: at.Pos, Msg: fmt.Sprintf("import cycle through %s", display), Code: codes.Import})
@@ -528,7 +584,9 @@ func (l *loader) visit(key, display, raw, written string, at Diagnostic, root bo
 		}
 	}
 	l.state[key] = 1
+	kept := 0 // the imports a session keeps in force, which come first
 	if root && len(l.cfg.Imports) > 0 {
+		kept = len(l.cfg.Imports)
 		imports := make([]*ast.Import, 0, len(l.cfg.Imports)+len(f.Imports))
 		for _, imp := range l.cfg.Imports {
 			c := *imp
@@ -551,20 +609,40 @@ func (l *loader) visit(key, display, raw, written string, at Diagnostic, root bo
 		}
 		info = opts.Info
 	}
-	m := &Module{Path: key, File: f, Resolve: info}
+	m := &Module{Path: key, File: f, Resolve: info, Pkg: p}
+	if p != nil {
+		at := key
+		if root {
+			at = realPath(raw) // a root given as text is placed by its path
+		}
+		if rel, err := filepath.Rel(p.Dir, at); err == nil {
+			m.Name = p.Name(filepath.ToSlash(rel))
+		}
+	}
 	if l.cfg.Recover {
 		m.Src, m.Layout = src, layout
 		m.Recovered = recovered
 	}
-	for _, imp := range f.Imports {
-		childKey, childDisplay := l.canonical(imp.Path, raw)
-		child := l.visit(childKey, childDisplay, l.join(imp.Path, raw), imp.Path, Diagnostic{Path: display, Pos: imp.Pos}, false)
+	for i, imp := range f.Imports {
+		t, ok := l.target(m, imp, raw, display, i < kept)
+		if !ok {
+			imp.Module = -1
+			continue
+		}
+		childDisplay := t.display
+		child := l.visit(t.key, t.display, t.raw, imp.Path, Diagnostic{Path: display, Pos: imp.Pos}, false, t.pkg)
 		if child == nil {
 			imp.Module = -1
 		}
-		if child != nil && parser.IsTestFile(childDisplay) && !parser.IsTestFile(display) {
-			l.diags = append(l.diags, Diagnostic{Path: display, Pos: imp.Pos, Msg: fmt.Sprintf(
-				"cannot import %q: it is a test file, which only another test file can import", imp.Path), Code: codes.Import})
+		if child != nil && parser.IsTestFile(childDisplay) {
+			switch {
+			case !parser.IsTestFile(display):
+				l.diags = append(l.diags, Diagnostic{Path: display, Pos: imp.Pos, Msg: fmt.Sprintf(
+					"cannot import %q: it is a test file, which only another test file can import", imp.Path), Code: codes.Import})
+			case !samePackage(m.Pkg, child.Pkg):
+				l.diags = append(l.diags, Diagnostic{Path: display, Pos: imp.Pos, Msg: fmt.Sprintf(
+					"cannot import %q: it is a test file of another package, and a test file imports the test files of its own package only", imp.Path), Code: codes.Import})
+			}
 		}
 		if child != nil {
 			imp.Module = child.Index

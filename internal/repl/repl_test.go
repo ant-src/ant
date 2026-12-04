@@ -17,7 +17,6 @@ import (
 // lines, continuation prompts for incomplete input, blank lines, a syntax error, a panic, and
 // an import that stays in force.
 func TestRun(t *testing.T) {
-	geometry, _ := filepath.Abs("../../tests/run/lib/geometry.ant")
 	input := strings.Join([]string{
 		"var x = 1",
 		"x + 1",
@@ -32,7 +31,7 @@ func TestRun(t *testing.T) {
 		"y)",
 		"panic(\"boom\")",
 		"x",
-		`import "` + geometry + `" { distance, Point }`,
+		`import "../../tests/run/lib/geometry.ant" { distance, Point }`,
 		"distance(Point{ x: 0.0, y: 0.0 }, Point{ x: 3.0, y: 4.0 })",
 		"if x > 0 { \"pos\" } else { \"neg\" }",
 		"[1, 2] | Array.map({ x * 2 })",

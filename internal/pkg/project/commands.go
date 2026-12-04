@@ -1,0 +1,505 @@
+package project
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+
+	"ant-lang.org/internal/loader"
+	"ant-lang.org/internal/pkg"
+)
+
+// A Command runs the four commands that write an ant.json or a lock: ant add, ant remove,
+// ant update and ant lock (spec/packages.md section 6). Each changes all or nothing: the files
+// are written only after everything was selected and fetched.
+type Command struct {
+	Packages *Packages
+	// Dir is the current directory, whose project file the command works on.
+	Dir string
+	// Stdout takes what changed in the lock, and Stderr a warning.
+	Stdout, Stderr io.Writer
+}
+
+// A UsageError is wrong usage of a command, which is status 2: a missing argument, or one that
+// is not a name, a path or a version in form. Any other failure is status 1.
+type UsageError struct{ Msg string }
+
+func (e *UsageError) Error() string { return e.Msg }
+
+func usage(format string, args ...any) error {
+	return &UsageError{Msg: fmt.Sprintf(format, args...)}
+}
+
+// dir is the current directory as a real path, from which the project file is looked for.
+func (c *Command) dir() (string, error) {
+	dir := c.Dir
+	if dir == "" {
+		dir = "."
+	}
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return "", err
+	}
+	if real, err := filepath.EvalSymlinks(abs); err == nil {
+		return real, nil
+	}
+	return abs, nil
+}
+
+// project reads the project file of the current directory. It is "" and an empty manifest when
+// there is none.
+func (c *Command) project() (file string, m *pkg.Manifest, err error) {
+	dir, err := c.dir()
+	if err != nil {
+		return "", nil, err
+	}
+	file = ProjectFile(dir)
+	if file == "" {
+		return "", &pkg.Manifest{}, nil
+	}
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return "", nil, fmt.Errorf("%s: the project file cannot be read: %s", file, reason(err))
+	}
+	m, err = pkg.ParseManifest(data, pkg.OfProject)
+	if err != nil {
+		return "", nil, fmt.Errorf("%s: the project file is malformed: %s", file, err)
+	}
+	return file, m, nil
+}
+
+var errNoProject = errors.New("there is no project file: no ant.json in this directory or above; ant add makes one")
+
+// Add adds or changes dependencies of the project file, each written [name:]path[@version],
+// selects, fetches, and writes the lock. It makes the ant.json in the current directory when
+// there is none.
+func (c *Command) Add(args []string, dev bool) error {
+	if len(args) == 0 {
+		return usage("ant add takes a package, as github.com/ant-src/yaml: [name:]path[@version]")
+	}
+	type entry struct{ name, path, version string }
+	var entries []entry
+	for _, arg := range args {
+		var e entry
+		rest := arg
+		if name, after, ok := strings.Cut(arg, ":"); ok {
+			if err := pkg.CheckName(name); err != nil {
+				return usage("%s: %s", arg, err)
+			}
+			e.name, rest = name, after
+		}
+		path, version, pinned := strings.Cut(rest, "@")
+		if err := pkg.CheckPath(path); err != nil {
+			return usage("%s: %s", arg, err)
+		}
+		if pinned {
+			if err := pkg.CheckVersion(version); err != nil {
+				return usage("%s: %s", arg, err)
+			}
+		}
+		e.path, e.version = path, version
+		entries = append(entries, e)
+	}
+	file, m, err := c.project()
+	if err != nil {
+		return err
+	}
+	if file == "" {
+		dir, _ := c.dir()
+		if IsTempDir(dir) {
+			return fmt.Errorf("%s is the directory for temporary files, where an ant.json is not a project file: ant add makes none there; work in a directory below it", dir)
+		}
+		file = filepath.Join(dir, pkg.ManifestName)
+	}
+	s := c.Packages.Store
+	for _, e := range entries {
+		name, err := entryFor(m, e.name, e.path, e.version)
+		if err != nil {
+			return err
+		}
+		versions, err := s.Versions(e.path)
+		if err != nil {
+			return err
+		}
+		version := e.version
+		if version != "" {
+			// A version that is written has to be a tag.
+			if !contains(versions, version) {
+				return fmt.Errorf("%s has no version %s: its repository has no tag v%s", e.path, version, version)
+			}
+		} else {
+			// An entry that has this path already stays in its line, as ant update keeps it;
+			// any other gets the highest release among the tags.
+			was, _ := m.Lookup(name)
+			has := m.Has(name) && was.Path == e.path
+			line := ""
+			if has {
+				line = was.Line()
+			}
+			highest, ok := pkg.Highest(versions, line)
+			switch {
+			case has && (!ok || pkg.Compare(highest, was.Version) < 0):
+				version = was.Version
+			case !ok:
+				return fmt.Errorf("%s has no version: its repository has no tag that names one, as v1.0.0", e.path)
+			default:
+				version = highest
+			}
+		}
+		for _, other := range m.Names() {
+			if req, _ := m.Lookup(other); other != name && req.Path == e.path && req.Line() == pkg.LineOf(version) {
+				return fmt.Errorf("%s already names %s in line %s, and a package has one name for each line: to rename the entry, remove it and add it again",
+					other, e.path, req.Line())
+			}
+		}
+		delete(m.Dependencies, name)
+		delete(m.DevDependencies, name)
+		req := pkg.Requirement{Path: e.path, Version: version}
+		if dev {
+			if m.DevDependencies == nil {
+				m.DevDependencies = map[string]pkg.Requirement{}
+			}
+			m.DevDependencies[name] = req
+		} else {
+			if m.Dependencies == nil {
+				m.Dependencies = map[string]pkg.Requirement{}
+			}
+			m.Dependencies[name] = req
+		}
+	}
+	return c.writeProject(file, m)
+}
+
+// entryFor finds the name of the entry that ant add changes or adds for a path.
+func entryFor(m *pkg.Manifest, name, path, version string) (string, error) {
+	if name != "" {
+		return name, nil
+	}
+	// the entries that have the path, and the one in the version's line
+	var with []string
+	inLine := ""
+	for _, n := range m.Names() {
+		req, _ := m.Lookup(n)
+		if req.Path != path {
+			continue
+		}
+		with = append(with, n)
+		if version != "" && req.Line() == pkg.LineOf(version) {
+			inLine = n
+		}
+	}
+	switch {
+	case inLine != "":
+		return inLine, nil
+	case len(with) == 1:
+		return with[0], nil
+	case len(with) > 1:
+		return "", fmt.Errorf("%s is in the project file as %s: say which is meant, as %s:%s", path, strings.Join(with, " and "), with[0], path)
+	}
+	name = path[strings.LastIndex(path, "/")+1:]
+	if err := pkg.CheckName(name); err != nil {
+		return "", fmt.Errorf("the last segment of %s is not a name: give the dependency one, as name:%s", path, path)
+	}
+	if req, _ := m.Lookup(name); m.Has(name) {
+		return "", fmt.Errorf("the name %s is taken by %s: give the dependency another, as name:%s", name, req.Path, path)
+	}
+	return name, nil
+}
+
+// Remove removes the entries of the project file with those names and writes the lock.
+func (c *Command) Remove(names []string) error {
+	if len(names) == 0 {
+		return usage("ant remove takes the name of a dependency")
+	}
+	for _, name := range names {
+		if err := pkg.CheckName(name); err != nil {
+			return usage("%s", err)
+		}
+	}
+	file, m, err := c.project()
+	if err != nil {
+		return err
+	}
+	if file == "" {
+		return errNoProject
+	}
+	for _, name := range names {
+		if !m.Has(name) {
+			return fmt.Errorf("%s is not a dependency: %s has none of that name", name, file)
+		}
+		delete(m.Dependencies, name)
+		delete(m.DevDependencies, name)
+	}
+	return c.writeProject(file, m)
+}
+
+// Update raises the dependencies of the project file with those names, or every one, to the
+// highest release of its line, and writes the lock. It never lowers a version and never changes
+// a line.
+func (c *Command) Update(names []string) error {
+	for _, name := range names {
+		if err := pkg.CheckName(name); err != nil {
+			return usage("%s", err)
+		}
+	}
+	file, m, err := c.project()
+	if err != nil {
+		return err
+	}
+	if file == "" {
+		return errNoProject
+	}
+	if len(names) == 0 {
+		names = m.Names()
+	}
+	for _, name := range names {
+		if !m.Has(name) {
+			return fmt.Errorf("%s is not a dependency: %s has none of that name", name, file)
+		}
+		req, dev := m.Lookup(name)
+		versions, err := c.Packages.Store.Versions(req.Path)
+		if err != nil {
+			return err
+		}
+		if highest, ok := pkg.Highest(versions, req.Line()); ok && pkg.Compare(highest, req.Version) > 0 {
+			req.Version = highest
+			if dev {
+				m.DevDependencies[name] = req
+			} else {
+				m.Dependencies[name] = req
+			}
+		}
+	}
+	return c.writeProject(file, m)
+}
+
+// Lock selects again and writes ant.lock beside the project file, or, with a script, the lock
+// beside the script's real path. When nothing is required it writes no file and removes one
+// that exists.
+func (c *Command) Lock(script string) error {
+	if script != "" {
+		return c.lockScript(script)
+	}
+	file, m, err := c.project()
+	if err != nil {
+		return err
+	}
+	if file == "" {
+		return errNoProject
+	}
+	lockFile := filepath.Join(filepath.Dir(file), pkg.LockName)
+	lines, old, _, err := c.settle(m.Requirements(), lockFile)
+	if err != nil {
+		return err
+	}
+	return c.write(nil, "", lockFile, m.Requirements(), lines, old)
+}
+
+func (c *Command) lockScript(script string) error {
+	if !filepath.IsAbs(script) && c.Dir != "" {
+		script = filepath.Join(c.Dir, script)
+	}
+	abs, err := filepath.Abs(script)
+	if err != nil {
+		return err
+	}
+	real, err := filepath.EvalSymlinks(abs)
+	if err != nil {
+		return fmt.Errorf("%s cannot be read: %s", script, reason(err))
+	}
+	if info, err := os.Stat(real); err != nil || !info.Mode().IsRegular() {
+		return fmt.Errorf("%s is not a file", script)
+	}
+	if file := ProjectFile(filepath.Dir(real)); file != "" {
+		return fmt.Errorf("%s has a project file, %s, so it is not a script of its own: run ant lock, which writes the lock of the project", script, file)
+	}
+	pins := loader.NewScanner(loader.Config{Packages: c.Packages}).Pins(script)
+	// A pin is exact, so two pins of one line have to agree.
+	first := map[string]loader.Pin{}
+	var reqs []pkg.Requirement
+	for _, pin := range pins {
+		k := pin.Req.Path + " " + pin.Req.Line()
+		have, ok := first[k]
+		switch {
+		case !ok:
+			first[k] = pin
+			reqs = append(reqs, pin.Req)
+		case have.Req.Version != pin.Req.Version:
+			return fmt.Errorf("%s:%d: %s is pinned at %s here and at %s in %s:%d, and a program has one version of a line: the pins have to agree",
+				pin.File, pin.Pos.Line, pin.Req.Path, pin.Req.Version, have.Req.Version, have.File, have.Pos.Line)
+		}
+	}
+	lockFile := real + pkg.ScriptLockSuffix
+	lines, old, sel, err := c.settle(reqs, lockFile)
+	if err != nil {
+		return err
+	}
+	for _, s := range sel {
+		if pin, ok := first[s.Path+" "+s.Line()]; ok && pin.Req.Version != s.Version {
+			return fmt.Errorf("%s:%d: %s requires %s %s: write @%s", pin.File, pin.Pos.Line, s.By, s.Path, s.Version, s.Version)
+		}
+	}
+	return c.write(nil, "", lockFile, reqs, lines, old)
+}
+
+// writeProject selects for a changed project file and writes it and its lock.
+func (c *Command) writeProject(file string, m *pkg.Manifest) error {
+	// What is written has to read back: a name appears once, and a path once for each line.
+	if _, err := pkg.ParseManifest(m.Format(), pkg.OfProject); err != nil {
+		return fmt.Errorf("%s: %s", file, err)
+	}
+	lockFile := filepath.Join(filepath.Dir(file), pkg.LockName)
+	lines, old, _, err := c.settle(m.Requirements(), lockFile)
+	if err != nil {
+		return err
+	}
+	return c.write(m, file, lockFile, m.Requirements(), lines, old)
+}
+
+// settle selects for the requirements and finds the lines of the new lock, each with its hash.
+// It reads the lock that is there for the hashes of its lines alone, since a version that a
+// lock names keeps its hash, so a lock that holds the lines of both sides of a merge will do.
+func (c *Command) settle(reqs []pkg.Requirement, lockFile string) (lines []pkg.Locked, old *pkg.Lock, sel []pkg.Selected, err error) {
+	old = &pkg.Lock{}
+	data, err := os.ReadFile(lockFile)
+	switch {
+	case err == nil:
+		if old, err = pkg.ParseLock(data); err != nil {
+			return nil, nil, nil, fmt.Errorf("%s: the lock is malformed: %s", lockFile, err)
+		}
+	case !errors.Is(err, os.ErrNotExist):
+		return nil, nil, nil, fmt.Errorf("%s: the lock cannot be read: %s", lockFile, reason(err))
+	}
+	known, err := old.Hashes()
+	if err != nil {
+		return nil, nil, nil, fmt.Errorf("%s: the lock is malformed: %s", lockFile, err)
+	}
+	t := &trees{ps: c.Packages, known: known, ask: true, warn: c.Stderr}
+	if sel, err = pkg.Select(reqs, t); err != nil {
+		return nil, nil, nil, err
+	}
+	for _, s := range sel {
+		p, err := t.tree(s.Path, s.Version)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		lines = append(lines, pkg.Locked{Path: s.Path, Version: s.Version, Hash: p.Hash})
+	}
+	return lines, old, sel, nil
+}
+
+// write writes the project file, when m is one, and the lock, and prints what changed in the
+// lock. The two are written beside their places first and then moved there, so that a failure
+// leaves both as they were.
+func (c *Command) write(m *pkg.Manifest, file, lockFile string, reqs []pkg.Requirement, lines []pkg.Locked, old *pkg.Lock) error {
+	type pending struct{ tmp, file string }
+	var moves []pending
+	drop := func() {
+		for _, mv := range moves {
+			os.Remove(mv.tmp)
+		}
+	}
+	stage := func(file string, data []byte) error {
+		tmp, err := os.CreateTemp(filepath.Dir(file), "."+filepath.Base(file)+".*")
+		if err != nil {
+			return err
+		}
+		moves = append(moves, pending{tmp.Name(), file})
+		if _, err := tmp.Write(data); err != nil {
+			tmp.Close()
+			return err
+		}
+		if err := tmp.Chmod(0o644); err != nil {
+			tmp.Close()
+			return err
+		}
+		return tmp.Close()
+	}
+	if m != nil {
+		if err := stage(file, m.Format()); err != nil {
+			drop()
+			return fmt.Errorf("cannot write %s: %s", file, reason(err))
+		}
+	}
+	if len(reqs) > 0 {
+		if err := stage(lockFile, pkg.FormatLock(pkg.Digest(reqs), lines)); err != nil {
+			drop()
+			return fmt.Errorf("cannot write %s: %s", lockFile, reason(err))
+		}
+	}
+	for i, mv := range moves {
+		if err := os.Rename(mv.tmp, mv.file); err != nil {
+			moves = moves[i:]
+			drop()
+			return fmt.Errorf("cannot write %s: %s", mv.file, reason(err))
+		}
+	}
+	if len(reqs) == 0 {
+		// Nothing is required: no lock is written, and one that exists is removed.
+		if err := os.Remove(lockFile); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("cannot remove %s: %s", lockFile, reason(err))
+		}
+	}
+	c.changes(old.Lines, lines)
+	return nil
+}
+
+// changes prints what changed in the lock: + path version for a line added and - path version
+// for a line removed, in the order of the lock, by path and then version.
+func (c *Command) changes(old, new []pkg.Locked) {
+	if c.Stdout == nil {
+		return
+	}
+	type change struct {
+		path, version string
+		sign          byte
+	}
+	in := func(lines []pkg.Locked, l pkg.Locked) bool {
+		for _, x := range lines {
+			if x.Path == l.Path && x.Version == l.Version {
+				return true
+			}
+		}
+		return false
+	}
+	var out []change
+	seen := map[string]bool{}
+	note := func(l pkg.Locked, sign byte) {
+		if k := l.Path + "@" + l.Version; !seen[k] {
+			seen[k] = true
+			out = append(out, change{l.Path, l.Version, sign})
+		}
+	}
+	for _, l := range old {
+		if !in(new, l) {
+			note(l, '-')
+		}
+	}
+	for _, l := range new {
+		if !in(old, l) {
+			note(l, '+')
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].path != out[j].path {
+			return out[i].path < out[j].path
+		}
+		return pkg.Compare(out[i].version, out[j].version) < 0
+	})
+	for _, ch := range out {
+		fmt.Fprintf(c.Stdout, "%c %s %s\n", ch.sign, ch.path, ch.version)
+	}
+}
+
+func contains(list []string, s string) bool {
+	for _, x := range list {
+		if x == s {
+			return true
+		}
+	}
+	return false
+}

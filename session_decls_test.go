@@ -18,6 +18,7 @@ func TestSessionReview(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, "sub", "b.ant"), []byte("export func h(): int { 7 }\n"), 0o600)
 	os.WriteFile(filepath.Join(dir, "sub", "a.ant"), []byte("import \"./b.ant\" { h }\nvar z = h()\n"), 0o600)
 	os.WriteFile(filepath.Join(dir, "m.ant"), []byte("export var k = 1\n"), 0o600)
+	t.Chdir(dir) // an input imports as a file in the current directory would
 	s, err := NewSession(context.Background(), WithStdout(io.Discard), WithStderr(io.Discard))
 	if err != nil {
 		t.Fatal(err)
@@ -43,7 +44,7 @@ func TestSessionReview(t *testing.T) {
 	eval(`func g(): string { "" }`)
 	typeOf("x", "int") // x keeps the type it had
 	typeOf("g()", "string")
-	eval(`import "` + filepath.Join(dir, "m.ant") + `" m`)
+	eval(`import "./m.ant" m`)
 	typeOf("1 + 2", "int")
 	typeOf("m.k", "int")
 	typeOf("<div>hi</div>", "Html")

@@ -161,8 +161,8 @@ func gitError(err error, stderr string) error {
 // Fetch fetches a version of a package from its repository and enters its tree into the store.
 // When want is a hash, the tree must have it: a tree that does not is dropped and never enters
 // the store, and neither does a package that is refused.
-func (s *Store) Fetch(path, version, want string) (*Package, error) {
-	fail := func(err error) (*Package, error) {
+func (s *Store) Fetch(path, version, want string) (*pkg.Package, error) {
+	fail := func(err error) (*pkg.Package, error) {
 		var refused *Refused
 		if errors.As(err, &refused) || errors.Is(err, ErrOffline) {
 			return nil, err
@@ -230,7 +230,7 @@ func (s *Store) Fetch(path, version, want string) (*Package, error) {
 		return fail(err)
 	}
 	hash := pkg.Hash(sums)
-	p := &Package{Path: path, Version: version, Hash: hash, Dir: tree}
+	p := &pkg.Package{Path: path, Version: version, Hash: hash, Dir: tree}
 	if _, err := s.Manifest(p); err != nil {
 		return fail(err)
 	}

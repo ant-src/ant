@@ -1,0 +1,11 @@
+// spec: 10 Packages
+// An absolute path is in none of the four forms of an import path: a load error (section 10,
+// Packages).
+import "/lib/geometry.ant" { distance }
+
+println("never")
+
+// expect
+// exit: 2
+// err: cannot import "/lib/geometry.ant"
+// err: and not by an absolute one

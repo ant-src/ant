@@ -1,0 +1,398 @@
+package loader
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+
+	"ant-lang.org/ast"
+	"ant-lang.org/internal/codes"
+	"ant-lang.org/internal/pkg"
+	"ant-lang.org/parser"
+)
+
+// Packages finds the packages a program imports (spec/packages.md section 5): the lookups of
+// loading a program, behind one interface. With none, an import of a package is a missing
+// module, which is all a host that gives a program its sources gets.
+type Packages interface {
+	// Locate reports the package that holds the file at a real path, when the file lies in the
+	// store of packages, and the file's path from the package root.
+	Locate(file string) (p *pkg.Package, rel string, ok bool)
+	// ProjectFile is the project file of a program whose root lies in dir, a real path: the
+	// ant.json there or in the nearest directory above, or "".
+	ProjectFile(dir string) string
+	// Open takes the steps of loading for a program, when a file of its own first imports a
+	// package: it finds the project file and checks the lock, or selects for a script that has
+	// none. A step that fails is a Fault.
+	Open(o Opening) (Project, *Fault)
+}
+
+// An Opening is what Packages.Open is told of a program.
+type Opening struct {
+	// Dir is where the search for the project file starts: the directory of the root module's
+	// real path, or for a session the current directory.
+	Dir string
+	// Root is the real path of the root module, beside which the lock of a script lies, or ""
+	// for a session, which has none.
+	Root string
+	// Name is the root module as messages show it, for a message that names the command that
+	// writes the lock of a script.
+	Name string
+	// Pins lists the pinned imports of the program's own files: its root and what it imports
+	// by relative path, at any depth. A program with a project file is not asked.
+	Pins func() []Pin
+}
+
+// A Project resolves the imports of one program that name a package.
+type Project interface {
+	// Resolve finds the file that an import path names: one written in a file of the package
+	// from, or in a file of the program's own when from is nil; test says that the importing
+	// file is a test file. It returns the file's real path in the store and the package that
+	// holds it. Its error is an *ImportError, which is reported at the import, or a *Fault.
+	Resolve(from *pkg.Package, path string, test bool) (file string, p *pkg.Package, err error)
+}
+
+// A Pin is a pinned import of one of the program's own files: the package and the version it
+// writes, and where. An import that a session keeps in force has no place.
+type Pin struct {
+	Req  pkg.Requirement
+	File string // as messages show it
+	Pos  ast.Pos
+}
+
+// A Fault is a failure of a step of loading: what is wrong with a project as a whole, such as a
+// lock that is out of date or a package that cannot be fetched. It is reported once, about a
+// file and with no position, and the imports it leaves unresolved report nothing more.
+type Fault struct {
+	// File is the file it is about: an ant.json or a lock, or "" for the script at the root.
+	File string
+	Msg  string
+}
+
+func (f *Fault) Error() string { return f.File + ": " + f.Msg }
+
+// An ImportError is an import of a package that cannot be resolved, reported at the import.
+type ImportError struct {
+	Code codes.Code // Import or MissingModule
+	Msg  string
+	Help string
+}
+
+func (e *ImportError) Error() string { return e.Msg }
+
+// target is the module an import names: its key, the path messages show, the path its own
+// relative imports are joined to, and its package, nil for a file of the program's own.
+type target struct {
+	key, display, raw string
+	pkg               *pkg.Package
+}
+
+// place notes the first root of the load: the program whose project the loader opens.
+func (l *loader) place(root, key, display string) {
+	if l.placed {
+		return
+	}
+	l.placed = true
+	l.rootDisplay = display
+	if l.cfg.FS != nil {
+		return
+	}
+	if l.cfg.Session != nil {
+		// A session has no root module: it reads names as a file in the current directory
+		// would, also for a file that :load evaluates.
+		dir := l.cfg.Dir
+		if dir == "" {
+			dir, _ = os.Getwd()
+		}
+		l.dir = realPath(dir)
+		return
+	}
+	// A module given as text is placed by its path, as a file there would be.
+	l.rootKey = key
+	if !filepath.IsAbs(key) || l.isSource(root) {
+		l.rootKey = realPath(root)
+	}
+	l.dir = filepath.Dir(l.rootKey)
+}
+
+// realPath is p as an absolute path with its links resolved, or those of its directory when
+// there is no such file.
+func realPath(p string) string {
+	abs, err := filepath.Abs(p)
+	if err != nil {
+		return p
+	}
+	if real, err := filepath.EvalSymlinks(abs); err == nil {
+		return real
+	}
+	if real, err := filepath.EvalSymlinks(filepath.Dir(abs)); err == nil {
+		return filepath.Join(real, filepath.Base(abs))
+	}
+	return abs
+}
+
+// locate is the package of the store that holds the file at a real path, or nil.
+func (l *loader) locate(key string) *pkg.Package {
+	if l.cfg.Packages == nil || l.cfg.FS != nil || !filepath.IsAbs(key) {
+		return nil
+	}
+	p, _, ok := l.cfg.Packages.Locate(key)
+	if !ok {
+		return nil
+	}
+	// one value for each package of a load, so that two modules of it compare by it
+	if have, ok := l.pkgs[p.Dir]; ok {
+		return have
+	}
+	l.pkgs[p.Dir] = p
+	return p
+}
+
+// open takes the steps of loading for the program, once. It is nil when a step failed, which
+// is reported.
+func (l *loader) open() Project {
+	if !l.opened {
+		l.opened = true
+		o := Opening{Dir: l.dir, Root: l.rootKey, Pins: l.pins}
+		if o.Root != "" {
+			o.Name = l.rootDisplay
+		}
+		proj, fault := l.cfg.Packages.Open(o)
+		if fault != nil {
+			l.fault(fault)
+		} else {
+			l.project = proj
+		}
+	}
+	return l.project
+}
+
+// fault reports a failure of a step of loading once, about a file and with no position.
+func (l *loader) fault(f *Fault) {
+	l.failed = f
+	if l.cfg.AtImports {
+		return
+	}
+	file := l.rootDisplay
+	if f.File != "" {
+		file = l.show(f.File)
+	}
+	d := Diagnostic{Path: file, Msg: f.Msg, Code: codes.MissingModule}
+	if !l.reported[d.key()] {
+		l.reported[d.key()] = true
+		l.diags = append(l.diags, d)
+	}
+}
+
+// atImport reports the failure of a step at an import that it leaves unresolved, for a language
+// server: a diagnostic about another file would not be seen.
+func (l *loader) atImport(display string, imp *ast.Import) {
+	if !l.cfg.AtImports || l.failed == nil {
+		return
+	}
+	msg := l.failed.Msg
+	if l.failed.File != "" {
+		msg = l.show(l.failed.File) + ": " + msg
+	}
+	l.diags = append(l.diags, Diagnostic{Path: display, Pos: imp.PathPos, End: imp.PathEnd, Msg: msg, Code: codes.MissingModule})
+}
+
+// show is the path of a file as messages show it: from the current directory when the root was
+// given by a relative path, as the paths of the program's modules then are.
+func (l *loader) show(file string) string {
+	if filepath.IsAbs(l.rootDisplay) || !filepath.IsAbs(file) {
+		return file
+	}
+	cwd, err := os.Getwd()
+	if err != nil {
+		return file
+	}
+	if rel, err := filepath.Rel(realPath(cwd), file); err == nil {
+		return rel
+	}
+	return file
+}
+
+// names reports whether written, a relative path, names a file from the module at raw.
+func (l *loader) names(written, raw string) bool {
+	key, _ := l.canonical(written, raw)
+	if l.cfg.FS != nil || l.isSource(l.join(written, raw)) {
+		_, ok := l.read(key, l.join(written, raw))
+		return ok
+	}
+	info, err := os.Stat(key)
+	return err == nil && info.Mode().IsRegular()
+}
+
+// target finds the module an import of m names, by the form of its path (section 10,
+// Packages). kept marks an import that a session keeps in force, which names its module by the
+// path it was loaded from and is resolved already. It is false when the import cannot be
+// resolved, which is reported.
+func (l *loader) target(m *Module, imp *ast.Import, raw, display string, kept bool) (target, bool) {
+	fail := func(code codes.Code, msg, help string) (target, bool) {
+		l.diags = append(l.diags, Diagnostic{Path: display, Pos: imp.Pos, Msg: msg, Code: code, Help: help})
+		return target{}, false
+	}
+	if kept {
+		key, disp := l.canonical(imp.Path, "")
+		return target{key, disp, imp.Path, l.locate(key)}, true
+	}
+	form, err := pkg.ParseImport(imp.Path)
+	if err != nil {
+		fe := err.(*pkg.FormError)
+		help := ""
+		if fe.Offer != "" && l.names(fe.Offer, raw) {
+			help = fmt.Sprintf("write %q for the file beside this one", fe.Offer)
+		}
+		return fail(codes.Import, fe.Msg, help)
+	}
+	if form.Form == pkg.Relative {
+		key, disp := l.canonical(imp.Path, raw)
+		p := m.Pkg
+		if p == nil {
+			p = l.locate(key)
+		} else if rel, err := filepath.Rel(p.Dir, key); err != nil || !filepath.IsLocal(rel) {
+			return fail(codes.Import, fmt.Sprintf(
+				"cannot import %q: the path leaves the package %s, and a file of a package imports the files of its package and, by name, its dependencies",
+				imp.Path, p.Path), "")
+		}
+		return target{key, disp, l.join(imp.Path, raw), p}, true
+	}
+	if l.cfg.Packages == nil || l.cfg.FS != nil {
+		return fail(codes.MissingModule, fmt.Sprintf(
+			"cannot import %q: packages cannot be loaded here: the host that runs the program gives it no store of packages", imp.Path), "")
+	}
+	proj := l.open()
+	if proj == nil {
+		l.atImport(display, imp)
+		return target{}, false
+	}
+	file, p, err := proj.Resolve(m.Pkg, imp.Path, parser.IsTestFile(display))
+	switch err := err.(type) {
+	case nil:
+	case *Fault:
+		l.fault(err)
+		l.atImport(display, imp)
+		return target{}, false
+	case *ImportError:
+		help := err.Help
+		if help == "" && err.Code == codes.MissingModule && m.Pkg == nil && l.names("./"+imp.Path, raw) {
+			help = fmt.Sprintf("write %q for the file beside this one", "./"+imp.Path)
+		}
+		return fail(err.Code, err.Msg, help)
+	default:
+		return fail(codes.MissingModule, err.Error(), "")
+	}
+	if have, ok := l.pkgs[p.Dir]; ok {
+		p = have
+	} else {
+		l.pkgs[p.Dir] = p
+	}
+	// A package that a session has loaded keeps its version for the session.
+	for _, have := range l.cfg.Loaded {
+		if have.Path == p.Path && have.Line() == p.Line() && have.Dir != p.Dir {
+			was, now := have.Version, p.Version
+			if was == now {
+				was, now = was+" with the hash "+have.Hash, "the hash "+p.Hash
+			}
+			return fail(codes.Import, fmt.Sprintf(
+				"cannot import %q: the session has loaded %s at %s, and this input needs %s: a package keeps its version for a session, and :reset starts a new one",
+				imp.Path, p.Path, was, now), "")
+		}
+	}
+	key, disp := l.canonical(file, "")
+	return target{key, disp, file, p}, true
+}
+
+// A Scanner reads the imports of files without parsing them whole, each file once, to tell
+// which programs pin packages in their imports.
+type Scanner struct {
+	l     *loader
+	files map[string]*scanned
+}
+
+// scanned is what a Scanner keeps of a file: the pins it writes, and the files it imports by
+// relative path.
+type scanned struct {
+	pins     []Pin
+	relative []target
+}
+
+// NewScanner makes a Scanner that reads sources as cfg says.
+func NewScanner(cfg Config) *Scanner {
+	return &Scanner{l: newLoader(cfg), files: map[string]*scanned{}}
+}
+
+// Pins lists the pinned imports of the own files of the program rooted at root: the root and
+// what it imports by relative path, at any depth. A file of a package is not one of them.
+func (s *Scanner) Pins(root string) []Pin {
+	key, display := s.l.canonical(root, "")
+	return s.pins([]target{{key: key, display: display, raw: root}})
+}
+
+func (s *Scanner) pins(queue []target) []Pin {
+	var out []Pin
+	seen := map[string]bool{}
+	for len(queue) > 0 {
+		t := queue[0]
+		queue = queue[1:]
+		if seen[t.key] {
+			continue
+		}
+		seen[t.key] = true
+		f := s.scan(t)
+		out = append(out, f.pins...)
+		queue = append(queue, f.relative...)
+	}
+	return out
+}
+
+func (s *Scanner) scan(t target) *scanned {
+	if f, ok := s.files[t.key]; ok {
+		return f
+	}
+	f := &scanned{}
+	s.files[t.key] = f
+	if s.l.locate(t.key) != nil {
+		return f
+	}
+	src, ok := s.l.read(t.key, t.raw)
+	if !ok {
+		return f
+	}
+	for _, ip := range parser.ImportPaths(src) {
+		form, err := pkg.ParseImport(ip.Path)
+		switch {
+		case err != nil:
+		case form.Form == pkg.Relative:
+			key, display := s.l.canonical(ip.Path, t.raw)
+			f.relative = append(f.relative, target{key: key, display: display, raw: s.l.join(ip.Path, t.raw)})
+		case form.Form == pkg.Pinned:
+			f.pins = append(f.pins, Pin{Req: form.Pin(), File: t.display, Pos: ip.Pos})
+		}
+	}
+	return f
+}
+
+// pins lists the pinned imports of the own files of the load's programs. For a session, the
+// files that its imports in force name are files of its own, and each package it has loaded is
+// a pin as well, since a package that is loaded keeps its version.
+func (l *loader) pins() []Pin {
+	s := &Scanner{l: l, files: map[string]*scanned{}}
+	queue := append([]target(nil), l.roots...)
+	for _, imp := range l.cfg.Imports {
+		key, display := l.canonical(imp.Path, "")
+		queue = append(queue, target{key: key, display: display, raw: imp.Path})
+	}
+	pins := s.pins(queue)
+	for _, p := range l.cfg.Loaded {
+		pins = append(pins, Pin{Req: pkg.Requirement{Path: p.Path, Version: p.Version}})
+	}
+	return pins
+}
+
+// samePackage reports whether two modules belong to one package: the program's own files are
+// one, and the files of a package in the store are another.
+func samePackage(a, b *pkg.Package) bool {
+	return a == b || a != nil && b != nil && a.Dir == b.Dir
+}

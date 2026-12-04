@@ -94,6 +94,36 @@ func LexRecover(src string, shebang bool) ([]token.Token, []token.Comment, []*Er
 	return toks, comments, l.errs
 }
 
+// LexImports tokenizes the import declarations that src, a file, starts with, going on past an
+// error as LexRecover does. It stops at the first token of the statement after them, which is
+// the last it returns, so a file is read no further than its imports.
+func LexImports(src string) []token.Token {
+	l := &lexer{src: src, recover: true, line: 1, col: 1, lines: []int{0}}
+	if l.has("#!") {
+		for !l.atEnd(0) && !l.lineBreak(0) {
+			l.advance(1)
+		}
+	}
+	depth := 0
+	for l.scan(func(t token.Token) bool {
+		n := len(l.toks)
+		if depth == 0 && (n == 1 || l.toks[n-2].Kind == token.Newline) && !t.Is("import") {
+			return true
+		}
+		if t.Kind == token.Op {
+			switch t.Text {
+			case "(", "[", "{":
+				depth++
+			case ")", "]", "}":
+				depth = max(depth-1, 0)
+			}
+		}
+		return false
+	}) {
+	}
+	return l.toks
+}
+
 func lex(l *lexer) (toks []token.Token, comments []token.Comment, err error) {
 	l.line, l.col, l.lines = 1, 1, []int{0}
 	defer func() {

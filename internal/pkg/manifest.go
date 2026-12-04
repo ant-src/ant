@@ -24,9 +24,21 @@ type Manifest struct {
 	Dependencies, DevDependencies map[string]Requirement
 }
 
-// ParseManifest reads an ant.json. That of the project at hand is read whole, and an unknown
-// field is an error; that of a dependency is read for main, bin and dependencies alone.
-func ParseManifest(data []byte, project bool) (*Manifest, error) {
+// The ways an ant.json is read.
+const (
+	// OfProject reads the ant.json of the project at hand: every field, and an unknown one is
+	// an error.
+	OfProject = iota
+	// OfDependency reads that of a dependency: main, bin and dependencies. An unknown field is
+	// ignored, so a later field does not break an older ant, and devDependencies are not read.
+	OfDependency
+	// OfRoot reads that of a package whose file is a program's root, as when an editor opens a
+	// dependency: as a dependency's, and devDependencies too.
+	OfRoot
+)
+
+// ParseManifest reads an ant.json in one of the three ways.
+func ParseManifest(data []byte, mode int) (*Manifest, error) {
 	if !utf8.Valid(data) {
 		return nil, fmt.Errorf("it is not UTF-8")
 	}
@@ -65,7 +77,7 @@ func ParseManifest(data []byte, project bool) (*Manifest, error) {
 					return nil, fmt.Errorf("bin: %s: %s", name, err)
 				}
 			}
-		case field == "dependencies" || field == "devDependencies" && project:
+		case field == "dependencies" || field == "devDependencies" && mode != OfDependency:
 			entries, err := object(dec, field)
 			if err != nil {
 				return nil, err
@@ -84,7 +96,7 @@ func ParseManifest(data []byte, project bool) (*Manifest, error) {
 			} else {
 				m.DevDependencies = reqs
 			}
-		case project:
+		case mode == OfProject:
 			return nil, fmt.Errorf("the field %q is not one of main, bin, dependencies and devDependencies", field)
 		default:
 			// A later field does not break an older ant, and devDependencies are not read.

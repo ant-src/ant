@@ -104,28 +104,18 @@ func (s *Store) Trees(path, version string) []string {
 	return out
 }
 
-// A Package is a tree of the store: a package at a version.
-type Package struct {
-	Path, Version, Hash string
-	// Dir is the tree's directory, with the links of the store's own path resolved.
-	Dir string
-}
-
-// String names the package as a message does.
-func (p *Package) String() string { return p.Path + " " + p.Version }
-
 // Open is the package whose tree the store holds under that hash.
-func (s *Store) Open(path, version, hash string) *Package {
+func (s *Store) Open(path, version, hash string) *pkg.Package {
 	dir := s.Tree(path, version, hash)
 	if real, err := filepath.EvalSymlinks(dir); err == nil {
 		dir = real
 	}
-	return &Package{Path: path, Version: version, Hash: hash, Dir: dir}
+	return &pkg.Package{Path: path, Version: version, Hash: hash, Dir: dir}
 }
 
 // Locate finds the package that holds the file at a real path, one with its links resolved,
 // and the file's path from the package root. It is false for a file outside the store.
-func (s *Store) Locate(file string) (*Package, string, bool) {
+func (s *Store) Locate(file string) (*pkg.Package, string, bool) {
 	root := s.realDir()
 	if root == "" {
 		return nil, "", false
@@ -151,7 +141,7 @@ func (s *Store) Locate(file string) (*Package, string, bool) {
 			return nil, "", false
 		}
 		dir := filepath.Join(root, filepath.FromSlash(strings.Join(elems[:i+1], "/")))
-		return &Package{Path: path, Version: version, Hash: hash, Dir: dir}, strings.Join(elems[i+1:], "/"), true
+		return &pkg.Package{Path: path, Version: version, Hash: hash, Dir: dir}, strings.Join(elems[i+1:], "/"), true
 	}
 	return nil, "", false
 }
@@ -180,7 +170,7 @@ func (e *Refused) Error() string {
 
 // Manifest reads the ant.json of a package in the store, which is checked whenever it is read:
 // another ant may have stored a package that this one refuses.
-func (s *Store) Manifest(p *Package) (*pkg.Manifest, error) {
+func (s *Store) Manifest(p *pkg.Package) (*pkg.Manifest, error) {
 	data, err := os.ReadFile(filepath.Join(p.Dir, pkg.ManifestName))
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -188,7 +178,7 @@ func (s *Store) Manifest(p *Package) (*pkg.Manifest, error) {
 		}
 		return nil, fmt.Errorf("cannot read the ant.json of %s %s: %s", p.Path, p.Version, err)
 	}
-	m, err := pkg.ParseManifest(data, false)
+	m, err := pkg.ParseManifest(data, pkg.OfDependency)
 	if err != nil {
 		return nil, &Refused{p.Path, p.Version, "its ant.json is malformed: " + err.Error()}
 	}

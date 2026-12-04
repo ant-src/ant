@@ -85,7 +85,7 @@ func TestSession(t *testing.T) {
 		t.Errorf("expected *LoadError, got %T", err)
 	}
 	// imports stay in force and modules initialize once
-	eval(`import "lib.ant" { counter, bump, P }`)
+	eval(`import "./lib.ant" { counter, bump, P }`)
 	eval("bump()")
 	eval("bump()")
 	if v := eval("counter"); v != int64(2) {
@@ -173,7 +173,7 @@ func TestSessionImportInFailedInput(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	if _, err := s.Eval("import \"lib.ant\" L\nvar a = L.bump()\npanic(\"boom\")"); err == nil {
+	if _, err := s.Eval("import \"./lib.ant\" L\nvar a = L.bump()\npanic(\"boom\")"); err == nil {
 		t.Fatal("expected a panic error")
 	}
 	if v, err := s.Eval("L.bump()"); err != nil || v != int64(2) {
@@ -273,7 +273,7 @@ func TestSessionFieldDefaults(t *testing.T) {
 	if got := render("C{ m: 3 }"); got != "C{ n: 1, m: 3 }" {
 		t.Errorf("redeclared C = %s", got)
 	}
-	render(`import "lib.ant" { L }`)
+	render(`import "./lib.ant" { L }`)
 	if got := render("L{}"); got != "L{ n: 3 }" {
 		t.Errorf("imported L{} = %s", got)
 	}
@@ -404,7 +404,7 @@ func BenchmarkSessionComplete(b *testing.B) {
 		b.Fatal(err)
 	}
 	defer s.Close()
-	if _, err := s.Eval(`import "tests/run/lib/geometry.ant" { distance, Point }`); err != nil {
+	if _, err := s.Eval(`import "./tests/run/lib/geometry.ant" { distance, Point }`); err != nil {
 		b.Fatal(err)
 	}
 	for i := 0; i < 200; i++ {

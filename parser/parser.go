@@ -894,6 +894,26 @@ func (p *parser) topLevelOnly(at token.Pos, msg string) {
 	}
 }
 
+// An ImportPath is the path an import declaration writes, and where the declaration starts.
+type ImportPath struct {
+	Path string
+	Pos  ast.Pos
+}
+
+// ImportPaths lists the paths of the import declarations that src, a file, starts with, in
+// order, without reading the rest of the file: imports come before every other item (section
+// 10). A declaration that does not parse is left out.
+func ImportPaths(src string) []ImportPath {
+	toks := lexer.LexImports(lexer.NormalizeBreaks(src))
+	var out []ImportPath
+	for i, t := range toks {
+		if t.Is("import") && (i == 0 || toks[i-1].Kind == token.Newline) && i+1 < len(toks) && toks[i+1].Kind == token.String {
+			out = append(out, ImportPath{Path: toks[i+1].Text, Pos: pos(t)})
+		}
+	}
+	return out
+}
+
 func (p *parser) importDecl() *ast.Import {
 	t := p.expect("import")
 	pt := p.peek()

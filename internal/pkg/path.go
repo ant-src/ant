@@ -233,3 +233,22 @@ func Unescape(s string) (string, bool) {
 	}
 	return sb.String(), true
 }
+
+// A Package is a package at a version, as a tree of the store holds it.
+type Package struct {
+	Path, Version string
+	// Hash is the hash of the tree.
+	Hash string
+	// Dir is the tree's directory in the store, with the links of its path resolved.
+	Dir string
+}
+
+// String names the package as a message does.
+func (p *Package) String() string { return p.Path + " " + p.Version }
+
+// Line is the line of the package's version.
+func (p *Package) Line() string { return LineOf(p.Version) }
+
+// Name is how a trace names a file of the package: the package's path, @, its version, and the
+// file's path from the package root (ant-lang.md section 8).
+func (p *Package) Name(file string) string { return p.Path + "@" + p.Version + "/" + file }

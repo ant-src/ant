@@ -1,0 +1,576 @@
+// Package project applies packages to a program: it finds the program's project file, checks its
+// lock or selects for a script, and gives the loader the file that each import of a package
+// names (spec/packages.md section 5). It also holds the four commands that write an ant.json or
+// a lock (section 6).
+package project
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+
+	"ant-lang.org/internal/codes"
+	"ant-lang.org/internal/loader"
+	"ant-lang.org/internal/pkg"
+	"ant-lang.org/internal/pkg/store"
+)
+
+// Packages finds the packages of programs in a store: it is the loader's Packages. Its methods
+// may be called from several goroutines.
+type Packages struct {
+	Store *store.Store
+	sh    *shared
+}
+
+// shared is what the copies of a Packages share (With, Offline): what was read of each project
+// file, which is checked once until Reset, and the ant.json of each package of the store.
+type shared struct {
+	mu        sync.Mutex
+	projects  map[string]*opened
+	manifests map[string]*manifest
+}
+
+type opened struct {
+	project *project
+	fault   *loader.Fault
+}
+
+type manifest struct {
+	m   *pkg.Manifest
+	err error
+}
+
+// New finds packages in a store.
+func New(s *store.Store) *Packages { return &Packages{Store: s, sh: &shared{}} }
+
+// With is the same Packages writing its fetches to log.
+func (ps *Packages) With(log io.Writer) *Packages {
+	return &Packages{Store: ps.Store.With(log), sh: ps.sh}
+}
+
+// Offline is the same Packages that never fetches, as the language server reads: a package the
+// store lacks is then a fault whose message names ant check.
+func (ps *Packages) Offline() *Packages {
+	s := ps.Store.With(nil)
+	s.Offline = true
+	return &Packages{Store: s, sh: ps.sh}
+}
+
+// Reset forgets what was read of the projects and of the repositories, so that the next program
+// reads them again: a REPL does at each input.
+func (ps *Packages) Reset() {
+	ps.sh.mu.Lock()
+	ps.sh.projects, ps.sh.manifests = nil, nil
+	ps.sh.mu.Unlock()
+	ps.Store.Reset()
+}
+
+// Locate reports the package of the store that holds the file at a real path.
+func (ps *Packages) Locate(file string) (*pkg.Package, string, bool) { return ps.Store.Locate(file) }
+
+// ProjectFile is the project file of a program whose root lies in dir, a real path: the ant.json
+// there or in the nearest directory above, or "" when there is none.
+func (ps *Packages) ProjectFile(dir string) string { return ProjectFile(dir) }
+
+// ProjectFile is the project file of a program whose root lies in dir, a real path: the ant.json
+// there or in the nearest directory above, or "" when there is none. An ant.json directly in the
+// system's directory for temporary files is not one, and the search goes on above it: any user
+// of a machine can write that file.
+func ProjectFile(dir string) string {
+	for {
+		file := filepath.Join(dir, pkg.ManifestName)
+		if info, err := os.Stat(file); err == nil && info.Mode().IsRegular() && !IsTempDir(dir) {
+			return file
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return ""
+		}
+		dir = parent
+	}
+}
+
+// IsTempDir reports whether dir is the system's directory for temporary files, the one Go's
+// os.TempDir gives. The two are compared as files, since that directory is reached through a
+// link on macOS.
+func IsTempDir(dir string) bool {
+	tmp, err := os.Stat(os.TempDir())
+	if err != nil {
+		return false
+	}
+	info, err := os.Stat(dir)
+	return err == nil && os.SameFile(tmp, info)
+}
+
+// manifest reads the ant.json of a package of the store, once.
+func (ps *Packages) manifest(p *pkg.Package) (*pkg.Manifest, error) {
+	ps.sh.mu.Lock()
+	defer ps.sh.mu.Unlock()
+	if have, ok := ps.sh.manifests[p.Dir]; ok {
+		return have.m, have.err
+	}
+	m, err := ps.Store.Manifest(p)
+	if ps.sh.manifests == nil {
+		ps.sh.manifests = map[string]*manifest{}
+	}
+	ps.sh.manifests[p.Dir] = &manifest{m, err}
+	return m, err
+}
+
+// A project is what the steps of loading found for one program: its project file and its lock,
+// or the selection of a script that has no lock.
+type project struct {
+	// file is the ant.json the program's own files read names through: its project file, or
+	// that of the package whose file is its root. A script has none.
+	file     string
+	manifest *pkg.Manifest
+	// root is the package of the store whose file is the program's root, or nil.
+	root *pkg.Package
+	// lockFile and lock are the lock, when there is one.
+	lockFile string
+	lock     *pkg.Lock
+	// selection is what a program with no lock selected, by path and line.
+	selection map[string]*selected
+	// pins are the pinned imports of a script's own files.
+	pins []loader.Pin
+	// about is the file that a fault of a package is about: the lock, the ant.json of a package
+	// at the root that has no lock, or "" for the script at the root.
+	about string
+	// lockCommand is the command that writes the lock: ant lock, with the script for a script.
+	lockCommand string
+}
+
+type selected struct {
+	pkg *pkg.Package
+	by  string
+}
+
+// Open takes the steps of loading for a program (section 5): it finds the project file and
+// checks that its lock is in date, or selects for a script that has no lock.
+func (ps *Packages) Open(o loader.Opening) (loader.Project, *loader.Fault) {
+	var pr *project
+	var fault *loader.Fault
+	if p, _, ok := ps.Store.Locate(o.Root); o.Root != "" && ok {
+		pr, fault = ps.openPackage(p)
+	} else if file := ProjectFile(o.Dir); file != "" {
+		pr, fault = ps.openProject(file)
+	} else {
+		pr, fault = ps.openScript(o)
+	}
+	if fault != nil {
+		return nil, fault
+	}
+	return &resolver{ps: ps, project: pr}, nil
+}
+
+// openProject reads a project file and the ant.lock beside it, once until Reset: a command that
+// loads many programs of one project checks its lock once.
+func (ps *Packages) openProject(file string) (*project, *loader.Fault) {
+	ps.sh.mu.Lock()
+	defer ps.sh.mu.Unlock()
+	if have, ok := ps.sh.projects[file]; ok {
+		return have.project, have.fault
+	}
+	pr, fault := readProject(file)
+	if ps.sh.projects == nil {
+		ps.sh.projects = map[string]*opened{}
+	}
+	ps.sh.projects[file] = &opened{pr, fault}
+	return pr, fault
+}
+
+func readProject(file string) (*project, *loader.Fault) {
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return nil, &loader.Fault{File: file, Msg: "the project file cannot be read: " + reason(err)}
+	}
+	m, err := pkg.ParseManifest(data, pkg.OfProject)
+	if err != nil {
+		return nil, &loader.Fault{File: file, Msg: "the project file is malformed: " + err.Error()}
+	}
+	pr := &project{file: file, manifest: m, lockCommand: "ant lock"}
+	reqs := m.Requirements()
+	if len(reqs) == 0 {
+		// No name is declared, so no import of a package resolves, whatever a lock holds.
+		return pr, nil
+	}
+	lockFile := filepath.Join(filepath.Dir(file), pkg.LockName)
+	lock, fault := readLock(lockFile, reqs, pr.lockCommand)
+	if fault != nil {
+		return nil, fault
+	}
+	if lock == nil {
+		return nil, &loader.Fault{File: file, Msg: fmt.Sprintf(
+			"the project has dependencies and no %s beside its %s: run ant lock, which writes it", pkg.LockName, pkg.ManifestName)}
+	}
+	pr.lockFile, pr.lock, pr.about = lockFile, lock, lockFile
+	return pr, nil
+}
+
+// readLock reads a lock and checks that it is in date for the requirements, from the two files
+// alone. It is nil when there is no such file.
+func readLock(file string, reqs []pkg.Requirement, command string) (*pkg.Lock, *loader.Fault) {
+	data, err := os.ReadFile(file)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, &loader.Fault{File: file, Msg: "the lock cannot be read: " + reason(err)}
+	}
+	lock, err := pkg.ParseLock(data)
+	if err != nil {
+		return nil, &loader.Fault{File: file, Msg: "the lock is malformed: " + err.Error()}
+	}
+	if err := lock.InDate(pkg.Digest(reqs)); err != nil {
+		return nil, outOfDate(file, err.Error(), command)
+	}
+	return lock, nil
+}
+
+func outOfDate(file, why, command string) *loader.Fault {
+	return &loader.Fault{File: file, Msg: fmt.Sprintf("the lock is out of date: %s; run %s, which selects again", why, command)}
+}
+
+// openPackage reads the project of a program whose root is a file of the store, as when an
+// editor opens a dependency: its project file is the package's ant.json, both sections, and its
+// lock the package's own ant.lock, when the tree holds one. With none it selects, as a script.
+func (ps *Packages) openPackage(p *pkg.Package) (*project, *loader.Fault) {
+	file := filepath.Join(p.Dir, pkg.ManifestName)
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return nil, &loader.Fault{File: file, Msg: "the ant.json of the package cannot be read: " + reason(err)}
+	}
+	m, err := pkg.ParseManifest(data, pkg.OfRoot)
+	if err != nil {
+		return nil, &loader.Fault{File: file, Msg: "the ant.json of the package is malformed: " + err.Error()}
+	}
+	pr := &project{file: file, manifest: m, root: p, about: file, lockCommand: "ant lock"}
+	reqs := m.Requirements()
+	if len(reqs) == 0 {
+		return pr, nil
+	}
+	lockFile := filepath.Join(p.Dir, pkg.LockName)
+	lock, fault := readLock(lockFile, reqs, pr.lockCommand)
+	if fault != nil {
+		return nil, fault
+	}
+	if lock != nil {
+		pr.lockFile, pr.lock, pr.about = lockFile, lock, lockFile
+		return pr, nil
+	}
+	if fault := ps.selectFor(pr, reqs, ""); fault != nil {
+		return nil, fault
+	}
+	return pr, nil
+}
+
+// openScript reads the project of a program with no project file: its requirements are the pins
+// of its own files, and its lock is the file beside the script, when there is one. With none it
+// selects, reading the store and fetching what the store lacks.
+func (ps *Packages) openScript(o loader.Opening) (*project, *loader.Fault) {
+	pr := &project{lockCommand: "ant lock"}
+	if o.Pins != nil {
+		pr.pins = o.Pins()
+	}
+	if o.Name != "" {
+		pr.lockCommand = "ant lock " + o.Name
+	}
+	var reqs []pkg.Requirement
+	seen := map[pkg.Requirement]bool{}
+	for _, pin := range pr.pins {
+		if !seen[pin.Req] {
+			seen[pin.Req] = true
+			reqs = append(reqs, pin.Req)
+		}
+	}
+	if len(reqs) == 0 {
+		return pr, nil
+	}
+	if o.Root != "" {
+		lockFile := o.Root + pkg.ScriptLockSuffix
+		lock, fault := readLock(lockFile, reqs, pr.lockCommand)
+		if fault != nil {
+			return nil, fault
+		}
+		if lock != nil {
+			pr.lockFile, pr.lock, pr.about = lockFile, lock, lockFile
+			return pr, nil
+		}
+	}
+	if fault := ps.selectFor(pr, reqs, pr.lockCommand); fault != nil {
+		return nil, fault
+	}
+	return pr, nil
+}
+
+// selectFor selects for a program that has no lock. command is the command that asks the server
+// which tree of a version is meant when the store holds several, or "" when there is none.
+func (ps *Packages) selectFor(pr *project, reqs []pkg.Requirement, command string) *loader.Fault {
+	t := &trees{ps: ps, command: command}
+	sel, err := pkg.Select(reqs, t)
+	if err != nil {
+		return &loader.Fault{File: pr.about, Msg: err.Error()}
+	}
+	pr.selection = map[string]*selected{}
+	for _, s := range sel {
+		p, err := t.tree(s.Path, s.Version)
+		if err != nil {
+			return &loader.Fault{File: pr.about, Msg: err.Error()}
+		}
+		pr.selection[s.Path+" "+s.Line()] = &selected{pkg: p, by: s.By}
+	}
+	return nil
+}
+
+// A resolver resolves the imports of one program through its project.
+type resolver struct {
+	ps      *Packages
+	project *project
+	// failed holds the packages that could not be had, by path and version, so that each is
+	// tried once for a program.
+	failed map[string]*loader.Fault
+}
+
+func importError(format string, args ...any) error {
+	return &loader.ImportError{Code: codes.Import, Msg: fmt.Sprintf(format, args...)}
+}
+
+func missing(format string, args ...any) error {
+	return &loader.ImportError{Code: codes.MissingModule, Msg: fmt.Sprintf(format, args...)}
+}
+
+// Resolve finds the file that an import path names, in three lookups: a name gives a path and a
+// line, through the ant.json of the importing file's project or package; the path and the line
+// give a version, through the lock or the selection; and the version gives a directory of the
+// store, which is fetched when the store lacks it.
+func (r *resolver) Resolve(from *pkg.Package, path string, test bool) (string, *pkg.Package, error) {
+	pr := r.project
+	imp, err := pkg.ParseImport(path)
+	if err != nil {
+		return "", nil, importError("%s", err)
+	}
+	// A file of the package at the root reads names as a file of the program's own does.
+	own := from == nil || pr.root != nil && from.Dir == pr.root.Dir
+	var req pkg.Requirement
+	pinned := false
+	switch {
+	case imp.Form == pkg.Pinned && from != nil:
+		return "", nil, importError(
+			"cannot import %q: a file of a package imports a dependency by the name the package's ant.json gives it, and not pinned at a version", path)
+	case imp.Form == pkg.Pinned && pr.file != "":
+		return "", nil, &loader.ImportError{Code: codes.Import,
+			Msg: fmt.Sprintf("cannot import %q: the program has a project file, %s, which is where its versions are written, so a path is not pinned in an import",
+				path, pr.file),
+			Help: fmt.Sprintf("run `ant add %s@%s` and import the package by its name", imp.Path, imp.Version)}
+	case imp.Form == pkg.Pinned:
+		req, pinned = imp.Pin(), true
+		for _, pin := range pr.pins {
+			if pin.Req.Path == req.Path && pin.Req.Line() == req.Line() && pin.Req.Version != req.Version {
+				return "", nil, importError("cannot import %q: %s is pinned at %s here and at %s%s, and a program has one version of a line: the pins have to agree",
+					path, req.Path, req.Version, pin.Req.Version, at(pin))
+			}
+		}
+	case imp.Form == pkg.Named:
+		var m *pkg.Manifest
+		var where, help string
+		switch {
+		case own && pr.manifest != nil:
+			m, where = pr.manifest, "the project file "+pr.file
+			if pr.root != nil {
+				where = "the ant.json of " + pr.root.Path
+			} else {
+				help = "`ant add` adds a package to the project file"
+			}
+		case from != nil:
+			if m, err = r.ps.manifest(from); err != nil {
+				return "", nil, &loader.Fault{File: pr.about, Msg: err.Error()}
+			}
+			where = "the ant.json of " + from.Path
+		default:
+			return "", nil, missing(
+				"cannot import %q: the program has no project file, an ant.json in its directory or above, to give the name %s a package", path, imp.Name)
+		}
+		var dev, ok bool
+		if req, ok = m.Dependencies[imp.Name]; !ok {
+			req, dev = m.DevDependencies[imp.Name]
+		}
+		if !ok && !dev {
+			return "", nil, &loader.ImportError{Code: codes.MissingModule, Help: help,
+				Msg: fmt.Sprintf("cannot import %q: %s has no dependency named %s", path, where, imp.Name)}
+		}
+		if dev && !test {
+			return "", nil, importError("cannot import %q: %s is a dev dependency, which only a test file imports", path, imp.Name)
+		}
+	default:
+		return "", nil, importError("cannot import %q: it names no package", path)
+	}
+
+	p, err := r.version(req, pinned, path)
+	if err != nil {
+		return "", nil, err
+	}
+	m, err := r.ps.manifest(p)
+	if err != nil {
+		return "", nil, &loader.Fault{File: pr.about, Msg: err.Error()}
+	}
+	file := imp.File
+	if file == "" {
+		if m.Main == "" {
+			return "", nil, missing("cannot import %q: %s %s has no main file, so an import names a file of it, as %q",
+				path, p.Path, p.Version, path+"/file.ant")
+		}
+		file = m.Main
+	}
+	full := filepath.Join(p.Dir, filepath.FromSlash(file))
+	if info, err := os.Lstat(full); err != nil || !info.Mode().IsRegular() {
+		return "", nil, missing("cannot import %q: %s %s holds no file %s", path, p.Path, p.Version, file)
+	}
+	return full, p, nil
+}
+
+// at says where another pin was written.
+func at(pin loader.Pin) string {
+	if pin.File == "" {
+		return " in an input before"
+	}
+	return fmt.Sprintf(" in %s:%d", pin.File, pin.Pos.Line)
+}
+
+// version finds the tree of the version that a requirement gets: that of its lock line, or the
+// one that was selected.
+func (r *resolver) version(req pkg.Requirement, pinned bool, path string) (*pkg.Package, error) {
+	pr := r.project
+	if pr.lock != nil {
+		line, ok := pr.lock.Find(req.Path, req.Line())
+		switch {
+		case !ok:
+			return nil, outOfDate(pr.lockFile, fmt.Sprintf("it has no line for %s in line %s", req.Path, req.Line()), pr.lockCommand)
+		case pinned && line.Version != req.Version:
+			return nil, outOfDate(pr.lockFile, fmt.Sprintf("it has %s %s, and an import pins %s", req.Path, line.Version, req.Version), pr.lockCommand)
+		case pkg.Compare(line.Version, req.Version) < 0:
+			return nil, outOfDate(pr.lockFile, fmt.Sprintf("it has %s %s, below the %s that is required", req.Path, line.Version, req.Version), pr.lockCommand)
+		}
+		s := r.ps.Store
+		if fault, ok := r.failed[line.Path+"@"+line.Version]; ok {
+			return nil, fault
+		}
+		if !s.Has(line.Path, line.Version, line.Hash) {
+			if _, err := s.Fetch(line.Path, line.Version, line.Hash); err != nil {
+				fault := &loader.Fault{File: pr.about, Msg: fetchError(err, line.Path, line.Version)}
+				if r.failed == nil {
+					r.failed = map[string]*loader.Fault{}
+				}
+				r.failed[line.Path+"@"+line.Version] = fault
+				return nil, fault
+			}
+		}
+		return s.Open(line.Path, line.Version, line.Hash), nil
+	}
+	sel, ok := pr.selection[req.Path+" "+req.Line()]
+	if !ok {
+		return nil, &loader.Fault{File: pr.about, Msg: fmt.Sprintf("%s was not selected in line %s", req.Path, req.Line())}
+	}
+	if pinned && sel.pkg.Version != req.Version {
+		// A pin is exact: the script runs the version it writes.
+		by := sel.by
+		if by == "" {
+			by = "another import of the program"
+		}
+		return nil, &loader.ImportError{Code: codes.Import,
+			Msg: fmt.Sprintf("cannot import %q: %s requires %s %s: write @%s", path, by, req.Path, sel.pkg.Version, sel.pkg.Version)}
+	}
+	return sel.pkg, nil
+}
+
+// fetchError is the message for a version that could not be had.
+func fetchError(err error, path, version string) string {
+	if errors.Is(err, store.ErrOffline) {
+		return fmt.Sprintf("%s %s is not in the store of packages, and nothing is fetched here: run ant check, which fetches it", path, version)
+	}
+	return err.Error()
+}
+
+// reason is an error of the file system without the path, which the message has already.
+func reason(err error) string {
+	var pe *os.PathError
+	if errors.As(err, &pe) {
+		return pe.Err.Error()
+	}
+	return err.Error()
+}
+
+// trees gives selection the tree of each version it reads: one that the store holds, or one
+// that is fetched (section 6, the hash of a lock line).
+type trees struct {
+	ps *Packages
+	// known is the hash of each version that a lock names, by path@version: such a version
+	// keeps its hash, and the store has to hold that tree or the fetch has to bring it.
+	known map[string]string
+	// ask is set by the commands that write a lock: when the store holds several trees of a
+	// version, its tag has moved, and they fetch it again and warn. A program that loads does
+	// not load then, and its message names command, which asks the server.
+	ask     bool
+	command string
+	warn    io.Writer
+	got     map[pkg.Requirement]*pkg.Package
+}
+
+func (t *trees) tree(path, version string) (*pkg.Package, error) {
+	req := pkg.Requirement{Path: path, Version: version}
+	if p, ok := t.got[req]; ok {
+		return p, nil
+	}
+	s := t.ps.Store
+	var p *pkg.Package
+	var err error
+	if hash, ok := t.known[req.String()]; ok {
+		if s.Has(path, version, hash) {
+			p = s.Open(path, version, hash)
+		} else {
+			p, err = s.Fetch(path, version, hash)
+		}
+	} else {
+		switch hashes := s.Trees(path, version); {
+		case len(hashes) == 1:
+			p = s.Open(path, version, hashes[0])
+		case len(hashes) == 0:
+			p, err = s.Fetch(path, version, "")
+		case !t.ask:
+			msg := fmt.Sprintf("the store of packages holds %d trees of %s %s, since its tag was moved", len(hashes), path, version)
+			if t.command != "" {
+				msg += fmt.Sprintf(": run %s, which asks the server and writes a lock that says which is meant", t.command)
+			}
+			return nil, errors.New(msg)
+		default:
+			if p, err = s.Fetch(path, version, ""); err == nil && t.warn != nil {
+				fmt.Fprintf(t.warn, "ant: warning: the tag of %s %s was moved: the store holds the trees %s, and the server now serves %s\n",
+					path, version, strings.Join(hashes, " and "), p.Hash)
+			}
+		}
+	}
+	if err != nil {
+		return nil, errors.New(fetchError(err, path, version))
+	}
+	if t.got == nil {
+		t.got = map[pkg.Requirement]*pkg.Package{}
+	}
+	t.got[req] = p
+	return p, nil
+}
+
+// Requirements is the dependencies of a version's ant.json, as selection reads them.
+func (t *trees) Requirements(path, version string) ([]pkg.Requirement, error) {
+	p, err := t.tree(path, version)
+	if err != nil {
+		return nil, err
+	}
+	m, err := t.ps.manifest(p)
+	if err != nil {
+		return nil, err
+	}
+	return m.Requirements(), nil
+}
