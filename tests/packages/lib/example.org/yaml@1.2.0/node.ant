@@ -1,0 +1,5 @@
+//! Another file of the package, which a program imports as "yaml/node.ant".
+
+export type Node = { text: string }
+
+export func Node.show(n: Node): string { "<${n.text}>" }

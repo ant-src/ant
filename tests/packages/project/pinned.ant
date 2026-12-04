@@ -1,7 +1,7 @@
 // spec: packages 4 Scripts
 // In a program with a project file a pinned path is an error, whose message names the
 // ant.json that was found and ant add.
-import "example.test/yaml@1.4.0" Yaml
+import "example.org/yaml@1.4.0" Yaml
 
 println(Yaml.version())
 

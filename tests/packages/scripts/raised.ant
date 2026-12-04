@@ -1,12 +1,12 @@
 // spec: packages 4 Scripts; packages 5 Loading a program
 // When a package of the program requires a higher version of a pinned line, the script does
 // not load. The error is at the import that writes the pin and names the version to write.
-import "example.test/httpx@0.4.1" Httpx
-import "example.test/yaml@1.2.0" Yaml
+import "example.org/httpx@0.4.1" Httpx
+import "example.org/yaml@1.2.0" Yaml
 
 println("${Yaml.version()} ${Httpx.yaml()}")
 
 // expect
 // exit: 2
 // err: raised.ant:5:
-// err: example.test/httpx 0.4.1 requires example.test/yaml 1.4.0: write @1.4.0
+// err: example.org/httpx 0.4.1 requires example.org/yaml 1.4.0: write @1.4.0

@@ -1,0 +1,3 @@
+//! A package for test files: a project lists it under devDependencies.
+
+export func same(got: string, want: string): bool { got == want }

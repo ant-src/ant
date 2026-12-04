@@ -1,0 +1,22 @@
+//! Version 1.2.0 of example.org/yaml, a package of the tests: its main file.
+
+import "./node.ant" { Node }
+
+var calls = 0
+
+export func version(): string { "1.2.0" }
+
+// next counts the calls this instance of the module has had.
+export func next(): int {
+  calls += 1
+  calls
+}
+
+export func parse(text: string): Node {
+  if text == "" {
+    panic("nothing to parse")
+  }
+  Node{ text: text }
+}
+
+func secret(): int { 42 }

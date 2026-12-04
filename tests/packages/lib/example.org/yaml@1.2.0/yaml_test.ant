@@ -1,0 +1,9 @@
+// A test file of the package: only a test file of this package imports it.
+
+import "./yaml.ant" Yaml
+
+export func parsed(): string { Yaml.parse("x").text }
+
+test "parse" {
+  assert(parsed() == "x")
+}

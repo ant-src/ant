@@ -1,6 +1,6 @@
 // spec: packages 4 Scripts
 // Two pins of one path and line must agree, across the files of the program too.
-import "example.test/yaml@1.2.0" Yaml
+import "example.org/yaml@1.2.0" Yaml
 import "./lib/config.ant" Config
 
 println("${Yaml.version()} ${Config.version()}")

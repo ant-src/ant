@@ -14,8 +14,8 @@ if r is Err {
 println(Httpx.fail().text)
 
 // expect
-// out: parse example.test/yaml@1.4.0/yaml.ant:17
-// out: fail example.test/httpx@0.4.1/httpx.ant:16
+// out: parse example.org/yaml@1.4.0/yaml.ant:17
+// out: fail example.org/httpx@0.4.1/httpx.ant:16
 // exit: 1
 // err: panic: nothing to parse
-// err: example.test/yaml@1.4.0/yaml.ant:17:
+// err: example.org/yaml@1.4.0/yaml.ant:17:

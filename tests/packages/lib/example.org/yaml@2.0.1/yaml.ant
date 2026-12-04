@@ -1,0 +1,14 @@
+//! Version 2.0.1 of example.org/yaml: another line, so another package beside line 1.
+
+import "./node.ant" { Node }
+
+var calls = 0
+
+export func version(): string { "2.0.1" }
+
+export func next(): int {
+  calls += 1
+  calls
+}
+
+export func parse(text: string): Node { Node{ text: text } }

@@ -1,7 +1,7 @@
 // spec: packages 2 Versions and selection; packages 4 Scripts
 // Two lines of one package are two packages, so a script may pin one version of each.
-import "example.test/yaml@1.4.0" Yaml
-import "example.test/yaml@2.0.1" Yaml2
+import "example.org/yaml@1.4.0" Yaml
+import "example.org/yaml@2.0.1" Yaml2
 
 println("${Yaml.version()} ${Yaml2.version()}")
 

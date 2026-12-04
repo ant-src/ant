@@ -1,0 +1,17 @@
+//! A package that requires example.org/yaml 1.4.0 and names it y in its own ant.json.
+
+import "y" Y
+import "y/node.ant" { Node }
+import "./internal/header.ant" { header }
+
+export func yaml(): string { Y.version() }
+
+export func next(): int { Y.next() }
+
+export func body(text: string): Node { Y.parse(text) }
+
+export func get(url: string): string { "${header()} ${url}" }
+
+export func fail(): Node {
+  Y.parse("")
+}

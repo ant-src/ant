@@ -1,0 +1,3 @@
+//! The node of line 2, a type of its own though it is written as in line 1.
+
+export type Node = { text: string }

@@ -1,0 +1,10 @@
+{
+  "main": "httpx.ant",
+  "dependencies": {
+    "y": "example.org/yaml@1.4.0"
+  },
+  "devDependencies": {
+    "absent": "example.org/absent@1.0.0"
+  },
+  "license": "a field a later ant may read, which this one ignores in a dependency"
+}

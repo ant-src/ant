@@ -1,10 +1,10 @@
 {
   "dependencies": {
-    "httpx": "example.test/httpx@0.4.1",
-    "yaml": "example.test/yaml@1.2.0",
-    "yaml2": "example.test/yaml@2.0.1"
+    "httpx": "example.org/httpx@0.4.1",
+    "yaml": "example.org/yaml@1.2.0",
+    "yaml2": "example.org/yaml@2.0.1"
   },
   "devDependencies": {
-    "golden": "example.test/golden@0.3.0"
+    "golden": "example.org/golden@0.3.0"
   }
 }
