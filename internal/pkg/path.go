@@ -101,11 +101,12 @@ func IsName(s string) bool {
 func isLetter(c byte) bool { return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' }
 
 // CheckFile reports why s is not a file of a package: a path from the package root whose
-// segments are joined by / and are none of them empty, . or .. (packages.md section 1).
+// segments are joined by / and are none of them empty, . or .., with no \ or : in it, which
+// Windows reads as parts of a path (packages.md section 1).
 func CheckFile(s string) error {
 	for _, seg := range strings.Split(s, "/") {
-		if seg == "" || seg == "." || seg == ".." {
-			return fmt.Errorf("%q is not a file of a package: a path from the package root has no empty segment, . or ..", s)
+		if seg == "" || seg == "." || seg == ".." || strings.ContainsAny(seg, `\:`) {
+			return fmt.Errorf("%q is not a file of a package: a path from the package root has no empty segment, ., .., \\ or :", s)
 		}
 	}
 	return nil

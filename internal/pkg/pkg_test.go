@@ -99,7 +99,7 @@ func TestNamesAndFiles(t *testing.T) {
 			t.Errorf("CheckFile(%q) = %v", f, err)
 		}
 	}
-	for _, f := range []string{"", "/a.ant", "a//b.ant", "./a.ant", "a/../b.ant", "a/", ".."} {
+	for _, f := range []string{"", "/a.ant", "a//b.ant", "./a.ant", "a/../b.ant", "a/", "..", `..\..\a.ant`, `a\b.ant`, "C:a.ant", "a/b:c.ant"} {
 		if err := CheckFile(f); err == nil {
 			t.Errorf("CheckFile(%q) = nil, want an error", f)
 		}
@@ -211,6 +211,7 @@ func TestManifestErrors(t *testing.T) {
 	}
 	bad := []string{
 		``, `[]`, `"x"`, `{} {}`, `{"main": 1}`, `{"main": "../a.ant"}`, `{"main": "a.ant", "main": "b.ant"}`,
+		`{"main": "..\\..\\a.ant"}`, `{"bin": {"x": "C:x.ant"}}`,
 		`{"bin": []}`, `{"bin": {"a.b": "x.ant"}}`, `{"bin": {"a": 1}}`, `{"bin": {"a": "/x.ant"}}`,
 		`{"dependencies": {"a": "x.test/a"}}`, `{"dependencies": {"a": "x.test/a@1.2"}}`, `{"dependencies": {"a": "a@1.2.0"}}`,
 		`{"dependencies": {"a.b": "x.test/a@1.2.0"}}`, `{"dependencies": {"a": "x.test/a@1.2.0", "a": "x.test/a@1.3.0"}}`,
@@ -326,6 +327,7 @@ func TestLock(t *testing.T) {
 	}
 	for _, text := range []string{
 		"", "x.test/a 1.0.0 " + h1 + "\n", "# ant lock v0\n", "# ant lock vx\n", "# ant lock v1\n# other\n",
+		"# ant lock v+1\n", "# ant lock v01\n", "# ant lock v\n", "# ant lock v1 \n", "# ant lock v1\nx.test/a 1.0.0 " + h1 + "\n# ant lock v1\n",
 		"# ant lock v1\n# requires abc\n", "# ant lock v1\nx.test/a 1.0.0\n", "# ant lock v1\nx.test/a  1.0.0 " + h1 + "\n",
 		"# ant lock v1\nx.test/a 1.0 " + h1 + "\n", "# ant lock v1\nx.test/a 1.0.0 h1:abc\n", "# ant lock v1\nx.test/a 1.0.0 " + h1[3:] + "\n",
 		"# ant lock v1\n<<<<<<< HEAD\nx.test/a 1.0.0 " + h1 + "\n=======\n>>>>>>> other\n", "# ant lock v1\nsqlite 1 builtin\n",
@@ -334,8 +336,10 @@ func TestLock(t *testing.T) {
 			t.Errorf("ParseLock(%q) = nil, want it malformed", text)
 		}
 	}
-	if _, err := ParseLock([]byte("# ant lock v2\n")); err == nil || !strings.Contains(err.Error(), "newer ant") {
-		t.Errorf("a lock of a higher format: %v", err)
+	for _, v := range []string{"2", "10", "99999999999999999999999"} {
+		if _, err := ParseLock([]byte("# ant lock v" + v + "\n")); err == nil || !strings.Contains(err.Error(), "format v"+v+", which a newer ant reads") {
+			t.Errorf("a lock of the higher format %s: %v", v, err)
+		}
 	}
 }
 

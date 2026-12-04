@@ -52,13 +52,14 @@ func ParseLock(data []byte) (*Lock, error) {
 		malformed := func(why string) error {
 			return fmt.Errorf("line %d is malformed: %s", n+1, why)
 		}
-		if strings.HasPrefix(line, lockHeader) {
-			v, err := strconv.Atoi(line[len(lockHeader):])
-			if err != nil || v < 1 {
-				return nil, malformed("the first line is \"# ant lock v1\"")
+		if v, ok := strings.CutPrefix(line, lockHeader); ok {
+			// The number as it is written: digits, with no sign and no zero before them. Any but
+			// this ant's own is a higher one, however long.
+			if header || v == "" || v[0] == '0' || strings.Trim(v, "0123456789") != "" {
+				return nil, malformed("the first line is \"# ant lock v1\", and no other line starts as it does")
 			}
-			if v > lockFormat {
-				return nil, fmt.Errorf("it is written in format v%d, which a newer ant reads: this ant reads v%d", v, lockFormat)
+			if v != strconv.Itoa(lockFormat) {
+				return nil, fmt.Errorf("it is written in format v%s, which a newer ant reads: this ant reads v%d", v, lockFormat)
 			}
 			header = true
 			continue

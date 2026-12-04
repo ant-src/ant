@@ -43,9 +43,11 @@ func ParseImport(s string) (Import, error) {
 		return Import{Form: Relative}, nil
 	case s == "":
 		return Import{}, &FormError{Msg: "an import path is empty"}
-	case first == "" || strings.ContainsAny(s, `\:`):
+	case first == "" || s[0] == '\\' || len(s) > 1 && isLetter(s[0]) && s[1] == ':':
 		return Import{}, &FormError{Msg: fmt.Sprintf(
 			"cannot import %q: a file is imported by a path relative to the importing file, from ./ or ../, and not by an absolute one", s)}
+	case strings.ContainsAny(s, `\:`):
+		return Import{}, &FormError{Msg: fmt.Sprintf("cannot import %q: an import path has / between its segments, and no \\ or :", s)}
 	case IsName(first):
 		if more {
 			if err := CheckFile(rest); err != nil {
