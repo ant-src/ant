@@ -28,7 +28,7 @@ func withToken[T](t: Reflect.Type[T], v: T): T {
 var l: Config = withToken(type(Config), config)
 var m = withToken(type(int | null), 42)       // the token fixes T as int | null, and 42 is checked against it
 var m2: int = m                               // ERR: cannot use int | null where int is expected
-var m3: int = withToken(type(int | null), 42) // ERR: cannot use Reflect.Type[int | null] where Reflect.Type[int] is expected
+var m3: int = withToken(type(int | null), 42) // ERR: cannot use int | null where int is expected
 var n = withToken(type(Array[int]), [])
 
 func shape(t: Reflect.ErasedType): string {

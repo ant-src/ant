@@ -229,7 +229,7 @@ compile error:
 ```ant
 let box = Reflect.valueOf(type(int), 42)
 let n: string = Reflect.to(box, type(int))
-// error: cannot use Reflect.Type[int] where Reflect.Type[string] is expected
+// error: cannot use int where string is expected
 ```
 
 ## See also

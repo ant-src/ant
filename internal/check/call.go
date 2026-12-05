@@ -404,7 +404,7 @@ func (c *Checker) applySig(s *sig, x *ast.Call, sc *scope, expected types.Type, 
 			synthesized = append(synthesized, pendingArg{i, got, a.Value})
 			continue
 		}
-		if types.Mentions(pt, soft) && typedAlone(a.Value, pt) {
+		if types.Mentions(pt, soft) && c.typedAlone(a.Value, sc, pt) {
 			// typed without the expected solution, so that a misfit can solve it instead
 			got := c.synth(a.Value, sc)
 			c.unify(pt, got, subst)
@@ -542,16 +542,45 @@ type pendingArg struct {
 }
 
 // typedAlone reports whether e has the same type whatever is expected of it, so that it can be
-// synthesized: a name or field path that is no function value.
-func typedAlone(e ast.Expr, pt types.Type) bool {
+// synthesized: no function value, and none of the forms checkExpr checks against the expected type,
+// except an if whose branches, or a block whose last expression, are typed alone, and a call that
+// solves nothing from the expected type: one of a function that is not generic, or of a value.
+func (c *Checker) typedAlone(e ast.Expr, sc *scope, pt types.Type) bool {
 	if _, isFunc := types.Expand(pt).(types.Func); isFunc {
 		return false
 	}
-	switch e.(type) {
+	return c.alone(e, sc)
+}
+
+func (c *Checker) alone(e ast.Expr, sc *scope) bool {
+	switch x := e.(type) {
 	case *ast.Ident, *ast.Field:
 		return true
+	case *ast.Lambda, *ast.ArrayLit, *ast.MapLit, *ast.RecordLit, *ast.Select:
+		return false
+	case *ast.Binary:
+		return x.Op != "??"
+	case *ast.If:
+		el, ok := x.Else.(ast.Expr)
+		return ok && c.alone(x.Then, sc) && c.alone(el, sc)
+	case *ast.Block:
+		if len(x.Stmts) == 0 {
+			return false
+		}
+		last, ok := x.Stmts[len(x.Stmts)-1].(ast.Expr)
+		return ok && c.alone(last, sc)
+	case *ast.Call:
+		if x.Optional {
+			return true
+		}
+		if ent := c.entityPath(x.Fn, sc); ent != nil {
+			return ent.kind == entFunc && ent.sig != nil && len(ent.sig.tparams) == 0
+		}
+		// a call through a dot can be a generic function's; any other calls a value
+		_, dot := x.Fn.(*ast.Field)
+		return !dot
 	}
-	return false
+	return true
 }
 
 // argsOverExpected applies the second half of the skip rule (section 4, Inference): when an

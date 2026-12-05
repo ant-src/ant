@@ -23,8 +23,22 @@ func take(q: Array[int]): int | null { if q.isEmpty() { null } else { q.removeAt
 // the argument fits the expected solution, which stays
 let e: Result[void, TransferError] = Result.err(NotFound{ id: 1 })
 
+// any argument typed without the expected type, not only a name: a call of a function that is not
+// generic, an index, an if of such branches, type(T)
+type Wrap[T] = { v: T }
+func keep[T](w: Wrap[T]): T { w.v }
+func wrapped(): Wrap[int] { Wrap{ v: 1 } }
+func pick[T](t: Reflect.Type[T], v: T): T { v }
+let ws = [wrapped()]
+let b: int | string = keep(wrapped())
+let c: int | string = keep(ws[0])
+let d: int | string = keep(if ints.isEmpty() { wrapped() } else { ws[0] })
+let g: int | string = pick(type(int), 1)
+func toValue(x: Reflect.Value): int | null { Reflect.to(x, type(int)) }
+
 // the arguments' solution does not fit the expected type
 let s: string = Result.unwrap(r) // ERR: cannot use Result[int, Error] where Result[string,
 let t: string = r.unwrap()       // ERR: cannot use Result[int, Error] where Result[string,
 let u: string = first(ints)      // ERR: cannot use int where string is expected
 let v: string = ints.removeAt(0) // ERR: cannot use int where string is expected
+let w: string = keep(wrapped())  // ERR: cannot use int where string is expected
