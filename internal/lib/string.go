@@ -265,10 +265,28 @@ func init() {
 				return stringArg(g, who, a[0]) == ""
 			}),
 			fn("String.slice", "s, from, to", func(g *interp.Goroutine, who string, a []value.Value) value.Value {
-				rs := []rune(stringArg(g, who, a[0]))
+				s := stringArg(g, who, a[0])
 				from, to := intArg(g, who, a[1]), intArg(g, who, a[2])
-				sliceBounds(g, who, from, to, len(rs))
-				return string(rs[from:to])
+				if from < 0 || from > to {
+					sliceBounds(g, who, from, to, utf8.RuneCountInString(s))
+				}
+				// Walk the code points only up to to, noting the byte offsets of from and to.
+				var i, bfrom int
+				var n int64
+				for ; n < to && i < len(s); n++ {
+					if n == from {
+						bfrom = i
+					}
+					_, w := utf8.DecodeRuneInString(s[i:])
+					i += w
+				}
+				if n < to {
+					sliceBounds(g, who, from, to, int(n))
+				}
+				if from == to {
+					return ""
+				}
+				return s[bfrom:i]
 			}),
 			fn("String.concat", "parts", func(g *interp.Goroutine, who string, a []value.Value) value.Value {
 				return strings.Join(stringsArg(g, who, a[0]), "")
