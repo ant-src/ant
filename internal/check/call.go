@@ -542,33 +542,20 @@ type pendingArg struct {
 }
 
 // typedAlone reports whether e has the same type whatever is expected of it, so that it can be
-// synthesized: no function value, and none of the forms checkExpr checks against the expected type,
-// except an if whose branches, or a block whose last expression, are typed alone, and a call that
-// solves nothing from the expected type: one of a function that is not generic, or of a value.
+// synthesized: no function value, and none of the forms checkExpr checks against the expected type
+// except a call that solves nothing from it, one of a function that is not generic or of a value.
+// An if is not typed alone even when its branches are: synthesized, its branches must join, and
+// two that each fit the expected type, such as Wrap[int] and Wrap[string] under an interface, may
+// not form a union.
 func (c *Checker) typedAlone(e ast.Expr, sc *scope, pt types.Type) bool {
 	if _, isFunc := types.Expand(pt).(types.Func); isFunc {
 		return false
 	}
-	return c.alone(e, sc)
-}
-
-func (c *Checker) alone(e ast.Expr, sc *scope) bool {
 	switch x := e.(type) {
-	case *ast.Ident, *ast.Field:
-		return true
-	case *ast.Lambda, *ast.ArrayLit, *ast.MapLit, *ast.RecordLit, *ast.Select:
+	case *ast.Lambda, *ast.ArrayLit, *ast.MapLit, *ast.RecordLit, *ast.If, *ast.Select, *ast.Block:
 		return false
 	case *ast.Binary:
 		return x.Op != "??"
-	case *ast.If:
-		el, ok := x.Else.(ast.Expr)
-		return ok && c.alone(x.Then, sc) && c.alone(el, sc)
-	case *ast.Block:
-		if len(x.Stmts) == 0 {
-			return false
-		}
-		last, ok := x.Stmts[len(x.Stmts)-1].(ast.Expr)
-		return ok && c.alone(last, sc)
 	case *ast.Call:
 		if x.Optional {
 			return true

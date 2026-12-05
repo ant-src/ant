@@ -24,7 +24,7 @@ func take(q: Array[int]): int | null { if q.isEmpty() { null } else { q.removeAt
 let e: Result[void, TransferError] = Result.err(NotFound{ id: 1 })
 
 // any argument typed without the expected type, not only a name: a call of a function that is not
-// generic, an index, an if of such branches, type(T)
+// generic, an index, type(T)
 type Wrap[T] = { v: T }
 func keep[T](w: Wrap[T]): T { w.v }
 func wrapped(): Wrap[int] { Wrap{ v: 1 } }
@@ -32,9 +32,17 @@ func pick[T](t: Reflect.Type[T], v: T): T { v }
 let ws = [wrapped()]
 let b: int | string = keep(wrapped())
 let c: int | string = keep(ws[0])
-let d: int | string = keep(if ints.isEmpty() { wrapped() } else { ws[0] })
+let d: int | string = wrapped() | keep()
 let g: int | string = pick(type(int), 1)
 func toValue(x: Reflect.Value): int | null { Reflect.to(x, type(int)) }
+
+// an if is checked against the expected solution: its branches fit Sized, though they form no union
+interface Sized {
+  size(s: Self): int
+}
+func Wrap.size[T](w: Wrap[T]): int { 1 }
+func id[T](x: T): T { x }
+func sized(c: bool): Sized { id(if c { wrapped() } else { Wrap{ v: "a" } }) }
 
 // the arguments' solution does not fit the expected type
 let s: string = Result.unwrap(r) // ERR: cannot use Result[int, Error] where Result[string,
