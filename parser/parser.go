@@ -78,7 +78,10 @@ func (p *parser) declarations() bool { return p.mode == Declarations }
 // Error is a syntax error. Incomplete is set when the input ended too early, which a REPL
 // uses to keep reading.
 type Error struct {
-	Pos        ast.Pos
+	Pos ast.Pos
+	// End is where the source the error is about ends, when it names more than one token;
+	// else it is zero, and the span is the token at Pos.
+	End        ast.Pos
 	Msg        string
 	Incomplete bool
 	// Help says how to fix the error, when the message does not.
@@ -340,6 +343,15 @@ func (p *parser) failHelp(pos token.Pos, help, format string, args ...any) {
 		panic(bail{})
 	}
 	panic(e)
+}
+
+// softSpan is soft for an error about the source from pos to end, such as a whole expression.
+func (p *parser) softSpan(pos, end ast.Pos, format string, args ...any) {
+	e := &Error{Pos: pos, End: end, Msg: fmt.Sprintf(format, args...)}
+	if !p.recovering {
+		panic(e)
+	}
+	p.record(e)
 }
 
 // soft reports an error the parser can go on from when recovering, and returns true so that
@@ -1496,7 +1508,6 @@ func (p *parser) typedLiteral(t ast.Type, e ast.Expr) ast.Expr {
 	if u, ok := e.(*ast.Unary); ok && u.Op == "-" {
 		lit, neg = u.X, true
 	}
-	at := token.Pos{Line: e.Position().Line, Col: e.Position().Col}
 	switch x := lit.(type) {
 	case *ast.IntLit:
 		if kind == value.KindInt64 {
@@ -1509,9 +1520,9 @@ func (p *parser) typedLiteral(t ast.Type, e ast.Expr) ast.Expr {
 		typed, ok := typedInt(kind, v)
 		if !ok {
 			if kind.IsFloat() {
-				p.soft(at, "%s does not hold %d exactly", kind, v)
+				p.softSpan(e.Position(), x.End, "%s does not hold %d exactly", kind, v)
 			} else {
-				p.soft(at, "%d does not fit %s", v, kind)
+				p.softSpan(e.Position(), x.End, "%d does not fit %s", v, kind)
 			}
 			return e
 		}
@@ -1526,7 +1537,7 @@ func (p *parser) typedLiteral(t ast.Type, e ast.Expr) ast.Expr {
 		}
 		f := float32(v)
 		if math.IsInf(float64(f), 0) || f == 0 && v != 0 {
-			p.soft(at, "%s is out of range for float32", strings.Replace(strconv.FormatFloat(v, 'g', -1, 64), "e+", "e", 1))
+			p.softSpan(e.Position(), x.End, "%s is out of range for float32", strings.Replace(strconv.FormatFloat(v, 'g', -1, 64), "e+", "e", 1))
 			return e
 		}
 		return &ast.FloatLit{Pos: e.Position(), End: x.End, Value: v, Typed: f}

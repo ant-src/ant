@@ -652,3 +652,26 @@ func TestDeclarationFile(t *testing.T) {
 		t.Errorf("a module with a shebang line: %v", errs[0])
 	}
 }
+
+// TestTypedLiteralSpan checks that a typed literal the type does not hold is reported over the
+// whole literal, its minus included (section 4, Inference), in both parsing modes.
+func TestTypedLiteralSpan(t *testing.T) {
+	for _, c := range []struct {
+		src      string
+		pos, end ast.Pos
+	}{
+		{"let b: int8 = -129\n", ast.Pos{Line: 1, Col: 15}, ast.Pos{Line: 1, Col: 19}},
+		{"let f: float32 = -1e39\n", ast.Pos{Line: 1, Col: 18}, ast.Pos{Line: 1, Col: 23}},
+		{"func f(n: byte = 300) {}\n", ast.Pos{Line: 1, Col: 18}, ast.Pos{Line: 1, Col: 21}},
+	} {
+		_, err := Parse("t.ant", c.src, Program)
+		pe, ok := err.(*Error)
+		if !ok || pe.Pos != c.pos || pe.End != c.end {
+			t.Errorf("Parse(%q): %#v, want an error at %v to %v", c.src, err, c.pos, c.end)
+		}
+		_, _, errs := ParseRecover("t.ant", c.src)
+		if len(errs) != 1 || errs[0].Pos != c.pos || errs[0].End != c.end {
+			t.Errorf("ParseRecover(%q): %v, want one error at %v to %v", c.src, errs, c.pos, c.end)
+		}
+	}
+}

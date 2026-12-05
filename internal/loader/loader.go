@@ -351,7 +351,7 @@ func (l *loader) declare(root string) {
 			var errs []*parser.Error
 			d.File, d.Layout, errs = parser.ParseRecover(display, src)
 			for _, pe := range errs {
-				l.diags = append(l.diags, Diagnostic{Path: display, Pos: pe.Pos, Msg: pe.Msg, Code: codes.Syntax, Help: pe.Help})
+				l.diags = append(l.diags, Diagnostic{Path: display, Pos: pe.Pos, End: pe.End, Msg: pe.Msg, Code: codes.Syntax, Help: pe.Help})
 			}
 		} else {
 			f, err := parser.Parse(display, src, parser.Declarations)
@@ -359,7 +359,7 @@ func (l *loader) declare(root string) {
 				// A program runs whatever state the files beside it are in, and a host that
 				// provides the names never needed the file: the checker reports the error.
 				pe := err.(*parser.Error)
-				d.Err = &Diagnostic{Path: display, Pos: pe.Pos, Msg: pe.Msg, Code: codes.Syntax, Help: pe.Help}
+				d.Err = &Diagnostic{Path: display, Pos: pe.Pos, End: pe.End, Msg: pe.Msg, Code: codes.Syntax, Help: pe.Help}
 				d.File = &ast.File{Path: display, Declarations: true}
 				l.declared = append(l.declared, d)
 				continue
@@ -571,14 +571,14 @@ func (l *loader) visit(key, display, raw, written string, at Diagnostic, root bo
 		f, layout, errs = parser.ParseRecover(display, src)
 		recovered = len(errs) > 0
 		for _, pe := range errs {
-			l.diags = append(l.diags, Diagnostic{Path: display, Pos: pe.Pos, Msg: pe.Msg, Code: codes.Syntax, Help: pe.Help})
+			l.diags = append(l.diags, Diagnostic{Path: display, Pos: pe.Pos, End: pe.End, Msg: pe.Msg, Code: codes.Syntax, Help: pe.Help})
 		}
 	} else {
 		var err error
 		f, err = parser.Parse(display, src, mode)
 		if err != nil {
 			pe := err.(*parser.Error)
-			l.diags = append(l.diags, Diagnostic{Path: display, Pos: pe.Pos, Msg: pe.Msg, Code: codes.Syntax, Help: pe.Help})
+			l.diags = append(l.diags, Diagnostic{Path: display, Pos: pe.Pos, End: pe.End, Msg: pe.Msg, Code: codes.Syntax, Help: pe.Help})
 			l.state[key] = 3
 			return nil
 		}
