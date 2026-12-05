@@ -8,18 +8,18 @@ type Server = { port: uint16 }
 func wait(retries: uint8) {}
 func small(): byte { 1 } // ERR: cannot use int where byte is expected
 
-let n: int8 = 1.5           // ERR: cannot use float64 where int8 is expected
-let u: uint8 | null = 1     // ERR: cannot use int where byte | null is expected
-let p: Port = 8080          // ERR: cannot use int where Port is expected
-let sum: byte = 1 + 2       // ERR: cannot use int where byte is expected
+let n: int8 = 1.5       // ERR: cannot use float64 where int8 is expected
+let u: uint8 | null = 1 // ERR: cannot use int where byte | null is expected
+let p: Port = 8080      // ERR: cannot use int where Port is expected
+let sum: byte = 1 + 2   // ERR: cannot use int where byte is expected
 var b: byte = 0
-b = 1                       // ERR: cannot use int where byte is expected
-wait(3)                     // ERR: cannot use int where byte is expected
-let s = Server{ port: 80 }  // ERR: cannot use int where uint16 is expected
-let xs: Array[byte] = [1]   // ERR: cannot use int where byte is expected
+b = 1                      // ERR: cannot use int where byte is expected
+wait(3)                    // ERR: cannot use int where byte is expected
+let s = Server{ port: 80 } // ERR: cannot use int where uint16 is expected
+let xs: Array[byte] = [1]  // ERR: cannot use int where byte is expected
 let ok: byte = byte(255)
-let over = byte(256)        // ERR: this conversion always panics: 256 out of range for byte
-let under = uint32(-1)      // ERR: this conversion always panics: -1 out of range for uint32
-let frac = int(2.5)         // ERR: this conversion always panics: 2.5 has a fraction
+let over = byte(256)   // ERR: this conversion always panics: 256 out of range for byte
+let under = uint32(-1) // ERR: this conversion always panics: -1 out of range for uint32
+let frac = int(2.5)    // ERR: this conversion always panics: 2.5 has a fraction
 let rounds = float32(16777217)
 println([n, u, p, sum, b, s, xs, ok, over, under, frac, rounds])
