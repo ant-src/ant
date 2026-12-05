@@ -216,9 +216,41 @@ func (c *Checker) conversion(ent *entity, x *ast.Call, sc *scope) types.Type {
 				return result
 			}
 			c.errorIn(codes.Conversion, x, "%s converts a number or a named primitive type over a number, got %s", name, types.String(t))
+		} else if v, isLit := numberLiteral(x.Args[0].Value); isLit && ent.conversion.IsInteger() {
+			if _, err := value.Convert(ent.conversion, v); err != nil {
+				c.errorIn(codes.Conversion, x, "this conversion always panics: %s", err)
+			}
 		}
 	}
 	return result
+}
+
+// numberLiteral is the value of a number literal, alone or after a unary -, whose conversion
+// to an integer kind the checker carries out (section 4, Primitives).
+func numberLiteral(e ast.Expr) (value.Value, bool) {
+	neg := false
+	if u, ok := e.(*ast.Unary); ok && u.Op == "-" {
+		e, neg = u.X, true
+	}
+	switch x := e.(type) {
+	case *ast.IntLit:
+		if x.Typed != nil {
+			return nil, false
+		}
+		if neg {
+			return -x.Value, true
+		}
+		return x.Value, true
+	case *ast.FloatLit:
+		if x.Typed != nil {
+			return nil, false
+		}
+		if neg {
+			return -x.Value, true
+		}
+		return x.Value, true
+	}
+	return nil, false
 }
 
 // length checks len: one positional argument that has a size (section 11, Prelude).

@@ -1,0 +1,45 @@
+// spec: 4 Inference; 2 Literals; 4 Field defaults; 6 Calling
+// A number literal that initializes an annotated let or var, a field default, or a parameter
+// default takes the numeric type written beside it, under ant run as under ant check: an
+// integer literal any numeric type, a float literal a float type, after a unary - or in
+// parentheses too.
+type Deploy = {
+  replicas: uint16 = 1,
+  ratio: float32 = 0.5,
+  timeoutSeconds: float64 = 30,
+  low: int8 = -128,
+}
+
+func wait(retries: uint8 = 3): uint8 { retries + byte(1) }
+
+let mask: byte = 0xFF
+var big: uint64 = 9223372036854775807
+let neg: float32 = -1.5
+let wide: int32 = (-2147483648)
+let exact: float32 = 16777216
+let d = Deploy{}
+
+println(d)
+println(wait())
+println(mask == byte(255))
+println(big == uint64(9223372036854775807))
+println(neg == float32(-1.5))
+println(wide == int32(-2147483648))
+println(exact == float32(16777216.0))
+println(d.replicas + uint16(1) == uint16(2))
+println(d.ratio * float32(2.0) == float32(1.0))
+println(d.timeoutSeconds / 4.0)
+println(d.low)
+
+// expect
+// out: Deploy{ replicas: 1, ratio: 0.5, timeoutSeconds: 30.0, low: -128 }
+// out: 4
+// out: true
+// out: true
+// out: true
+// out: true
+// out: true
+// out: true
+// out: true
+// out: 7.5
+// out: -128

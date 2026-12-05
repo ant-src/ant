@@ -317,15 +317,22 @@ type (
 		Name string
 		Ref  Ref
 	}
+	// IntLit is an integer literal. Typed is set when the literal takes the numeric type its
+	// declaration writes (section 4, Inference): the literal's value at that type, converted
+	// by the parser, which then also folds a unary - into Value and Pos. Otherwise it is nil
+	// and the literal is an int.
 	IntLit struct {
 		Pos   Pos
 		End   Pos
 		Value int64
+		Typed value.Value
 	}
+	// FloatLit is a float literal; Typed is as for IntLit, and nil for a float64.
 	FloatLit struct {
 		Pos   Pos
 		End   Pos
 		Value float64
+		Typed value.Value
 	}
 	StringLit struct {
 		Pos   Pos

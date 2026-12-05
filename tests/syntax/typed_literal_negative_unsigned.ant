@@ -1,0 +1,6 @@
+// spec: 4 Inference
+func wait(retries: uint8 = -1) {}
+
+// expect
+// exit: 2
+// err: -1 does not fit byte

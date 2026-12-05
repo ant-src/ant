@@ -302,8 +302,14 @@ func (c *Checker) synthExpr(e ast.Expr, sc *scope) types.Type {
 	case *ast.Ident:
 		return c.ident(x, sc)
 	case *ast.IntLit:
+		if x.Typed != nil {
+			return types.Prim{Kind: value.KindOf(x.Typed)}
+		}
 		return types.IntType
 	case *ast.FloatLit:
+		if x.Typed != nil {
+			return types.Prim{Kind: value.KindOf(x.Typed)}
+		}
 		return types.Float64Type
 	case *ast.StringLit:
 		return types.StringType

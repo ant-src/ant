@@ -129,8 +129,14 @@ func (g *Goroutine) eval(e ast.Expr, env *Env) (value.Value, ctl) {
 	case *ast.Ident:
 		return g.ident(e, env), ctlNone
 	case *ast.IntLit:
+		if e.Typed != nil {
+			return e.Typed, ctlNone
+		}
 		return e.Value, ctlNone
 	case *ast.FloatLit:
+		if e.Typed != nil {
+			return e.Typed, ctlNone
+		}
 		return e.Value, ctlNone
 	case *ast.StringLit:
 		return e.Value, ctlNone

@@ -33,7 +33,7 @@ println(Alias)             // ERR: Alias is a type, not a value
 var q: Alias = 1
 var w: Point = Point{ x: 1.0, y: "2" } // ERR: cannot use string where float64 is expected
 println(user.name)
-var small = int8(300)
+var small = int8(300) // ERR: this conversion always panics: 300 out of range for int8
 println(small)
 println(int8(user)) // ERR: int8 converts a number or a named primitive type over a number, got Person
 var count = Meters(1.0)

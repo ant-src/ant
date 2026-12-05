@@ -1,0 +1,6 @@
+// spec: 4 Inference
+type T = { f: float32 = 16777217 }
+
+// expect
+// exit: 2
+// err: float32 does not hold 16777217 exactly

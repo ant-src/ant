@@ -2,7 +2,8 @@
 // panics: conversion
 // A negative integer converted to an unsigned kind panics, as a value out of range (section 12).
 println(uint8(0))
-println(uint8(-1))
+var n = -1
+println(uint8(n))
 
 // expect
 // out: 0

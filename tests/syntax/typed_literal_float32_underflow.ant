@@ -1,0 +1,6 @@
+// spec: 4 Inference
+let f: float32 = 1e-50
+
+// expect
+// exit: 2
+// err: 1e-50 is out of range for float32

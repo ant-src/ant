@@ -4,8 +4,10 @@ package parser
 
 import (
 	"fmt"
+	"math"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -1121,6 +1123,9 @@ func (p *parser) varDecl() *ast.VarDecl {
 	}
 	p.expect("=")
 	d.Init = p.expression()
+	if d.Type != nil {
+		d.Init = p.typedLiteral(d.Type, d.Init)
+	}
 	d.End = p.end()
 	return d
 }
@@ -1345,7 +1350,7 @@ func (p *parser) signature() ([]ast.Param, ast.Type) {
 		if p.at("=") {
 			p.next()
 			p.inDefault++
-			prm.Default = p.expression()
+			prm.Default = p.typedLiteral(prm.Type, p.expression())
 			p.inDefault--
 		}
 		prm.End = p.end()
@@ -1450,7 +1455,7 @@ func (p *parser) recordType(defaults bool) *ast.RecordType {
 				p.fail(p.peek().Pos, "a field default belongs in the record body of a type declaration")
 			}
 			p.next()
-			f.Default = p.fieldDefault()
+			f.Default = p.typedLiteral(f.Type, p.fieldDefault())
 		}
 		f.End = p.end()
 		rt.Fields = append(rt.Fields, f)
@@ -1470,6 +1475,86 @@ func (p *parser) fieldDefault() ast.Expr {
 	p.inDefault, p.curBlock = inDefault, block
 	p.leaveBoundary(saved)
 	return e
+}
+
+// typedLiteral gives a number literal the numeric type its declaration writes (section 4,
+// Inference). e is the initializer of an annotated let or var, a field default, or a parameter
+// default, and t its written type. When e is a number literal, alone or after a unary -, and t
+// is a numeric type name other than the literal's own, the literal becomes one that carries its
+// value at t, with the - folded in. A value t does not hold is a syntax error. The name alone
+// says the type, since no declaration can shadow a prelude name (section 10).
+func (p *parser) typedLiteral(t ast.Type, e ast.Expr) ast.Expr {
+	n, ok := t.(*ast.TypeName)
+	if !ok || len(n.Path) != 1 || len(n.Args) != 0 {
+		return e
+	}
+	kind, ok := value.KindByName(n.Path[0])
+	if !ok || !kind.IsNumber() {
+		return e
+	}
+	lit, neg := e, false
+	if u, ok := e.(*ast.Unary); ok && u.Op == "-" {
+		lit, neg = u.X, true
+	}
+	at := token.Pos{Line: e.Position().Line, Col: e.Position().Col}
+	switch x := lit.(type) {
+	case *ast.IntLit:
+		if kind == value.KindInt64 {
+			return e
+		}
+		v := x.Value
+		if neg {
+			v = -v
+		}
+		typed, ok := typedInt(kind, v)
+		if !ok {
+			if kind.IsFloat() {
+				p.soft(at, "%s does not hold %d exactly", kind, v)
+			} else {
+				p.soft(at, "%d does not fit %s", v, kind)
+			}
+			return e
+		}
+		return &ast.IntLit{Pos: e.Position(), End: x.End, Value: v, Typed: typed}
+	case *ast.FloatLit:
+		if kind != value.KindFloat32 {
+			return e // a float64 already, or an integer type, which the checker rejects
+		}
+		v := x.Value
+		if neg {
+			v = -v
+		}
+		f := float32(v)
+		if math.IsInf(float64(f), 0) || f == 0 && v != 0 {
+			p.soft(at, "%s is out of range for float32", strings.Replace(strconv.FormatFloat(v, 'g', -1, 64), "e+", "e", 1))
+			return e
+		}
+		return &ast.FloatLit{Pos: e.Position(), End: x.End, Value: v, Typed: f}
+	}
+	return e
+}
+
+// typedInt converts an integer literal's value v to kind: exactly, so to an integer kind in its
+// range and to a float kind only when the float holds v.
+func typedInt(kind value.Kind, v int64) (value.Value, bool) {
+	var f float64
+	switch kind {
+	case value.KindFloat32:
+		f = float64(float32(v))
+	case value.KindFloat64:
+		f = float64(v)
+	default:
+		typed, err := value.Convert(kind, v)
+		return typed, err == nil
+	}
+	// 2^63 is the one float in reach that int64 cannot hold
+	if f >= 0x1p63 || int64(f) != v {
+		return nil, false
+	}
+	if kind == value.KindFloat32 {
+		return float32(f), true
+	}
+	return f, true
 }
 
 func (p *parser) funcType() *ast.FuncType {
