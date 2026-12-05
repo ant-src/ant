@@ -206,8 +206,9 @@ let len = 3 // error: len is a prelude name and cannot be redeclared
 A conversion to an integer panics on a fraction. Round first:
 
 ```ant
-int(3.5)             // panic: 3.5 has a fraction, so it does not convert to int
-int(Math.round(3.5)) // 4
+let x = 3.5
+int(x)             // panic: 3.5 has a fraction, so it does not convert to int
+int(Math.round(x)) // 4
 ```
 
 `len` takes only collections, strings, `Bytes`, and channels:

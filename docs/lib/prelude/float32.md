@@ -14,7 +14,8 @@ be a named primitive over a number.
 
 ## Details
 
-- Ant has no `float32` literal. Every float literal is a `float64`; convert it with `float32`.
+- A float literal is a `float64`, except as the whole initializer of a declaration that writes the
+  type, as in `let ratio: float32 = 0.5`. Elsewhere, convert it with `float32`.
 - A value too large for `float32` rounds to an infinity, and one too small rounds to `0.0` or
   `-0.0`, keeping its sign.
 - A `float32` does not mix with a `float64` in arithmetic, comparison, or `==`, and the `Math`
@@ -189,24 +190,19 @@ assert(n != n)
 
 ## Possible issues
 
-A float literal is a `float64`, so it is a compile error where a `float32` is expected:
+A literal takes the type `float32` only as the whole initializer of a declaration that writes it. In
+arithmetic it is a `float64`, and a `float32` and a `float64` do not mix:
 
 ```ant
-let ratio: float32 = 0.5 // error: cannot use float64 where float32 is expected
+let ratio: float32 = 0.5
+let twice = ratio * 2.0 // error: * needs both operands of one type, got float32 and float64
 ```
 
-Convert it:
+Convert the literal:
 
 ```ant
-let ratio: float32 = float32(0.5)
-ratio // 0.5
-```
-
-A `float32` and a `float64` do not mix in arithmetic:
-
-```ant
-let width = float32(1.5)
-println(width * 2.0) // error: * needs both operands of one type, got float32 and float64
+let ratio: float32 = 0.5
+ratio * float32(2.0) // 1.0
 ```
 
 Nor in `==`:

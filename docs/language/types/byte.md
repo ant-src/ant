@@ -8,8 +8,9 @@ element of binary data: indexing `Bytes` or looping over it gives a `byte`.
 ## Details
 
 - `byte` and `uint8` are one type under two names. Ant always shows it as `byte`.
-- An integer literal is always an `int`. A `byte` comes from a conversion, `byte(x)`, which panics
-  when `x` has a fraction or is outside 0 to 255.
+- An integer literal is an `int`, except in a declaration that writes `byte`: `let b: byte = 65`.
+  Elsewhere a `byte` comes from a conversion, `byte(x)`, which panics when `x` has a fraction or is
+  outside 0 to 255.
 - Arithmetic needs two operands of one type, so a `byte` never mixes with an `int` without a
   conversion. A result outside 0 to 255 panics, subtraction below zero included. `Bits.wrapAdd`,
   `Bits.wrapSub`, and `Bits.wrapMul` wrap instead.
@@ -229,16 +230,18 @@ assert(int(Bits.wrapSub(b, a)) == (int(b) - int(a) + 256) % 256)
 
 ## Possible issues
 
-### An integer literal is an `int`
+### A literal is a `byte` only in its declaration
 
-A literal does not become a `byte` from the type around it. Convert it:
+`let b: byte = 65` gives a `byte`: the literal is the whole initializer of a declaration that writes
+the type. Anywhere else a literal is an `int`, even as an element of an `Array[byte]`:
 
 ```ant
-let b: byte = 65 // error: cannot use int where byte is expected
+let xs: Array[byte] = [1, 2] // error: cannot use int where byte is expected
 ```
 
+Convert the elements:
+
 ```ant
-let b: byte = byte(65)
 let xs: Array[byte] = [1, 2].map(byte)
 ```
 
@@ -277,10 +280,14 @@ Bits.or(Bits.shiftLeft(int(hi), 8), int(lo)) // 4660
 ### Conversions out of range panic
 
 ```ant
-byte(256) // panic: 256 out of range for byte
-byte(-1)  // panic: -1 out of range for byte
-byte(1.5) // panic: 1.5 has a fraction, so it does not convert to byte
+let n = 256
+let x = 1.5
+byte(n)  // panic: 256 out of range for byte
+byte(-n) // panic: -256 out of range for byte
+byte(x)  // panic: 1.5 has a fraction, so it does not convert to byte
 ```
+
+With a literal argument, as in `byte(256)`, `ant check` reports the panic before the program runs.
 
 ### A string escape is not a byte
 

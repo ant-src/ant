@@ -120,8 +120,11 @@ Math.toInt(2.5) // null
 A float with a fraction panics instead of rounding:
 
 ```ant
-int(2.5) // panic: 2.5 has a fraction, so it does not convert to int
+let x = 2.5
+int(x) // panic: 2.5 has a fraction, so it does not convert to int
 ```
+
+With a literal argument, as in `int(2.5)`, `ant check` reports the panic before the program runs.
 
 Float arithmetic often leaves a fraction you do not see in the source:
 
@@ -132,8 +135,9 @@ int(0.1 + 0.2) // panic: 0.30000000000000004 has a fraction, so it does not conv
 Values out of range panic, and so do `NaN` and the infinities:
 
 ```ant
+let big = 9.3e18
 int(Math.maxUint64) // panic: 18446744073709551615 out of range for int
-int(9.3e18)         // panic: 9300000000000000000.0 out of range for int
+int(big)            // panic: 9300000000000000000.0 out of range for int
 int(Math.NaN)       // panic: NaN does not convert to int
 int(Math.Infinity)  // panic: Infinity does not convert to int
 ```

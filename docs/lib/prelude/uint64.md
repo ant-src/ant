@@ -14,7 +14,8 @@ infinite; uint64(Math.trunc(x)) truncates. x may also be a named primitive over 
 
 ## Details
 
-- An integer literal is always an `int`, so a `uint64` comes from a conversion, such as
+- An integer literal is an `int`, except as the whole initializer of a declaration that writes the
+  type, as in `let n: uint64 = 42`. Elsewhere a `uint64` comes from a conversion, such as
   `uint64(42)`, or from a function that returns one, such as `String.toUint`.
 - To drop a fraction, round first with `Math.trunc`, `Math.floor`, `Math.ceil`, or `Math.round`.
 - Arithmetic on two `uint64` values stays a `uint64` and panics on overflow, including subtraction
@@ -137,14 +138,18 @@ uint64(Math.floor(9.99)) // 9
 A negative value panics, even `-1`:
 
 ```ant
-uint64(-1)   // panic: -1 out of range for uint64
-uint64(-1.0) // panic: -1.0 out of range for uint64
+let n = -1
+uint64(n)          // panic: -1 out of range for uint64
+uint64(float64(n)) // panic: -1.0 out of range for uint64
 ```
+
+With a literal argument, as in `uint64(-1)`, `ant check` reports the panic before the program runs.
 
 A float with a fraction panics:
 
 ```ant
-uint64(2.5) // panic: 2.5 has a fraction, so it does not convert to uint64
+let x = 2.5
+uint64(x) // panic: 2.5 has a fraction, so it does not convert to uint64
 ```
 
 `NaN` and the infinities have no integer value:

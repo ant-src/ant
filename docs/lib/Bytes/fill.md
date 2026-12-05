@@ -228,7 +228,8 @@ b.fill(0xff) // error: cannot use int where byte is expected
 Convert it with `byte(...)`, which panics for a value outside `0 ..= 255`:
 
 ```ant
-Bytes.new(3).fill(byte(256)) // panic: 256 out of range for byte
+let n = 256
+Bytes.new(3).fill(byte(n)) // panic: 256 out of range for byte
 ```
 
 An index past the end panics; `Bytes.fill` does not clamp it and does not grow `b`:

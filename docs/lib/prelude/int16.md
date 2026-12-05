@@ -15,7 +15,8 @@ infinite; int16(Math.trunc(x)) truncates. x may also be a named primitive over a
 ## Details
 
 - `int16` holds the whole numbers from `-32768` to `32767`.
-- An integer literal is always an `int`; convert it with `int16(5)`.
+- An integer literal is an `int`, except as the whole initializer of a declaration that writes the
+  type, as in `let n: int16 = 5`. Elsewhere, convert it with `int16(5)`.
 - Arithmetic on two `int16` values gives an `int16`, and panics when the result leaves the range.
 
 ## Basic examples
@@ -118,14 +119,19 @@ assert(Bits.wrapAdd(int16(30000), int16(30000)) == int16(-5536))
 A value outside the range panics; it does not wrap:
 
 ```ant
-int16(32768)  // panic: 32768 out of range for int16
-int16(-32769) // panic: -32769 out of range for int16
+let n = 32768
+int16(n)      // panic: 32768 out of range for int16
+int16(-n - 1) // panic: -32769 out of range for int16
 ```
+
+With a literal argument, as in `int16(32768)`, `ant check` reports the panic before the program
+runs.
 
 A fraction panics instead of truncating:
 
 ```ant
-int16(2.5) // panic: 2.5 has a fraction, so it does not convert to int16
+let x = 2.5
+int16(x) // panic: 2.5 has a fraction, so it does not convert to int16
 ```
 
 `NaN` and the infinities panic:
@@ -135,23 +141,11 @@ int16(Math.NaN)      // panic: NaN does not convert to int16
 int16(Math.Infinity) // panic: Infinity does not convert to int16
 ```
 
-An integer literal is an `int`, not an `int16`:
+A literal takes the type `int16` only as the whole initializer of its declaration. In arithmetic it
+is an `int`, and an `int16` and an `int` do not mix:
 
 ```ant
-let level: int16 = 5 // error: cannot use int where int16 is expected
-```
-
-Convert the literal:
-
-```ant
-let level: int16 = int16(5)
-level // 5
-```
-
-An `int16` and an `int` do not mix in arithmetic:
-
-```ant
-let a = int16(1)
+let a: int16 = 1
 println(a + 1) // error: + needs both operands of one type, got int16 and int
 ```
 

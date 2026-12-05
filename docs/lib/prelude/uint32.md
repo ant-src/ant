@@ -15,7 +15,8 @@ infinite; uint32(Math.trunc(x)) truncates. x may also be a named primitive over 
 ## Details
 
 - Every `uint32` value lies between 0 and 4294967295.
-- Integer literals are always `int`. Write `uint32(5)`, not `5`, wherever a `uint32` is expected.
+- An integer literal is an `int`, except as the whole initializer of a declaration that writes the
+  type, as in `let n: uint32 = 5`. Elsewhere, write `uint32(5)` where a `uint32` is expected.
 - Arithmetic on two `uint32` values gives a `uint32` and panics when the result leaves the range,
   including subtraction below zero. Use [Bits.wrapAdd](../Bits/wrapAdd.md),
   [Bits.wrapSub](../Bits/wrapSub.md), and [Bits.wrapMul](../Bits/wrapMul.md) for wrapping
@@ -164,22 +165,35 @@ assert(Bits.leadingZeros(uint32(1)) == 31)
 
 ## Possible issues
 
-An integer literal is an `int`, never a `uint32`, so it does not fit where a `uint32` is expected:
+An integer literal is a `uint32` only as the whole initializer of a declaration that writes the
+type. In arithmetic and comparisons it is an `int`, so it does not mix with a `uint32`:
 
 ```ant
-let n: uint32 = 5     // error: cannot use int where uint32 is expected
-let m = uint32(5) - 1 // error: - needs both operands of one type, got uint32 and int
-let k = uint32(5) > 3 // error: > needs both operands of one type, got uint32 and int
+let n: uint32 = 5
+let m = n - 1 // error: - needs both operands of one type, got uint32 and int
+let k = n > 3 // error: > needs both operands of one type, got uint32 and int
+```
+
+Convert the literal:
+
+```ant
+let n: uint32 = 5
+n - uint32(1) // 4
+n > uint32(3) // true
 ```
 
 A negative number panics, even a fixed-size one such as `int8(-1)`, and so does a value above
 4294967295:
 
 ```ant
-uint32(-1)         // panic: -1 out of range for uint32
-uint32(int8(-1))   // panic: -1 out of range for uint32
-uint32(4294967296) // panic: 4294967296 out of range for uint32
+let n = 1
+let big = 4294967296
+uint32(-n)       // panic: -1 out of range for uint32
+uint32(int8(-1)) // panic: -1 out of range for uint32
+uint32(big)      // panic: 4294967296 out of range for uint32
 ```
+
+With a literal argument, as in `uint32(-1)`, `ant check` reports the panic before the program runs.
 
 Subtraction below zero panics, and so does addition past the top:
 
@@ -193,8 +207,10 @@ A float with a fraction panics instead of rounding or truncating, and `NaN` and 
 too:
 
 ```ant
-uint32(1.5)             // panic: 1.5 has a fraction, so it does not convert to uint32
-uint32(-0.5)            // panic: -0.5 has a fraction, so it does not convert to uint32
+let x = 1.5
+let y = 0.5
+uint32(x)               // panic: 1.5 has a fraction, so it does not convert to uint32
+uint32(-y)              // panic: -0.5 has a fraction, so it does not convert to uint32
 uint32(Math.trunc(1.5)) // 1
 uint32(Math.NaN)        // panic: NaN does not convert to uint32
 uint32(-Math.Infinity)  // panic: -Infinity does not convert to uint32

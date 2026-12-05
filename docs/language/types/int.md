@@ -16,8 +16,9 @@ types cover the other widths, signed and unsigned.
 
 - `int` and `int64` are one type under two names, as are `byte` and `uint8`. Ant always shows the
   short name.
-- An integer literal is always an `int`. Every other kind is reached by calling its name as a
-  conversion, such as `int8(5)`, which panics unless the value fits exactly.
+- An integer literal is an `int`, except as the whole initializer of a declaration that writes
+  another numeric type, as `let small: int8 = 5`. Elsewhere every other kind is reached by calling
+  its name as a conversion, such as `int8(n)`, which panics unless the value fits exactly.
 - Integer kinds never mix, not even to widen: `int32` and `int` need a conversion before `+`, `<`,
   or a call.
 - Arithmetic that leaves the kind's range panics with `integer overflow`, including unsigned
@@ -230,17 +231,21 @@ assert(Bits.wrapAdd(Math.maxInt, 1) == Math.minInt)
 
 ## Possible issues
 
-### A literal does not adapt to a sized annotation
+### A literal takes a sized type only in its declaration
 
-An integer literal is always an `int`, so a sized annotation needs a conversion:
+A literal that is the whole initializer of a declaration takes the type written there. Anywhere
+else, as in arithmetic, it is an `int`:
 
 ```ant
-let small: int8 = 5 // error: cannot use int where int8 is expected
+let small: int8 = 5
+let next = small + 1 // error: + needs both operands of one type, got int8 and int
 ```
 
+Convert the other operand:
+
 ```ant
-let small: int8 = int8(5)
-small // 5
+let small: int8 = 5
+small + int8(1) // 6
 ```
 
 ### Kinds do not mix
@@ -281,11 +286,15 @@ uint8(1) - uint8(2)  // panic: integer overflow
 A value out of the target's range, a fraction, `NaN`, or an infinity panics:
 
 ```ant
-int8(300)     // panic: 300 out of range for int8
-byte(-1)      // panic: -1 out of range for byte
-int(2.5)      // panic: 2.5 has a fraction, so it does not convert to int
+let n = 300
+let x = 2.5
+int8(n)       // panic: 300 out of range for int8
+byte(-n)      // panic: -300 out of range for byte
+int(x)        // panic: 2.5 has a fraction, so it does not convert to int
 int(Math.NaN) // panic: NaN does not convert to int
 ```
+
+With a literal argument, as in `int8(300)`, `ant check` reports the panic before the program runs.
 
 To convert a `float64` to `int` without a panic, use `Math.toInt`, which returns `null` instead. To
 narrow an integer, clamp it first with `Math.clamp`.

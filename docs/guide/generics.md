@@ -479,12 +479,14 @@ var t: State = Idle{}
 t = Busy{ job: "build" }
 ```
 
-A literal takes no type from its context: `5` is always an `int` and `2.0` always a `float64`. Use a
-conversion for another numeric kind:
+A literal takes no type from its context: `5` is an `int` and `2.0` a `float64`, except as the whole
+initializer of a declaration that writes a numeric type. Anywhere else, use a conversion for another
+numeric kind:
 
 ```ant
-let small: int8 = 5 // error: cannot use int where int8 is expected
-let ok = int8(5)
+let small: int8 = 5
+let next = small + 1 // error: + needs both operands of one type, got int8 and int
+let ok = small + int8(1)
 ```
 
 ## See also

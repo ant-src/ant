@@ -175,10 +175,19 @@ let n = 7
 float64(n) / 2.0 // 3.5
 ```
 
-An integer literal is an `int`, never a `float64`. Write `3.0`:
+An integer literal takes the type `float64` only as the whole initializer of a declaration that
+writes it. In arithmetic it is an `int`:
 
 ```ant
-let x: float64 = 3 // error: cannot use int where float64 is expected
+let x: float64 = 3
+let half = x / 2 // error: / needs both operands of one type, got float64 and int
+```
+
+Write `2.0`:
+
+```ant
+let x: float64 = 3
+x / 2.0 // 1.5
 ```
 
 Above 2^53, distinct integers can convert to the same `float64`:

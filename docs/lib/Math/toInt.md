@@ -206,8 +206,9 @@ Math.toInt(9007199254740993.0) // 9007199254740992
 `int(x)` panics where `Math.toInt` returns `null`:
 
 ```ant
-int(2.5)        // panic: 2.5 has a fraction, so it does not convert to int
-Math.toInt(2.5) // null
+let x = 2.5
+int(x)        // panic: 2.5 has a fraction, so it does not convert to int
+Math.toInt(x) // null
 ```
 
 ## See also

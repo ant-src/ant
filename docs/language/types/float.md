@@ -84,11 +84,12 @@ float32(1e-300)     // 0.0
 `Math.toInt` to get `null` instead of a panic:
 
 ```ant
-int(4.0)             // 4
-int(Math.trunc(3.7)) // 3
-int(Math.round(3.7)) // 4
-Math.toInt(3.7)      // null
-int(3.7)             // panic: 3.7 has a fraction, so it does not convert to int
+let x = 3.7
+int(4.0)           // 4
+int(Math.trunc(x)) // 3
+int(Math.round(x)) // 4
+Math.toInt(x)      // null
+int(x)             // panic: 3.7 has a fraction, so it does not convert to int
 ```
 
 ### Infinities and `NaN`
@@ -242,7 +243,8 @@ An integer where a float is expected, or two different float types in one operat
 error:
 
 ```ant
-let price: float64 = 3
+let count = 3
+let price: float64 = count
 // error: cannot use int where float64 is expected
 let half = 7 / 2.0
 // error: / needs both operands of one type, got int and float64

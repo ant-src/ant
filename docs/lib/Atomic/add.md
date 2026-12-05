@@ -224,7 +224,8 @@ for a counter that goes both ways:
 
 ```ant
 let free = Atomic.new(uint32(3))
-free.add(uint32(-1)) // panic: -1 out of range for uint32
+let step = -1
+free.add(uint32(step)) // panic: -1 out of range for uint32
 ```
 
 `add` needs a cell of a number type. A named type over a number is not one; keep the cell's type

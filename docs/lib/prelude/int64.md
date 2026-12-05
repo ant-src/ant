@@ -167,15 +167,19 @@ int64(Math.trunc(-2.7)) // -2
 A float with a fraction panics, including one that float arithmetic produced:
 
 ```ant
-int64(2.5)       // panic: 2.5 has a fraction, so it does not convert to int
+let x = 2.5
+int64(x)         // panic: 2.5 has a fraction, so it does not convert to int
 int64(0.1 + 0.2) // panic: 0.30000000000000004 has a fraction, so it does not convert to int
 ```
+
+With a literal argument, as in `int64(2.5)`, `ant check` reports the panic before the program runs.
 
 A value outside the range of `int64` panics:
 
 ```ant
+let big = 1e19
 int64(Math.maxUint64) // panic: 18446744073709551615 out of range for int
-int64(1e19)           // panic: 10000000000000000000.0 out of range for int
+int64(big)            // panic: 10000000000000000000.0 out of range for int
 ```
 
 `NaN` and the infinities have no integer value:

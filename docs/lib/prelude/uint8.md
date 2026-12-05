@@ -38,9 +38,12 @@ uint8(-0.0)  // 0
 A value outside 0 to 255 panics, and the message names the type `byte`:
 
 ```ant
-uint8(256) // panic: 256 out of range for byte
-uint8(-1)  // panic: -1 out of range for byte
+let n = 256
+uint8(n)  // panic: 256 out of range for byte
+uint8(-n) // panic: -256 out of range for byte
 ```
+
+With a literal argument, as in `uint8(256)`, `ant check` reports the panic before the program runs.
 
 ## Scope
 
@@ -57,7 +60,8 @@ uint8(int8(-1))      // panic: -1 out of range for byte
 A float with a fraction, `NaN`, and the infinities panic:
 
 ```ant
-uint8(2.5)            // panic: 2.5 has a fraction, so it does not convert to byte
+let x = 2.5
+uint8(x)              // panic: 2.5 has a fraction, so it does not convert to byte
 uint8(Math.NaN)       // panic: NaN does not convert to byte
 uint8(-Math.Infinity) // panic: -Infinity does not convert to byte
 ```
@@ -191,26 +195,19 @@ assert(Bits.wrapAdd(a, b) == a + b)
 
 ## Possible issues
 
-An integer literal is an `int`, never a `uint8`. The error names the type `byte`:
+An integer literal is a `uint8` only as the whole initializer of a declaration that writes the type.
+Elsewhere it is an `int`, and `uint8` and `int` do not mix in arithmetic. The error names the type
+`byte`:
 
 ```ant
-let level: uint8 = 5 // error: cannot use int where byte is expected
-```
-
-```ant
-let level: uint8 = uint8(5)
-level // 5
-```
-
-`uint8` and `int` do not mix in arithmetic. Convert one side so that both have the same type:
-
-```ant
-let level = uint8(3)
+let level: uint8 = 3
 let next = level + 1 // error: + needs both operands of one type, got byte and int
 ```
 
+Convert one side so that both have the same type:
+
 ```ant
-let level = uint8(3)
+let level: uint8 = 3
 level + uint8(1) // 4
 int(level) + 1   // 4
 ```

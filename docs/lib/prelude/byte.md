@@ -15,7 +15,8 @@ is NaN or infinite; byte(Math.trunc(x)) truncates. x may also be a named primiti
 ## Details
 
 - `byte` and `uint8` are one type under two names, and Ant shows it as `byte`.
-- An integer literal is always an `int`, so a `byte` comes from a conversion such as `byte(65)` or
+- An integer literal is an `int`, except as the whole initializer of a declaration that writes the
+  type, as in `let b: byte = 65`. Elsewhere a `byte` comes from a conversion such as `byte(65)` or
   from reading `Bytes`.
 - Arithmetic on two `byte` values stays a `byte` and panics when the result leaves 0 to 255.
 
@@ -36,9 +37,12 @@ byte(65.0) // 65
 A value outside 0 to 255 panics:
 
 ```ant
-byte(256) // panic: 256 out of range for byte
-byte(-1)  // panic: -1 out of range for byte
+let n = 256
+byte(n)  // panic: 256 out of range for byte
+byte(-n) // panic: -256 out of range for byte
 ```
+
+With a literal argument, as in `byte(256)`, `ant check` reports the panic before the program runs.
 
 ## Scope
 
@@ -54,7 +58,8 @@ byte(uint8(200))    // 200
 A float with a fraction panics, and so do `NaN` and the infinities:
 
 ```ant
-byte(65.5)          // panic: 65.5 has a fraction, so it does not convert to byte
+let x = 65.5
+byte(x)             // panic: 65.5 has a fraction, so it does not convert to byte
 byte(Math.NaN)      // panic: NaN does not convert to byte
 byte(Math.Infinity) // panic: Infinity does not convert to byte
 ```
@@ -154,24 +159,21 @@ assert(byte(42) == uint8(42))
 
 ## Possible issues
 
-An integer literal is an `int`, and Ant converts nothing implicitly:
+A literal is a `byte` only as the whole initializer of a declaration that writes the type. In
+arithmetic, comparisons, and arguments it is an `int`, and a `byte` and an `int` do not mix:
 
 ```ant
-let flag: byte = 1 // error: cannot use int where byte is expected
+let flag: byte = 1
+let b = "A".toBytes()
+println(flag + 1) // error: + needs both operands of one type, got byte and int
+println(b[0] < 1) // error: < needs both operands of one type, got byte and int
 ```
 
 Convert the literal:
 
 ```ant
-let flag = byte(1)
-flag // 1
-```
-
-A `byte` and an `int` do not mix in arithmetic or comparisons:
-
-```ant
-let b = "A".toBytes()
-println(b[0] + 1) // error: + needs both operands of one type, got byte and int
+let flag: byte = 1
+flag + byte(1) // 2
 ```
 
 Arithmetic on `byte` values panics instead of wrapping around:

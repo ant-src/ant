@@ -30,12 +30,13 @@ fraction, a value out of range, `NaN`, or an infinity panics. A conversion to a 
 the nearest value it can hold and never panics.
 
 ```ant
+let x = 2.5
 float64(7) / 2.0      // 3.5
 int8(100)             // 100
 int(Math.trunc(-2.7)) // -2
-int(Math.round(2.5))  // 3
-Math.toInt(2.5)       // null
-int(2.5)              // panic: 2.5 has a fraction, so it does not convert to int
+int(Math.round(x))    // 3
+Math.toInt(x)         // null
+int(x)                // panic: 2.5 has a fraction, so it does not convert to int
 ```
 
 - [int](../prelude/int.md), [int8](../prelude/int8.md), [int16](../prelude/int16.md),

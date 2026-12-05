@@ -361,7 +361,7 @@ println(perItem(10, 4))
 2
 ```
 
-### Literals are always `int` or `float64`
+### An operand literal is an `int` or a `float64`
 
 A literal does not take the kind of the other operand, so convert it:
 

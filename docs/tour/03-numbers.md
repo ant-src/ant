@@ -22,7 +22,7 @@ let rounded = int(Math.round(exact))
 println("rounded: ${rounded} cents")
 
 // Sized types, such as byte, hold smaller ranges.
-let tip = byte(0x0F)
+let tip: byte = 0x0F
 println("tip: ${tip + byte(5)} percent")
 ```
 
@@ -34,15 +34,16 @@ rounded: 1417 cents
 tip: 20 percent
 ```
 
-`total` is an `int`, and `exact` is a `float64`. An integer literal is always an `int`, the 64-bit
-default, and a literal with a point or an exponent, such as `2.5` or `1e9`, is always a `float64`.
-Underscores group digits, and `0x`, `0o`, and `0b` write hexadecimal, octal, and binary. A number
-followed by a time unit, such as `500ms` or `2h30m`, is not a number but a
+`total` is an `int`, and `exact` is a `float64`. An integer literal is an `int`, the 64-bit default,
+and a literal with a point or an exponent, such as `2.5` or `1e9`, is a `float64`. The one exception
+is a declaration that writes another numeric type: `let tip: byte = 0x0F` makes the literal a
+`byte`. Underscores group digits, and `0x`, `0o`, and `0b` write hexadecimal, octal, and binary. A
+number followed by a time unit, such as `500ms` or `2h30m`, is not a number but a
 [duration literal](../language/literals/durations.md) of type `Time.Duration`.
 
 Ant has ten numeric types: `int8` to `int64`, `uint8` to `uint64`, `float32`, and `float64`; `int`
-is `int64` and `byte` is `uint8`. To get one, call its name as a function, such as `float64(total)`
-or `byte(0x0F)`. Change the program and try a few things.
+is `int64` and `byte` is `uint8`. To convert a value, call the type's name as a function, such as
+`float64(total)` or `byte(5)`. Change the program and try a few things.
 
 Mix two numeric types, and `ant check` rejects the program before it runs:
 
@@ -55,9 +56,9 @@ let tip = byte(15)
 let more = tip + 5 // error: + needs both operands of one type, got byte and int
 ```
 
-Write `float64(total) * rate` instead. A literal is always an `int`, so write `byte(5)`. Numbers
-that leave their type's range do not wrap around silently, as they do in many languages. The program
-panics:
+Write `float64(total) * rate` instead. Outside a declaration a literal is an `int`, so write
+`tip + byte(5)`. Numbers that leave their type's range do not wrap around silently, as they do in
+many languages. The program panics:
 
 ```ant
 let tip = byte(200)
@@ -65,10 +66,10 @@ println(tip + byte(100)) // panic: integer overflow
 ```
 
 A conversion to an integer type panics too when the value has a fraction or does not fit, so
-`int(2.5)` and `byte(300)` both stop the program. Round with `Math.round`, truncate with
-`int(Math.trunc(x))`, or use `Math.toInt(x)`, which gives `null` instead of panicking. Integer
-division by zero panics as well, while float division by zero follows IEEE 754 and gives an
-infinity, or NaN for `0.0 / 0.0`.
+`int(exact)` stops the program; `ant check` rejects `byte(300)`, whose literal it can see. Round
+with `Math.round`, truncate with `int(Math.trunc(x))`, or use `Math.toInt(x)`, which gives `null`
+instead of panicking. Integer division by zero panics as well, while float division by zero follows
+IEEE 754 and gives an infinity, or NaN for `0.0 / 0.0`.
 
 When you want wrapping, ask for it with [Bits.wrapAdd](../lib/Bits/wrapAdd.md) and its siblings.
 [Math](../lib/Math/index.md) has the rounding functions, `Math.sqrt`, `Math.pow`, and constants such

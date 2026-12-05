@@ -68,15 +68,19 @@ let items = 7
 let average = items / 2.0 // error: / needs both operands of one type, got int and float64
 ```
 
-A literal gets no type from its context: an integer literal is always an `int`, and a float literal
-always a `float64`. So a literal where another kind is expected is an error too. Convert it:
+A literal gets its type from context in one place only: as the whole initializer of a declaration
+that writes a numeric type, as `let level: int8 = 5`. Anywhere else an integer literal is an `int`
+and a float literal a `float64`, so a literal where another kind is expected is an error too:
 
 ```ant
-let level: int8 = 5 // error: cannot use int where int8 is expected
+let level: int8 = 5
+let next = level + 1 // error: + needs both operands of one type, got int8 and int
 ```
 
+Convert it:
+
 ```ant
-let level = int8(5)
+let level: int8 = 5
 let next = level + int8(1)
 println(next)
 ```
@@ -119,13 +123,17 @@ infinity panics, so the conversion never loses data without telling you. Round o
 when you mean to:
 
 ```ant
-int(3.5)             // panic: 3.5 has a fraction, so it does not convert to int
-int8(300)            // panic: 300 out of range for int8
-byte(-1)             // panic: -1 out of range for byte
+let x = 3.5
+let n = 300
+int(x)               // panic: 3.5 has a fraction, so it does not convert to int
+int8(n)              // panic: 300 out of range for int8
+byte(-n)             // panic: -300 out of range for byte
 int(1.0 / 0.0)       // panic: Infinity does not convert to int
 int(Math.trunc(3.7)) // 3
-int(Math.round(3.5)) // 4
+int(Math.round(x))   // 4
 ```
+
+With a literal argument, as in `int8(300)`, `ant check` reports the panic before the program runs.
 
 A conversion to a float kind rounds to the nearest value the kind holds, and never panics.
 

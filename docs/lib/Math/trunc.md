@@ -160,8 +160,9 @@ for a in [7, -7, 9, -9] {
 `int(x)` does not truncate. It panics when `x` has a fraction:
 
 ```ant
-int(2.7)             // panic: 2.7 has a fraction, so it does not convert to int
-int(Math.trunc(2.7)) // 2
+let x = 2.7
+int(x)             // panic: 2.7 has a fraction, so it does not convert to int
+int(Math.trunc(x)) // 2
 ```
 
 The argument must be a `float64`. An `int` is a compile error, since numeric types never mix:

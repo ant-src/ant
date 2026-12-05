@@ -15,7 +15,8 @@ infinite; int8(Math.trunc(x)) truncates. x may also be a named primitive over a 
 ## Details
 
 - `int8` holds whole numbers from -128 to 127.
-- An integer literal is always an `int`, so an `int8` value always starts from a conversion such as
+- An integer literal is an `int`, except as the whole initializer of a declaration that writes the
+  type, as in `let n: int8 = 5`. Elsewhere an `int8` value starts from a conversion such as
   `int8(5)`.
 - Arithmetic on two `int8` values gives an `int8` and panics when the result leaves the range;
   [Bits.wrapAdd](../Bits/wrapAdd.md), [Bits.wrapSub](../Bits/wrapSub.md), and
@@ -39,9 +40,12 @@ int8(-0.0) // 0
 A value outside the range panics:
 
 ```ant
-int8(128)  // panic: 128 out of range for int8
-int8(-129) // panic: -129 out of range for int8
+let n = 128
+int8(n)      // panic: 128 out of range for int8
+int8(-n - 1) // panic: -129 out of range for int8
 ```
+
+With a literal argument, as in `int8(128)`, `ant check` reports the panic before the program runs.
 
 ## Scope
 
@@ -58,7 +62,8 @@ int8(byte(200))    // panic: 200 out of range for int8
 A float with a fraction, `NaN`, and the infinities panic:
 
 ```ant
-int8(2.5)           // panic: 2.5 has a fraction, so it does not convert to int8
+let x = 2.5
+int8(x)             // panic: 2.5 has a fraction, so it does not convert to int8
 int8(Math.NaN)      // panic: NaN does not convert to int8
 int8(Math.Infinity) // panic: Infinity does not convert to int8
 ```
@@ -165,15 +170,19 @@ assert(Bits.wrapAdd(a, b) == a + b)
 
 ## Possible issues
 
-An integer literal is an `int`, never an `int8`, so it does not fit an `int8` slot. Convert it:
+A literal takes the type `int8` only as the whole initializer of its declaration. In arithmetic, in
+a comparison, or as an argument, it is an `int`, and `int8` and `int` do not mix. Convert one side
+so that both have the same type:
 
 ```ant
-let level: int8 = 5 // error: cannot use int where int8 is expected
+let level: int8 = 5
+let next = level + 1 // error: + needs both operands of one type, got int8 and int
 ```
 
 ```ant
-let level: int8 = int8(5)
-level // 5
+let level: int8 = 5
+level + int8(1) // 6
+int(level) + 1  // 6
 ```
 
 An array literal of integers is an `Array[int]`, so it does not fit an `Array[int8]` slot:
@@ -189,24 +198,11 @@ let xs = [1, 2, 3].map(int8)
 xs // [1, 2, 3]
 ```
 
-A hex literal is an `int` too, so `0xff` is 255, not -1, and does not fit. To read a byte as a
-signed number, see the signed-byte example under Applications:
+A hex literal is a number like any other, so `0xff` is 255, not -1, and does not fit. To read a byte
+as a signed number, see the signed-byte example under Applications:
 
 ```ant
-int8(0xff) // panic: 255 out of range for int8
-```
-
-`int8` and `int` do not mix in arithmetic. Convert one side so that both have the same type:
-
-```ant
-let step = int8(3)
-let next = step + 1 // error: + needs both operands of one type, got int8 and int
-```
-
-```ant
-let step = int8(3)
-step + int8(1) // 4
-int(step) + 1  // 4
+let b: int8 = 0xff // error: 255 does not fit int8
 ```
 
 Arithmetic overflows quickly in eight bits, and overflow panics:

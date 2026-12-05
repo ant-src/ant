@@ -814,7 +814,7 @@ let page = <p>{user ?? "guest"}</p>
 
 ### `conversion`
 
-A conversion to a type it does not apply to.
+A conversion to a type it does not apply to, or of a number literal that the type does not hold.
 
 ```ant
 let n = int("42") // error: int converts a number or a named primitive type over a number, got string

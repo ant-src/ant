@@ -133,12 +133,20 @@ A conversion to an integer kind panics on a fraction, a value out of range, `NaN
 It never rounds or truncates on its own:
 
 ```ant
-int(2.0)             // 2
-int(2.5)             // panic: 2.5 has a fraction, so it does not convert to int
-byte(300)            // panic: 300 out of range for byte
-int(Math.NaN)        // panic: NaN does not convert to int
-int(1.0 / 0.0)       // panic: Infinity does not convert to int
-int(Math.trunc(2.5)) // 2
+let x = 2.5
+let n = 300
+int(2.0)           // 2
+int(x)             // panic: 2.5 has a fraction, so it does not convert to int
+byte(n)            // panic: 300 out of range for byte
+int(Math.NaN)      // panic: NaN does not convert to int
+int(1.0 / 0.0)     // panic: Infinity does not convert to int
+int(Math.trunc(x)) // 2
+```
+
+When the argument is a literal, `ant check` reports the panic before the program runs:
+
+```ant
+let b = byte(300) // error: this conversion always panics: 300 out of range for byte
 ```
 
 ### Index out of range

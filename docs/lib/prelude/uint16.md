@@ -136,14 +136,19 @@ Bits.wrapSub(uint16(0), uint16(1))     // 65535
 A value outside the range panics; it does not wrap:
 
 ```ant
-uint16(65536) // panic: 65536 out of range for uint16
-uint16(-1)    // panic: -1 out of range for uint16
+let n = 65536
+uint16(n)  // panic: 65536 out of range for uint16
+uint16(-n) // panic: -65536 out of range for uint16
 ```
+
+With a literal argument, as in `uint16(65536)`, `ant check` reports the panic before the program
+runs.
 
 A fraction panics instead of truncating:
 
 ```ant
-uint16(2.5) // panic: 2.5 has a fraction, so it does not convert to uint16
+let x = 2.5
+uint16(x) // panic: 2.5 has a fraction, so it does not convert to uint16
 ```
 
 Round explicitly first; `Math.trunc` rounds toward zero:
@@ -160,30 +165,19 @@ uint16(Math.NaN)       // panic: NaN does not convert to uint16
 uint16(-Math.Infinity) // panic: -Infinity does not convert to uint16
 ```
 
-An integer literal is an `int`, not a `uint16`:
+An integer literal is a `uint16` only as the whole initializer of a declaration that writes the
+type. In arithmetic, comparisons, and arguments it is an `int`, and a `uint16` and an `int` do not
+mix:
 
 ```ant
-let port: uint16 = 80 // error: cannot use int where uint16 is expected
-```
-
-Convert the literal:
-
-```ant
-let port: uint16 = uint16(80)
-port // 80
-```
-
-A `uint16` and an `int` do not mix in arithmetic or comparisons:
-
-```ant
-let a = uint16(1)
+let a: uint16 = 1
 println(a < 2) // error: < needs both operands of one type, got uint16 and int
 ```
 
 Convert the other operand:
 
 ```ant
-let a = uint16(1)
+let a: uint16 = 1
 a < uint16(2) // true
 ```
 

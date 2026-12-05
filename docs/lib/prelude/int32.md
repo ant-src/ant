@@ -15,7 +15,8 @@ infinite; int32(Math.trunc(x)) truncates. x may also be a named primitive over a
 ## Details
 
 - Every `int32` value lies between -2147483648 and 2147483647.
-- Integer literals are always `int`. Write `int32(5)`, not `5`, wherever an `int32` is expected.
+- An integer literal is an `int`, except as the whole initializer of a declaration that writes the
+  type, as in `let n: int32 = 5`. Elsewhere, write `int32(5)` wherever an `int32` is expected.
 - Arithmetic on two `int32` values gives an `int32` and panics when the result leaves the range. Use
   [Bits.wrapAdd](../Bits/wrapAdd.md), [Bits.wrapSub](../Bits/wrapSub.md), and
   [Bits.wrapMul](../Bits/wrapMul.md) for wrapping arithmetic.
@@ -160,32 +161,38 @@ for x in [2.9, -2.9, 0.5] {
 
 ## Possible issues
 
-An integer literal is an `int`, never an `int32`, so it does not fit where an `int32` is expected:
+A literal takes the type `int32` only as the whole initializer of a declaration that writes it. In
+arithmetic it is an `int`, which does not mix with an `int32`:
 
 ```ant
-let n: int32 = 5     // error: cannot use int where int32 is expected
-let m = int32(5) + 1 // error: + needs both operands of one type, got int32 and int
+let n: int32 = 5
+let m = n + 1 // error: + needs both operands of one type, got int32 and int
 ```
 
 Convert the literal too:
 
 ```ant
-let n = int32(5)
+let n: int32 = 5
 n + int32(1) // 6
 ```
 
 A value out of range panics; the conversion never wraps:
 
 ```ant
-int32(2147483648)         // panic: 2147483648 out of range for int32
+let n = 2147483648
+int32(n)                  // panic: 2147483648 out of range for int32
 int32(uint64(4000000000)) // panic: 4000000000 out of range for int32
 ```
+
+With a literal argument, as in `int32(2147483648)`, `ant check` reports the panic before the program
+runs.
 
 A float with a fraction panics instead of rounding or truncating:
 
 ```ant
-int32(1.5)             // panic: 1.5 has a fraction, so it does not convert to int32
-int32(Math.trunc(1.5)) // 1
+let x = 1.5
+int32(x)             // panic: 1.5 has a fraction, so it does not convert to int32
+int32(Math.trunc(x)) // 1
 ```
 
 `NaN` and the infinities panic too:

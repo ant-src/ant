@@ -3,15 +3,21 @@
 # Number literals
 
 An integer literal such as `42`, `0xFF`, or `1_000` is an `int`. A float literal such as `3.14` or
-`1e9` is a `float64`.
+`1e9` is a `float64`. In a declaration that writes another numeric type, as in
+`let mask: byte = 0xFF`, the literal takes that type.
 
 ## Details
 
-- An integer literal is always an `int` and a float literal is always a `float64`. No suffix picks a
-  numeric type: write `1.0` for a float, and call a conversion such as `byte(255)` or `float32(1.5)`
-  for any other numeric type. The only letters that can follow a number are the duration units `h`,
-  `m`, `s`, `ms`, `us` and `ns`, and `2h30m` is then a [duration literal](durations.md) of type
-  `Time.Duration`, not a number.
+- An integer literal is an `int` and a float literal is a `float64`. No suffix picks a numeric type:
+  write `1.0` for a float, and call a conversion such as `byte(255)` or `float32(1.5)` for any other
+  numeric type.
+- The one exception is a literal that is the whole initializer of an annotated `let` or `var`, a
+  field default, or a parameter default, alone or after `-`. It takes the numeric type written
+  there: `let b: byte = 255`, `ratio: float32 = 0.5`. An integer literal takes any numeric type, a
+  float literal only a float type.
+- The only letters that can follow a number are the duration units `h`, `m`, `s`, `ms`, `us` and
+  `ns`, and `2h30m` is then a [duration literal](durations.md) of type `Time.Duration`, not a
+  number.
 - A float literal has digits on both sides of the point, an exponent, or both. `.5` and `1.` are
   errors.
 - `_` may stand between two digits only, to group them.
@@ -19,7 +25,7 @@ An integer literal such as `42`, `0xFF`, or `1_000` is an `int`. A float literal
   either case.
 - A decimal integer, or the digits before a float's point, start with `0` only when they are `0`:
   `0`, `0.5`, and `0e3` are fine; `007` and `00.5` are errors. Octal is `0o7`.
-- A literal that does not fit its type is a compile error. The most negative `int` has no literal;
+- A literal that does not fit its type is a syntax error. The most negative `int` has no literal;
   write `Math.minInt`.
 
 ## Basic examples
@@ -103,8 +109,18 @@ n is int     // false
 
 ### Other numeric types
 
-A conversion reaches every other numeric type: the literal is an `int` or a `float64`, and the
-conversion turns it into the target type:
+A declaration that writes a numeric type gives the literal that type:
+
+```ant
+let mask: byte = 0xFF
+let low: int8 = -128
+let ratio: float32 = 0.5
+let total: float64 = 30
+mask // 255
+```
+
+Elsewhere, a conversion reaches every other numeric type: the literal is an `int` or a `float64`,
+and the conversion turns it into the target type:
 
 ```ant
 byte(255)    // 255
@@ -194,34 +210,21 @@ assert(2.5e-3 == 0.0025)
 
 ## Possible issues
 
-### An integer literal is not a float
+### A literal takes a type only in its declaration
 
-`1` is an `int`, so it does not fit where a `float64` is expected:
+`1` is a `float64` as the initializer of `let ratio: float64`, but an `int` in an expression, so it
+does not mix with the `float64`:
 
 ```ant
-let ratio: float64 = 1 // error: cannot use int where float64 is expected
+let ratio: float64 = 1
+let half = ratio / 2 // error: / needs both operands of one type, got float64 and int
 ```
 
-Write a float literal instead:
+Write a float literal there instead:
 
 ```ant
-let ratio: float64 = 1.0
-ratio // 1.0
-```
-
-### Literals do not adapt to a sized type
-
-An integer literal stays an `int` even where a `byte` or `int8` is expected:
-
-```ant
-let b: byte = 255 // error: cannot use int where byte is expected
-```
-
-Convert it:
-
-```ant
-let b = byte(255)
-b // 255
+let ratio: float64 = 1
+ratio / 2.0 // 0.5
 ```
 
 ### Integer and float do not mix
@@ -313,6 +316,16 @@ An integer literal past `Math.maxInt` does not compile, even after a minus sign:
 
 ```ant
 let low = -9223372036854775808 // error: integer literal 9223372036854775808 does not fit an int
+```
+
+A literal that takes a declared type must fit it, and a float type must hold an integer exactly:
+
+```ant
+let b: byte = 256 // error: 256 does not fit byte
+```
+
+```ant
+let f: float32 = 16777217 // error: float32 does not hold 16777217 exactly
 ```
 
 A float literal that would round to infinity or to zero does not compile either:
