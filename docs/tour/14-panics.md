@@ -114,6 +114,13 @@ println(price(menu, "soup"))
 If the program can recover by doing something else, return a `Result`; if the only fix is to change
 the code, panic.
 
+## Try it
+
+- Give lunch `people: 2`, and every bill settles.
+- Swap the two `defer` lines in `settle`, and `filed` prints before `close`.
+- Call `settle(bill)` without `Panic.catch`. The lunch panic now ends the program, and coffee is
+  never settled.
+
 The guide chapter [Errors](../guide/errors.md) covers when to pick a `Result` and when to panic. The
 reference has pages for [`panic`](../lib/prelude/panic.md), [`assert`](../lib/prelude/assert.md),
 [`defer`](../language/keywords/defer.md), [`Panic.catch`](../lib/Panic/catch.md), and

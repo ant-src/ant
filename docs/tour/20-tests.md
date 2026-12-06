@@ -103,6 +103,11 @@ Use `try` in a test body: an `Err` it returns fails the test. To check that code
 skip itself, run in parallel with others, or get a temporary directory, with the functions of
 [Test](../lib/Test/index.md).
 
+## Try it
+
+- Add a row to the `"split"` table for text with tabs and line breaks, such as `"a\tb\nc"`.
+- Add a test that `count("")` is empty, with [`Map.isEmpty`](../lib/Map/isEmpty.md).
+
 The [Testing](../guide/testing.md) chapter shows how the parts fit together. The reference has the
 [`test`](../language/keywords/test.md) keyword, [`assert`](../lib/prelude/assert.md), and the
 [`ant test`](../tools/test.md) command with all its flags.

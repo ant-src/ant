@@ -72,7 +72,11 @@ last line runs it, and `Iter.take(4)` stops `naturals` once it has four odd squa
 squares only the seven numbers it needs. `Iter.fromArray(xs)` turns an array into a sequence, and a
 chain like `oddSquares` runs again each time you loop over it.
 
-Try changing `countdown(3)` to `countdown(10)`, or `Iter.take(4)` to `Iter.take(10)`.
+## Try it
+
+- Change `countdown(3)` to `countdown(10)`. The `break` still stops it at 2.
+- Change `Iter.take(4)` to `Iter.take(10)`.
+- Write `evens()`, a sequence of 2, 4, 6, and so on, and print its first five elements.
 
 The [collections chapter](../guide/collections.md) explains when to reach for a sequence instead of
 an array. The reference has [`for`](../language/keywords/for.md), [Seq](../lib/Iter/types/Seq.md),

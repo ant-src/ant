@@ -76,6 +76,11 @@ println("hi")
 import "./hello.ant" Hello // error: it is a script
 ```
 
+## Try it
+
+- Rename `origin` as you import it, with `{ Point, origin: zero }`, and call `zero()`.
+- Export `square` from `geometry.ant` and call it from the script.
+
 The guide chapter [Modules](../guide/modules.md) covers namespaces, how modules are initialized, and
 how to lay out a project. The keywords have their own pages:
 [`import`](../language/keywords/import.md) and [`export`](../language/keywords/export.md).

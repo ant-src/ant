@@ -88,5 +88,11 @@ let a = Server{ workers: 8 }             // error: Server literal is missing the
 let b = Server{ addr: ":80", worker: 8 } // error: Server has no field worker
 ```
 
+## Try it
+
+- Give `y` a default, `y: int = 0`, and print `Point{ x: 5 }`.
+- Build `alias` as a copy, `Point{ ...p }`. Changing `alias.y` then leaves `p` as it was.
+- Leave `addr` out of `busy` and see the type checker ask for it.
+
 Records in depth are in the [Records](../guide/records.md) chapter of the guide; see also
 [record literals](../language/literals/records.md) and [`type`](../language/keywords/type.md).

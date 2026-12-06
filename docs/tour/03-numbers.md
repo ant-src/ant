@@ -43,7 +43,7 @@ number followed by a time unit, such as `500ms` or `2h30m`, is not a number but 
 
 Ant has ten numeric types: `int8` to `int64`, `uint8` to `uint64`, `float32`, and `float64`; `int`
 is `int64` and `byte` is `uint8`. To convert a value, call the type's name as a function, such as
-`float64(total)` or `byte(5)`. Change the program and try a few things.
+`float64(total)` or `byte(5)`.
 
 Mix two numeric types, and `ant check` rejects the program before it runs:
 
@@ -75,6 +75,12 @@ When you want wrapping, ask for it with [Bits.wrapAdd](../lib/Bits/wrapAdd.md) a
 [Math](../lib/Math/index.md) has the rounding functions, `Math.sqrt`, `Math.pow`, and constants such
 as `Math.PI` and `Math.maxInt`; [Bits](../lib/Bits/index.md) has the bitwise operations, which Ant
 writes as functions rather than operators.
+
+## Try it
+
+- Split the bill four ways, then seven ways, and watch what is left over.
+- Print `Math.floor(exact)` and `Math.ceil(exact)` beside the rounded share.
+- Set `tip` to `0xFF`. Adding 5 leaves the range of a `byte`, so the program panics.
 
 Read more in the [types chapter](../guide/types.md) of the guide, and in the reference for
 [int](../language/types/int.md), [float](../language/types/float.md),

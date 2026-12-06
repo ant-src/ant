@@ -67,9 +67,11 @@ as `sum` does. `break` leaves the loop, and `continue` skips to the next element
 finds no element, and that right side leaves the function with a message. The rest of `reading` then
 works with an `int`, never with `null`.
 
-Try it: make `describe` say "large" for numbers above 5, turn the `break` into a `continue` and
-watch the sum take in the 7, or rewrite the `for` loop over `readings` as a `while` loop with an
-index.
+## Try it
+
+- Make `describe` say "large" for numbers above 5.
+- Turn the `break` into a `continue`, and watch the sum take in the 7.
+- Rewrite the `for` loop over `readings` as a `while` loop with an index.
 
 The [control flow guide](../guide/control-flow.md) explains how these fit together. The reference
 pages cover [`if`](../language/keywords/if.md), [`for`](../language/keywords/for.md),

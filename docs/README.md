@@ -165,11 +165,15 @@ result the code needs.
 
 ### Other pages
 
-A tour page is one concept and one editable program, about three minutes of reading. A guide chapter
-explains how an area fits together and when to pick what. A how-to is one complete program for one
-task, with numbered steps when there are several. A coming-from page is a short article for a
-newcomer: one program side by side with its version in the other language, a small table of everyday
-equivalents, and the few differences met first. It leaves the rest to the tour and the guide.
+A tour page is one concept and one editable program, about three minutes of reading. The program
+comes first, and the site makes it editable and runnable in place, unless it spans several files.
+The page ends with a `## Try it` section before its links: a few changes to make to that program,
+each with a result the reader sees when it runs. The site makes the Ant blocks of that section
+runnable too. A guide chapter explains how an area fits together and when to pick what. A how-to is
+one complete program for one task, with numbered steps when there are several. A coming-from page is
+a short article for a newcomer: one program side by side with its version in the other language, a
+small table of everyday equivalents, and the few differences met first. It leaves the rest to the
+tour and the guide.
 
 ### Links
 

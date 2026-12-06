@@ -68,10 +68,15 @@ and after the call you read the fields with no lock, because `Parallel.run` retu
 task has ended. If a task panics, the panic comes out of the `Parallel` call, in the code that made
 it.
 
-The program exits when the script ends, whether or not other goroutines are still running. Try
-deleting `wg.wait()`: nothing then makes the goroutines finish before the read, so reading `total`
-is a data race and the printed number is not certain. It is often 0, because the script reaches
-`println` before the goroutines run.
+The program exits when the script ends, whether or not other goroutines are still running.
+
+## Try it
+
+- Delete `wg.wait()`. Nothing then makes the goroutines finish before the read, so reading `total`
+  is a data race and the printed number is not certain. It is often 0, because the script reaches
+  `println` before the goroutines run.
+- Add `assert(n != 3)` to `slowSquare`. The panic comes out of the `Parallel.map` call and ends the
+  program.
 
 The [concurrency chapter](../guide/concurrency.md) explains how goroutines, locks, and `Parallel`
 fit together. The reference has [`go`](../language/keywords/go.md),

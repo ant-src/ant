@@ -85,8 +85,11 @@ xs.get(5) // null
 xs[5]     // panic: index 5 out of range for an array of length 3
 ```
 
-Try it: push a few more scores and print `scores.sort()`, or remove `"linus"` with
-`ages.remove("linus")` and loop again.
+## Try it
+
+- Push a few more scores and print `scores.sort()`.
+- Remove `"linus"` with `ages.remove("linus")` and loop over `ages` again.
+- Print `scores[10]`, which panics, and then `scores.get(10)`, which gives `null`.
 
 The [collections guide](../guide/collections.md) explains equality, identity, and lazy sequences.
 The reference has every function on [Array](../lib/Array/index.md), [Map](../lib/Map/index.md), and

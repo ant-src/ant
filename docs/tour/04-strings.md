@@ -91,6 +91,13 @@ len(family)             // 5
 len(family.graphemes()) // 1
 ```
 
+## Try it
+
+- Change `name` to your own name, and `count` to 0.
+- Set `word` to `"straße"`. `toUpper` gives `STRASSE`, one letter longer.
+- Put the family emoji `👨‍👩‍👧` in `word`. `len` counts its five code points, and so does the loop. Loop
+  over `word.graphemes()` instead to get it whole.
+
 ## Learn more
 
 - [Strings](../guide/strings.md) in the language guide: Unicode, bytes, and text from outside.

@@ -79,9 +79,6 @@ loop when it gets `null`. A `select` head is written in namespace form, as
 The second `select` has an `else`, so it never waits. On the first lap the mailbox is empty, nothing
 is ready, and `else` leaves a note. On the second lap the note is there, and the receive takes it.
 
-Try giving `replies` a sender, such as `go { replies.send("pong") }` right after it is created, and
-the reply arrives before the timeout.
-
 A send on a closed channel is a bug in the sender, and it panics:
 
 ```ant
@@ -89,6 +86,12 @@ let done: Channel[bool] = Channel.new(capacity: 1)
 done.close()
 _ = done.send(true) // panic: Channel.send: the channel is closed
 ```
+
+## Try it
+
+- Give `replies` a sender, such as `go { replies.send("pong") }` right after it is created, and the
+  reply arrives before the timeout.
+- Make the second goroutine skip odd numbers with `if n % 2 == 1 { continue }`.
 
 The [concurrency chapter](../guide/concurrency.md) explains when to pick a channel, a `select`, a
 lock, or `Parallel`. The reference has [`select`](../language/keywords/select.md),

@@ -70,9 +70,11 @@ println(s | String.trim() == "x")
 
 Put a pipeline in parentheses to use it as an operand: `(s | String.trim()) == "x"`.
 
-Change the program: sort `short` before the join, once by adding a
-[`| Array.sort()`](../lib/Array/sort.md) stage and once by calling `.sort()` on the filtered array
-before the pipe.
+## Try it
+
+- Sort `short` before the join, once by adding a [`| Array.sort()`](../lib/Array/sort.md) stage and
+  once by calling `.sort()` on the filtered array before the pipe.
+- Declare `func Point.scale(p: Point, k: float64): Point` and print `p.scale(2.0).norm()`.
 
 The [functions guide](../guide/functions.md) explains when to pick which form. The reference has
 pages for [calls through `.`](../language/operators/dot-calls.md), the

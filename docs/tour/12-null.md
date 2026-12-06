@@ -76,6 +76,12 @@ func show(user: User) {
 
 A field such as `user.address` does not narrow. Bind it to a `let` first, or use `?.` and `??`.
 
+## Try it
+
+- Give Bob an address in Bergen.
+- Delete the `if user == null` test from `greet`. `user.name` no longer checks.
+- Drop the `?? 0` after `ages["Bob"]`. `age + 1` no longer checks, since `age` may be `null`.
+
 The guide chapter [Null](../guide/null.md) covers where narrowing holds and where it does not. The
 operators have their own pages: [`?.`](../language/operators/optional-chaining.md) and
 [`??`](../language/operators/null-coalescing.md).
