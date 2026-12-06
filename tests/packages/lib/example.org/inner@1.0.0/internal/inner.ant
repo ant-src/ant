@@ -1,0 +1,3 @@
+//! A main file that is internal, which makes the package's ant.json an error.
+
+export func inner(): string { "inner" }

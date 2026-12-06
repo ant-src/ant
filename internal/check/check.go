@@ -1394,7 +1394,7 @@ func (c *Checker) checkSelfArgs(ti *typeInfo, in func(*types.Decl) func(*types.D
 // resolveSignatures resolves every function's parameter and declared return types.
 func (c *Checker) resolveSignatures(mi *moduleInfo) {
 	c.mod = mi
-	private := privateInterfaces(mi)
+	hidden := c.hiddenInterfaces(mi)
 	for _, fi := range mi.funcs {
 		c.resolveSignature(fi)
 		if fi.decl.Export && fi.decl.Return == nil {
@@ -1402,49 +1402,64 @@ func (c *Checker) resolveSignatures(mi *moduleInfo) {
 		}
 		if fi.decl.Export {
 			ts := append(funcTypes(fi.sig.fn), bounds(fi.sig.tparams)...)
-			c.exportedInterfaces(private, ts, fi.decl.Pos, fi.sig.fullName(), "signature")
+			c.exportedInterfaces(hidden, ts, fi.decl.Pos, fi.sig.fullName(), "signature")
 		}
 	}
 	for _, ii := range mi.ifaces {
 		if !ii.ent.exported {
 			continue
 		}
-		c.exportedInterfaces(private, bounds(ii.t.Params), ii.decl.Pos, ii.t.Name, "bounds")
+		c.exportedInterfaces(hidden, bounds(ii.t.Params), ii.decl.Pos, ii.t.Name, "bounds")
 		var ts []types.Type
 		for _, name := range slices.Sorted(maps.Keys(ii.t.Funcs)) {
 			ts = append(ts, funcTypes(*ii.t.Funcs[name])...)
 		}
-		c.exportedInterfaces(private, ts, ii.decl.Pos, ii.t.Name, "functions")
+		c.exportedInterfaces(hidden, ts, ii.decl.Pos, ii.t.Name, "functions")
 	}
 	for _, ti := range mi.types {
 		if ti.scope != nil || ti.ent == nil || !ti.ent.exported {
 			continue
 		}
-		c.exportedInterfaces(private, bounds(ti.t.Params), ti.decl.Pos, ti.t.Name, "bounds")
+		c.exportedInterfaces(hidden, bounds(ti.t.Params), ti.decl.Pos, ti.t.Name, "bounds")
 		switch ti.t.Kind {
 		case types.RecordDecl:
 			var ts []types.Type
 			for _, f := range ti.t.Fields {
 				ts = append(ts, f.Type)
 			}
-			c.exportedInterfaces(private, ts, ti.decl.Pos, ti.t.Name, "fields")
+			c.exportedInterfaces(hidden, ts, ti.decl.Pos, ti.t.Name, "fields")
 		case types.AliasDecl:
 			if ti.t.Body != nil {
-				c.exportedInterfaces(private, []types.Type{ti.t.Body}, ti.decl.Pos, ti.t.Name, "body")
+				c.exportedInterfaces(hidden, []types.Type{ti.t.Body}, ti.decl.Pos, ti.t.Name, "body")
 			}
 		}
 	}
 }
 
-// privateInterfaces holds the interfaces a module declares without export, by declaration.
-func privateInterfaces(mi *moduleInfo) map[*types.Decl]string {
-	private := map[*types.Decl]string{}
+// hiddenInterfaces holds the interfaces an export of the module may not name, each with how an
+// error names it: those the module declares without export, and for a module that is not
+// internal, the exported interfaces of the internal files of its package (section 10, Packages).
+func (c *Checker) hiddenInterfaces(mi *moduleInfo) map[*types.Decl]string {
+	hidden := map[*types.Decl]string{}
 	for name, ent := range mi.names {
 		if ent.kind == entType && ent.decl != nil && ent.decl.Kind == types.InterfaceDecl && !ent.exported {
-			private[ent.decl] = name
+			hidden[ent.decl] = "the private interface " + name
 		}
 	}
-	return private
+	if mi.m.Internal {
+		return hidden
+	}
+	for _, mj := range c.mods {
+		if mj == nil || !mj.m.Internal || !samePackage(mi, mj) {
+			continue
+		}
+		for name, ent := range mj.exports {
+			if ent.kind == entType && ent.decl != nil && ent.decl.Kind == types.InterfaceDecl {
+				hidden[ent.decl] = fmt.Sprintf("the interface %s of the internal file %s", name, mj.m.File.Path)
+			}
+		}
+	}
+	return hidden
 }
 
 // funcTypes is a function type's parameter and result types.
@@ -1467,15 +1482,15 @@ func bounds(tparams []*types.ParamDecl) []types.Type {
 	return ts
 }
 
-// exportedInterfaces reports each private interface of the module named in ts, the types an
+// exportedInterfaces reports each interface of hidden (hiddenInterfaces) named in ts, the types an
 // export shows: an exported function's parameters, result, and bounds; an exported interface's
 // functions and bounds; an exported type's fields, alias body, and bounds; or an exported
 // variable's type. An importer must be able to name an interface the export asks it to satisfy
 // (section 10, Modules). A private type of another kind may appear there, as data the importer
 // holds but cannot name. where is the part of the export that ts is, and the result says whether
 // anything was reported.
-func (c *Checker) exportedInterfaces(private map[*types.Decl]string, ts []types.Type, pos ast.Pos, export, where string) bool {
-	if len(private) == 0 {
+func (c *Checker) exportedInterfaces(hidden map[*types.Decl]string, ts []types.Type, pos ast.Pos, export, where string) bool {
+	if len(hidden) == 0 {
 		return false
 	}
 	reported := map[*types.Decl]bool{}
@@ -1493,9 +1508,9 @@ func (c *Checker) exportedInterfaces(private map[*types.Decl]string, ts []types.
 				visit(types.Expand(t))
 				return
 			}
-			if name, ok := private[n.Decl]; ok && !reported[n.Decl] {
+			if name, ok := hidden[n.Decl]; ok && !reported[n.Decl] {
 				reported[n.Decl] = true
-				c.errorf(codes.NotExported, pos, "%s is exported but names the private interface %s in its %s", export, name, where)
+				c.errorf(codes.NotExported, pos, "%s is exported but names %s in its %s", export, name, where)
 			}
 		})
 	}
@@ -1909,11 +1924,11 @@ func (c *Checker) checkModule(mi *moduleInfo) {
 			c.checkDefaults(ti)
 		}
 	}
-	private := privateInterfaces(mi)
+	hidden := c.hiddenInterfaces(mi)
 	reported := map[*ast.VarDecl]bool{} // one error for a declaration that binds several names
 	for _, v := range mi.vars {
 		t := c.varType(v, ast.Pos{}, false)
-		if v.decl.Export && !reported[v.decl] && c.exportedInterfaces(private, []types.Type{t}, v.decl.Pos, v.name, "type") {
+		if v.decl.Export && !reported[v.decl] && c.exportedInterfaces(hidden, []types.Type{t}, v.decl.Pos, v.name, "type") {
 			reported[v.decl] = true
 		}
 	}

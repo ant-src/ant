@@ -1,0 +1,3 @@
+//! Not internal: the directory is internals, not internal.
+
+export func ok(): string { "ok" }

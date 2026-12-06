@@ -112,6 +112,19 @@ func CheckFile(s string) error {
 	return nil
 }
 
+// Internal reports whether file, a path from the package root joined by /, is an internal file:
+// a directory on it is named internal, in any letter case, since a file system that ignores case
+// would open the file under any spelling (ant-lang.md section 10, Packages).
+func Internal(file string) bool {
+	dirs := strings.Split(file, "/")
+	for _, d := range dirs[:len(dirs)-1] {
+		if strings.EqualFold(d, "internal") {
+			return true
+		}
+	}
+	return false
+}
+
 // CheckVersion reports why s is not a version: three numbers and an optional prerelease, as
 // 1.2.0 or 1.2.0-rc.1, with no v and no build part (packages.md section 1).
 func CheckVersion(s string) error {

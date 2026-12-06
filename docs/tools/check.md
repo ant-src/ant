@@ -331,7 +331,8 @@ Fixed by `ant add`, which writes the project file and gives the package its name
 
 An import that is not allowed: an import cycle; an import of a script, a declaration file, or,
 outside a test file, a test file; a path in none of the forms an import takes; or a package imported
-where it may not be, such as a dev dependency outside a test file.
+where it may not be, such as a dev dependency outside a test file or an internal file of another
+package.
 
 ```ant
 import "./report.ant" { total }
@@ -367,7 +368,8 @@ and `ant test` prints the same message. It is a load error, with status 2:
 ### `not-exported`
 
 A name is used outside its module without `export`, or an export names a private type in its
-signature.
+signature. In a package, an export of a file outside `internal/` may not name an interface of an
+internal file either ([Packages](../guide/packages.md)).
 
 ```ant [temperature.ant]
 export func celsius(f: float64): float64 { (f - 32.0) * ratio() }

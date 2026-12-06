@@ -1,0 +1,6 @@
+{
+  "main": "leak.ant",
+  "dependencies": {
+    "h": "example.org/httpx@0.4.1"
+  }
+}

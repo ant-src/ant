@@ -1,0 +1,6 @@
+//! A file of the project that is not internal: its exports may not name an interface of an
+//! internal file, since the project is the package its author checks.
+
+import "./internal/area.ant" { Sized }
+
+export func size(s: Sized): int { s.size() }

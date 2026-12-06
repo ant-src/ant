@@ -125,6 +125,10 @@ type Module struct {
 	// Name is how a trace names a module of a package, path@version/file, which reads the same
 	// on every machine; "" for a file of the program's own, which its path names.
 	Name string
+	// Internal marks an internal file: a directory on its path from the package root, or for a
+	// file of the program's own from the directory of the project file, is named internal
+	// (section 10, Packages).
+	Internal bool
 	// Src, Layout, and Resolve are the module's source, layout, and the resolver's findings,
 	// kept when loading with Recover.
 	Src     string
@@ -173,16 +177,18 @@ type loader struct {
 
 	// The program's packages (packages.go): the roots of the load, where its project is looked
 	// for, and the project once a file of its own imported a package.
-	roots       []target
-	placed      bool
-	rootKey     string // the real path of the first root, or "" for a session
-	rootDisplay string
-	dir         string
-	opened      bool
-	project     Project
-	failed      *Fault                  // the last failure of a step
-	reported    map[diagKey]bool        // the failures reported
-	pkgs        map[string]*pkg.Package // the packages of the load's modules, by directory
+	roots        []target
+	placed       bool
+	rootKey      string // the real path of the first root, or "" for a session
+	projectRoot  string // the directory of the project file, once projectFound
+	projectFound bool
+	rootDisplay  string
+	dir          string
+	opened       bool
+	project      Project
+	failed       *Fault                  // the last failure of a step
+	reported     map[diagKey]bool        // the failures reported
+	pkgs         map[string]*pkg.Package // the packages of the load's modules, by directory
 }
 
 func newLoader(cfg Config) *loader {
@@ -617,6 +623,11 @@ func (l *loader) visit(key, display, raw, written string, at Diagnostic, root bo
 		}
 		if rel, err := filepath.Rel(p.Dir, at); err == nil {
 			m.Name = p.Name(filepath.ToSlash(rel))
+			m.Internal = pkg.Internal(filepath.ToSlash(rel))
+		}
+	} else if dir := l.projectDir(); dir != "" {
+		if rel, err := filepath.Rel(dir, key); err == nil && filepath.IsLocal(rel) {
+			m.Internal = pkg.Internal(filepath.ToSlash(rel))
 		}
 	}
 	if l.cfg.Recover {
@@ -643,6 +654,10 @@ func (l *loader) visit(key, display, raw, written string, at Diagnostic, root bo
 				l.diags = append(l.diags, Diagnostic{Path: display, Pos: imp.Pos, Msg: fmt.Sprintf(
 					"cannot import %q: it is a test file of another package, and a test file imports the test files of its own package only", imp.Path), Code: codes.Import})
 			}
+		}
+		if child != nil && child.Internal && child.Pkg != nil && !samePackage(m.Pkg, child.Pkg) {
+			l.diags = append(l.diags, Diagnostic{Path: display, Pos: imp.Pos, Msg: fmt.Sprintf(
+				"cannot import %q: it is an internal file of %s, which only the package's own files import", imp.Path, child.Pkg.Path), Code: codes.Import})
 		}
 		if child != nil {
 			imp.Module = child.Index

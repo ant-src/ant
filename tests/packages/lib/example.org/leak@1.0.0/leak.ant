@@ -1,0 +1,5 @@
+//! A package that reaches into an internal file of its dependency.
+
+import "h/internal/header.ant" { header }
+
+export func get(): string { header() }

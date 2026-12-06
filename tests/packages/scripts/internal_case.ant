@@ -1,0 +1,10 @@
+// spec: 10 Packages
+// A directory named internal in any letter case makes a file internal.
+import "example.org/leak@1.0.0/Internal/note.ant" { note }
+
+println(note())
+
+// expect
+// exit: 2
+// err: internal_case.ant:3:
+// err: internal file of example.org/leak

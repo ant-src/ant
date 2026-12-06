@@ -1,0 +1,7 @@
+//! An internal file of the project, read from the directory of its project file.
+
+export interface Sized {
+  size(s: Self): int
+}
+
+export func twice(n: int): int { n * 2 }

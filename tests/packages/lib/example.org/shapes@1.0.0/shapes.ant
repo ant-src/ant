@@ -1,0 +1,9 @@
+//! The main file. Its exports name an interface of an internal file, which no importer can name.
+
+import "./internal/shape.ant" { Shape, Square }
+
+export type Form = Shape
+
+export func area(s: Shape): float64 { s.area() }
+
+export func unit(): Square { Square{ side: 1.0 } }

@@ -146,8 +146,9 @@ hello-ant
 ```
 
 A file after the version, as in `"example.com/slug@1.2.0/words.ant"`, names another library of the
-package. In a project, `ant.json` gives the package a name and holds its version, and the import
-reads `import "slug" Slug`; see [Packages](../../guide/packages.md).
+package, unless a directory on its path is named `internal`: such a file is for the package's own
+files. In a project, `ant.json` gives the package a name and holds its version, and the import reads
+`import "slug" Slug`; see [Packages](../../guide/packages.md).
 
 ### Imported variables
 

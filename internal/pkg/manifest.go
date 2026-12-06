@@ -65,6 +65,9 @@ func ParseManifest(data []byte, mode int) (*Manifest, error) {
 			if err := CheckFile(m.Main); err != nil {
 				return nil, fmt.Errorf("main: %s", err)
 			}
+			if Internal(m.Main) {
+				return nil, fmt.Errorf("main: %q is an internal file, which only the package's own files import, and an import of the package's name reads main from outside it", m.Main)
+			}
 		case field == "bin":
 			if m.Bin, err = object(dec, field); err != nil {
 				return nil, err

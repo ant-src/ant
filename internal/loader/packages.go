@@ -117,6 +117,20 @@ func (l *loader) place(root, key, display string) {
 	l.dir = filepath.Dir(l.rootKey)
 }
 
+// projectDir is the directory of the program's project file, from which a file of the program's
+// own is internal (section 10, Packages), or "" when there is none.
+func (l *loader) projectDir() string {
+	if !l.projectFound {
+		l.projectFound = true
+		if l.cfg.Packages != nil && l.cfg.FS == nil && l.dir != "" {
+			if file := l.cfg.Packages.ProjectFile(l.dir); file != "" {
+				l.projectRoot = filepath.Dir(file)
+			}
+		}
+	}
+	return l.projectRoot
+}
+
 // realPath is p as an absolute path with its links resolved, or those of its directory when
 // there is no such file.
 func realPath(p string) string {

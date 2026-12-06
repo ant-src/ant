@@ -234,6 +234,9 @@ export func total(shapes: Array[Shape]): float64 {
 }
 ```
 
+In a package, the same holds for an interface of an internal file, one under `internal/`, named by
+an export of a public file ([Packages](../../guide/packages.md)).
+
 Imports are read-only. Only the module that declares an exported `var` assigns it, so change it
 through an exported function such as `bump`:
 

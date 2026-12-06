@@ -204,7 +204,8 @@ func TestManifest(t *testing.T) {
 }
 
 func TestManifestErrors(t *testing.T) {
-	for _, src := range []string{"{}", " { } \n", `{"main": "a.ant"}`, `{"bin": {"serve": "cli.ant"}}`} {
+	for _, src := range []string{"{}", " { } \n", `{"main": "a.ant"}`, `{"bin": {"serve": "cli.ant"}}`,
+		`{"main": "internals/a.ant"}`, `{"main": "internal.ant"}`, `{"bin": {"gen": "internal/gen.ant"}}`} {
 		if _, err := ParseManifest([]byte(src), OfProject); err != nil {
 			t.Errorf("ParseManifest(%s) = %v", src, err)
 		}
@@ -212,6 +213,7 @@ func TestManifestErrors(t *testing.T) {
 	bad := []string{
 		``, `[]`, `"x"`, `{} {}`, `{"main": 1}`, `{"main": "../a.ant"}`, `{"main": "a.ant", "main": "b.ant"}`,
 		`{"main": "..\\..\\a.ant"}`, `{"bin": {"x": "C:x.ant"}}`,
+		`{"main": "internal/a.ant"}`, `{"main": "src/Internal/a.ant"}`,
 		`{"bin": []}`, `{"bin": {"a.b": "x.ant"}}`, `{"bin": {"a": 1}}`, `{"bin": {"a": "/x.ant"}}`,
 		`{"dependencies": {"a": "x.test/a"}}`, `{"dependencies": {"a": "x.test/a@1.2"}}`, `{"dependencies": {"a": "a@1.2.0"}}`,
 		`{"dependencies": {"a.b": "x.test/a@1.2.0"}}`, `{"dependencies": {"a": "x.test/a@1.2.0", "a": "x.test/a@1.3.0"}}`,
@@ -243,9 +245,20 @@ func TestManifestErrors(t *testing.T) {
 	if err != nil || len(root.DevDependencies) != 1 {
 		t.Errorf("the ant.json of a root in the store reads as %+v, %v", root, err)
 	}
-	for _, src := range []string{`{"main": "../a.ant"}`, `{"dependencies": {"a": "x.test/a"}}`, `{"bin": {"a": ""}}`, `{"main": "a.ant", "main": "a.ant"}`} {
+	for _, src := range []string{`{"main": "../a.ant"}`, `{"dependencies": {"a": "x.test/a"}}`, `{"bin": {"a": ""}}`, `{"main": "a.ant", "main": "a.ant"}`, `{"main": "internal/a.ant"}`} {
 		if _, err := ParseManifest([]byte(src), OfDependency); err == nil {
 			t.Errorf("a dependency's ant.json %s is not refused", src)
+		}
+	}
+}
+
+func TestInternal(t *testing.T) {
+	for file, want := range map[string]bool{
+		"internal/scan.ant": true, "json/internal/num.ant": true, "Internal/x.ant": true, "a/INTERNAL/b/c.ant": true,
+		"internals/x.ant": false, "internal.ant": false, "a/internal.ant": false, "x.ant": false, "my-internal/x.ant": false,
+	} {
+		if got := Internal(file); got != want {
+			t.Errorf("Internal(%q) = %v, want %v", file, got, want)
 		}
 	}
 }

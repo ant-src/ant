@@ -1,0 +1,3 @@
+//! Internal in another letter case.
+
+export func note(): string { "note" }

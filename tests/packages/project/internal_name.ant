@@ -1,0 +1,12 @@
+// spec: 10 Packages
+// An internal file of a dependency is not imported by name, though the main file of the
+// package imports it by relative path.
+import "httpx" Httpx
+import "httpx/internal/header.ant" { header }
+
+println("${Httpx.get("/")} ${header()}")
+
+// expect
+// exit: 2
+// err: internal_name.ant:5:
+// err: internal file of example.org/httpx

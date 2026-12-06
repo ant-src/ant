@@ -1,0 +1,11 @@
+// spec: 10 Packages
+// An internal file of a package is imported only by the package's own files: a pin does not
+// reach it.
+import "example.org/httpx@0.4.1/internal/header.ant" { header }
+
+println(header())
+
+// expect
+// exit: 2
+// err: internal_pin.ant:4:
+// err: internal file of example.org/httpx

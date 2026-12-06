@@ -1,0 +1,8 @@
+// spec: 10 Packages
+// Only a directory named internal makes a file internal: internals/ is public.
+import "example.org/shapes@1.0.0/internals/ok.ant" { ok }
+
+println(ok())
+
+// expect
+// out: ok

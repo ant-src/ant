@@ -1,0 +1,11 @@
+// spec: 10 Packages
+// The program's own files import its internal files by relative path. The interface rule holds
+// in them, read from the directory of the project file.
+import "./lib/internal/area.ant" { twice }
+import "./lib/sized.ant" Sized
+
+println(twice(21))
+
+// expect
+// out: 42
+// check: size is exported but names the interface Sized of the internal file

@@ -1,0 +1,9 @@
+//! An internal file: the package's own files import it, and nothing outside.
+
+export interface Shape {
+  area(s: Self): float64
+}
+
+export type Square = { side: float64 }
+
+export func Square.area(q: Square): float64 { q.side * q.side }

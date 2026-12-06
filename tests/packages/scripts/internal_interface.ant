@@ -1,0 +1,11 @@
+// spec: 10; 10 Packages
+// An export of a file that is not internal may not name an interface of an internal file of its
+// package, through an alias either. A type of one may leave, as a private type may.
+import "example.org/shapes@1.0.0" Shapes
+
+println(Shapes.area(Shapes.unit()))
+
+// expect
+// out: 1.0
+// check: area is exported but names the interface Shape of the internal file
+// check: Form is exported but names the interface Shape of the internal file

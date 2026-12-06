@@ -1,0 +1,10 @@
+// spec: 10 Packages
+// A package does not reach into an internal file of its dependency either.
+import "example.org/leak@1.0.0" Leak
+
+println(Leak.get())
+
+// expect
+// exit: 2
+// err: leak.ant:3:
+// err: internal file of example.org/httpx

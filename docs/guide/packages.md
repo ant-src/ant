@@ -312,8 +312,16 @@ git push origin v1.2.0
 
 These four are all the fields. `ant` rejects any other field in the `ant.json` of your own project.
 
-- **Every library is public.** A user imports any library of the package by its path, such as
-  `slug/words.ant`, so `export` is the line between what you offer and what you keep.
+- **Every library outside `internal/` is public.** A user imports any other library of the package
+  by its path, such as `slug/words.ant`, so `export` is the line between what you offer and what you
+  keep.
+- **Keep helpers in `internal/`.** A file under a directory named `internal`, such as
+  `slug/internal/words.ant`, is imported only by the package's own files. An import of it from
+  another package or a program is an error, so you can rename its exports in any release. `main`
+  cannot name such a file.
+- **An interface in your API lives in a public file.** An export of a public file may not name an
+  interface of an internal file, since a user could not name it to satisfy it. `ant check` in your
+  repository reports it.
 - **Inside the package,** a file imports the package's own files by relative path and the package's
   dependencies by the names in its own `ant.json`. So one name may mean different packages in your
   package and in the project that uses it. A relative path cannot leave the package.

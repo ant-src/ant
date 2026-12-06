@@ -1,0 +1,10 @@
+// spec: 10 Packages; packages 1 Packages and ant.json
+// A main file that is internal makes the package's ant.json an error, and the package is
+// refused.
+import "example.org/inner@1.0.0" Inner
+
+println(Inner.inner())
+
+// expect
+// exit: 2
+// err: internal file
