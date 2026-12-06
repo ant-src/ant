@@ -141,6 +141,10 @@ type Checker struct {
 	seen    map[string]bool
 	mods    []*moduleInfo
 	prelude map[string]*entity
+	// internal holds, by the directory of a package or "" for the program's own files, the
+	// interfaces the package's internal files export, each as an error names it; built once,
+	// by hiddenInterfaces.
+	internal map[string]map[*types.Decl]string
 	// bytes is the declaration of Bytes, built in like string: len, for, indexing and is take
 	// it whether or not the host removed the namespace of its functions.
 	bytes *types.Decl
@@ -1449,17 +1453,39 @@ func (c *Checker) hiddenInterfaces(mi *moduleInfo) map[*types.Decl]string {
 	if mi.m.Internal {
 		return hidden
 	}
-	for _, mj := range c.mods {
-		if mj == nil || !mj.m.Internal || !samePackage(mi, mj) {
-			continue
-		}
-		for name, ent := range mj.exports {
-			if ent.kind == entType && ent.decl != nil && ent.decl.Kind == types.InterfaceDecl {
-				hidden[ent.decl] = fmt.Sprintf("the interface %s of the internal file %s", name, mj.m.File.Path)
+	if c.internal == nil {
+		c.internal = map[string]map[*types.Decl]string{}
+		for _, mj := range c.mods {
+			if mj == nil || !mj.m.Internal {
+				continue
+			}
+			// a file of a package by the package, and never by its place in the store
+			file := mj.m.Name
+			if file == "" {
+				file = mj.m.File.Path
+			}
+			for name, ent := range mj.exports {
+				if ent.kind == entType && ent.decl != nil && ent.decl.Kind == types.InterfaceDecl {
+					dir := packageDir(mj)
+					if c.internal[dir] == nil {
+						c.internal[dir] = map[*types.Decl]string{}
+					}
+					c.internal[dir][ent.decl] = fmt.Sprintf("the interface %s of the internal file %s", name, file)
+				}
 			}
 		}
 	}
+	maps.Copy(hidden, c.internal[packageDir(mi)])
 	return hidden
+}
+
+// packageDir is the directory of a module's package, or "" for a file of the program's own,
+// by which samePackage tells packages apart.
+func packageDir(mi *moduleInfo) string {
+	if mi.m.Pkg == nil {
+		return ""
+	}
+	return mi.m.Pkg.Dir
 }
 
 // funcTypes is a function type's parameter and result types.

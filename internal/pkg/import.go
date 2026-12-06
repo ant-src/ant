@@ -51,6 +51,9 @@ func ParseImport(s string) (Import, error) {
 	case IsName(first):
 		if more {
 			if err := CheckFile(rest); err != nil {
+				if why := respelled(rest); why != "" {
+					return Import{}, &FormError{Msg: fmt.Sprintf("cannot import %q: %s", s, why)}
+				}
 				return Import{}, &FormError{Msg: fmt.Sprintf(
 					"cannot import %q: after the name %s comes a file of the package, a path with no empty segment, . or ..", s, first)}
 			}
@@ -80,6 +83,9 @@ func ParseImport(s string) (Import, error) {
 	}
 	if hasFile {
 		if err := CheckFile(file); err != nil {
+			if why := respelled(file); why != "" {
+				return Import{}, &FormError{Msg: fmt.Sprintf("cannot import %q: %s", s, why)}
+			}
 			return Import{}, &FormError{Msg: fmt.Sprintf(
 				"cannot import %q: after the version comes a file of the package, a path with no empty segment, . or ..", s)}
 		}

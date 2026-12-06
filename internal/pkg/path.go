@@ -68,12 +68,22 @@ func checkElem(elem string) error {
 			return fmt.Errorf("is a device name of Windows")
 		}
 	}
-	for _, part := range []string{short, elem} {
-		if i := strings.LastIndexByte(part, '~'); i >= 0 && i < len(part)-1 && strings.Trim(part[i+1:], "0123456789") == "" {
-			return fmt.Errorf("ends in ~ and digits, as a short name of Windows does")
-		}
+	if isShortName(elem) {
+		return fmt.Errorf("ends in ~ and digits, as a short name of Windows does")
 	}
 	return nil
+}
+
+// isShortName reports whether elem, or its part before the first dot, ends in ~ and digits, as
+// a short name of Windows does: PROGRA~1, INTERN~1.ANT.
+func isShortName(elem string) bool {
+	short, _, _ := strings.Cut(elem, ".")
+	for _, part := range []string{short, elem} {
+		if i := strings.LastIndexByte(part, '~'); i >= 0 && i < len(part)-1 && strings.Trim(part[i+1:], "0123456789") == "" {
+			return true
+		}
+	}
+	return false
 }
 
 // CheckName reports why s is not a name of a dependency or a command: a letter, then letters,
@@ -102,14 +112,37 @@ func isLetter(c byte) bool { return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
 
 // CheckFile reports why s is not a file of a package: a path from the package root whose
 // segments are joined by / and are none of them empty, . or .., with no \ or : in it, which
-// Windows reads as parts of a path (packages.md section 1).
+// Windows reads as parts of a path. No segment ends in a dot or a space, or in ~ and digits,
+// alone or before its first dot, since Windows reads those as another spelling of a name, which
+// would let an import through to an internal file (packages.md section 1).
 func CheckFile(s string) error {
 	for _, seg := range strings.Split(s, "/") {
 		if seg == "" || seg == "." || seg == ".." || strings.ContainsAny(seg, `\:`) {
 			return fmt.Errorf("%q is not a file of a package: a path from the package root has no empty segment, ., .., \\ or :", s)
 		}
 	}
+	if why := respelled(s); why != "" {
+		return fmt.Errorf("%q is not a file of a package: %s", s, why)
+	}
 	return nil
+}
+
+// respelled says why a file, a path from the package root, names its file by another spelling
+// on Windows: a segment ends in a dot or a space, which Windows drops, or in ~ and digits, as a
+// short name does. It is "" for a file with no such segment.
+func respelled(file string) string {
+	for _, seg := range strings.Split(file, "/") {
+		if seg == "" || seg == "." || seg == ".." {
+			continue
+		}
+		if last := seg[len(seg)-1]; last == '.' || last == ' ' {
+			return fmt.Sprintf("the segment %q ends in a dot or a space, which Windows drops", seg)
+		}
+		if isShortName(seg) {
+			return fmt.Sprintf("the segment %q ends in ~ and digits, as a short name of Windows does", seg)
+		}
+	}
+	return ""
 }
 
 // Internal reports whether file, a path from the package root joined by /, is an internal file:

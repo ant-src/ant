@@ -626,7 +626,9 @@ func (l *loader) visit(key, display, raw, written string, at Diagnostic, root bo
 			m.Internal = pkg.Internal(filepath.ToSlash(rel))
 		}
 	} else if dir := l.projectDir(); dir != "" {
-		if rel, err := filepath.Rel(dir, key); err == nil && filepath.IsLocal(rel) {
+		// by the real path, as the project's directory is: a file given as text, as an editor
+		// gives an open one, is keyed by its path as written
+		if rel, err := filepath.Rel(dir, realPath(key)); err == nil && filepath.IsLocal(rel) {
 			m.Internal = pkg.Internal(filepath.ToSlash(rel))
 		}
 	}

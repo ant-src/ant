@@ -7,5 +7,5 @@ println(Shapes.area(Shapes.unit()))
 
 // expect
 // out: 1.0
-// check: area is exported but names the interface Shape of the internal file
-// check: Form is exported but names the interface Shape of the internal file
+// check: area is exported but names the interface Shape of the internal file example.org/shapes@1.0.0/internal/shape.ant in its signature
+// check: Form is exported but names the interface Shape of the internal file example.org/shapes@1.0.0/internal/shape.ant in its body

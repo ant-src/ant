@@ -1,0 +1,11 @@
+// spec: 10 Packages; packages 1 Packages and ant.json
+// A file after a pin has no segment that ends in a dot or a space, or in ~ and digits: Windows
+// reads those as another spelling of a name, here of the internal directory.
+import "example.org/httpx@0.4.1/internal./header.ant" { header }
+
+println(header())
+
+// expect
+// exit: 2
+// err: internal_spelling.ant:4:
+// err: ends in a dot or a space

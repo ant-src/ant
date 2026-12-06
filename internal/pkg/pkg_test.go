@@ -94,12 +94,13 @@ func TestNamesAndFiles(t *testing.T) {
 			t.Errorf("IsName(%q) = true", n)
 		}
 	}
-	for _, f := range []string{"a.ant", "dir/a.ant", "a b/c.ant"} {
+	for _, f := range []string{"a.ant", "dir/a.ant", "a b/c.ant", ".hidden/a.ant", "a~b/c.ant", "~/a.ant", "a~1b.ant"} {
 		if err := CheckFile(f); err != nil {
 			t.Errorf("CheckFile(%q) = %v", f, err)
 		}
 	}
-	for _, f := range []string{"", "/a.ant", "a//b.ant", "./a.ant", "a/../b.ant", "a/", "..", `..\..\a.ant`, `a\b.ant`, "C:a.ant", "a/b:c.ant"} {
+	for _, f := range []string{"", "/a.ant", "a//b.ant", "./a.ant", "a/../b.ant", "a/", "..", `..\..\a.ant`, `a\b.ant`, "C:a.ant", "a/b:c.ant",
+		"internal./a.ant", "internal /a.ant", "a.ant.", "a.ant ", "INTERN~1/a.ant", "dir/A~12.ANT"} {
 		if err := CheckFile(f); err == nil {
 			t.Errorf("CheckFile(%q) = nil, want an error", f)
 		}

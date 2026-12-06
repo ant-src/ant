@@ -210,3 +210,17 @@ func TestPackagesFaults(t *testing.T) {
 	changed("ant.lock")
 	atImports("a package the store lacks", "example.test/yaml 1.2.0 is not in the store of packages", "ant check")
 }
+
+// TestInternalInterface: an export of a file of the project may not name an interface of an
+// internal file, read from the directory of the project file, also for a file the editor has
+// open, whose path may differ from its real one by a link: the temporary directory on macOS.
+func TestInternalInterface(t *testing.T) {
+	area := "export interface Sized {\n  size(s: Self): int\n}\n"
+	c, _, _ := startPackages(t, map[string]string{"lib/internal/area.ant": area})
+	c.open("lib/internal/area.ant", area)
+	uri := c.open("lib/sized.ant", "import \"./internal/area.ant\" { Sized }\n\nexport func size(s: Sized): int { s.size() }\n")
+	ds := c.diagnostics(uri)
+	if len(ds) != 1 || !strings.Contains(ds[0].Message, "names the interface Sized of the internal file") {
+		t.Errorf("diagnostics: %+v", ds)
+	}
+}
