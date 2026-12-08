@@ -12,7 +12,8 @@ no network.
 
 ## Vendoring a project
 
-A project that uses one package, where `ant vendor` prints each package it copies:
+A project that uses one package, with the `ant.lock` that [`ant add`](add.md) wrote. `ant vendor`
+needs the lock, and prints each package it copies:
 
 ```json [ant.json]
 {
@@ -102,11 +103,11 @@ it.
 
 ## Exit status
 
-| Exit status | When                                                                                                       |
-| ----------- | ---------------------------------------------------------------------------------------------------------- |
-| `0`         | `ant.vendor` holds the packages of the lock                                                                |
-| `1`         | there is no project file, the lock is missing or out of date, or a package cannot be fetched or is refused |
-| `2`         | the usage is wrong: any argument                                                                           |
+| Exit status | When                                                                                                                                                                           |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `0`         | `ant.vendor` holds the packages of the lock                                                                                                                                    |
+| `1`         | there is no project file, the lock is missing or out of date, a package cannot be fetched or is refused, or the current directory is in the store or in a tree of `ant.vendor` |
+| `2`         | the usage is wrong: any argument                                                                                                                                               |
 
 ## See also
 

@@ -248,7 +248,7 @@ two-words
 - **Arguments** after the package reach `Os.args()`, and `Os.program()` returns the argument as
   given, such as `example.com/slugify@1.0.0`.
 - **A version is three numbers.** `@v1.0.0` and `@1.0` are errors, and so is a path with no `@`,
-  whose message offers `@latest`. A file on disk whose path looks like a package runs as
+  whose message offers `@latest`. To run a file on disk whose path looks like a package, write it as
   `./example.com/…`.
 - **Only `ant run` takes a package.** `ant check`, `ant test`, and the `#!` line take files.
 - A package that cannot be fetched, a version with no tag, and a file the package does not hold stop

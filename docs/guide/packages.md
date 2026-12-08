@@ -367,7 +367,7 @@ store lacks, they report an error that names `ant check`, which fetches it.
 [`ant vendor`](../tools/vendor.md) copies every package of the lock into `ant.vendor`, beside
 `ant.json`. Commit it, and the project runs from it on any machine, with no store, no `git`, and no
 network. A Go program that embeds Ant embeds the directory with its scripts
-([Embedding](embedding.md#packages)), and the online editor reads it from the folder it opens.
+([Embedding](embedding.md#packages)).
 
 Run `ant vendor` again after every change to the lock. A run that prints nothing shows that
 `ant.vendor` holds what the lock names and nobody edited it.
