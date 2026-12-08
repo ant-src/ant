@@ -324,3 +324,29 @@ func TestSessionVendorMoves(t *testing.T) {
 		t.Errorf("R2.get(p) after ant vendor = %v, %v; want 1", v, err)
 	}
 }
+
+// TestWithFSInternal: under WithFS a program's own files follow the rules of a project, as the
+// rule for internal files: an export of a public file may not name an interface of an internal
+// one (packages.md section 10). It holds at the root of the fs.FS and below it.
+func TestWithFSInternal(t *testing.T) {
+	files := map[string]string{
+		"ant.json":              "{}",
+		"main.ant":              "import \"./lib/sized.ant\" { size }\n\nprintln(size)\n",
+		"lib/sized.ant":         "import \"./internal/area.ant\" { Sized }\n\nexport func size(s: Sized): int { s.size() }\n",
+		"lib/internal/area.ant": "export interface Sized {\n  size(s: Self): int\n}\n",
+	}
+	for _, dir := range []string{"", "app/"} {
+		fsys := fstest.MapFS{}
+		for name, src := range files {
+			fsys[dir+name] = &fstest.MapFile{Data: []byte(src)}
+		}
+		diags, _ := ant.Check([]string{dir + "main.ant"}, ant.WithFS(fsys))
+		found := false
+		for _, d := range diags {
+			found = found || strings.Contains(d.Message, "names the interface Sized of the internal file")
+		}
+		if !found {
+			t.Errorf("in %q: %v, want the internal interface reported", dir, diags)
+		}
+	}
+}

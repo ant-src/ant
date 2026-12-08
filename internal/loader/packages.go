@@ -5,6 +5,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"strings"
 
 	"ant-lang.org/ast"
 	"ant-lang.org/internal/codes"
@@ -130,7 +131,9 @@ func (l *loader) projectDir() string {
 	if !l.projectFound {
 		l.projectFound = true
 		if l.cfg.Packages != nil && l.dir != "" {
-			if file := l.cfg.Packages.ProjectFile(l.dir); file != "" {
+			if file := l.cfg.Packages.ProjectFile(l.dir); file != "" && l.cfg.FS != nil {
+				l.projectRoot = path.Dir(file)
+			} else if file != "" {
 				l.projectRoot = filepath.Dir(file)
 			}
 		}
@@ -140,6 +143,15 @@ func (l *loader) projectDir() string {
 
 // realPath is p as an absolute path with its links resolved, or those of its directory when
 // there is no such file.
+// real is the path of a file that rules of place are decided by: its real path on the disk, or
+// its path in a host's fs.FS, which has no links and whose paths are already clean.
+func (l *loader) real(p string) string {
+	if l.cfg.FS != nil {
+		return path.Clean(strings.TrimPrefix(p, "/"))
+	}
+	return realPath(p)
+}
+
 func realPath(p string) string {
 	abs, err := filepath.Abs(p)
 	if err != nil {

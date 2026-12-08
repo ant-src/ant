@@ -619,7 +619,7 @@ func (l *loader) visit(key, display, raw, written string, at Diagnostic, root bo
 	if p != nil {
 		at := key
 		if root {
-			at = realPath(raw) // a root given as text is placed by its path
+			at = l.real(raw) // a root given as text is placed by its path
 		}
 		if rel, err := filepath.Rel(p.Dir, at); err == nil {
 			m.Name = p.Name(filepath.ToSlash(rel))
@@ -628,7 +628,7 @@ func (l *loader) visit(key, display, raw, written string, at Diagnostic, root bo
 	} else if dir := l.projectDir(); dir != "" {
 		// by the real path, as the project's directory is: a file given as text, as an editor
 		// gives an open one, is keyed by its path as written
-		if rel, err := filepath.Rel(dir, realPath(key)); err == nil && filepath.IsLocal(rel) {
+		if rel, err := filepath.Rel(dir, l.real(key)); err == nil && filepath.IsLocal(rel) {
 			m.Internal = pkg.Internal(filepath.ToSlash(rel))
 		}
 	}
