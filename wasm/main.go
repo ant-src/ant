@@ -318,11 +318,13 @@ func result(status int, diags any) js.Value {
 // languageServer is languageServer(onMessage, onLog): it starts a language server
 // and returns a connection to it. The server's messages reach onMessage as JSON strings, and its
 // log lines reach onLog when it is given. The connection's send takes a message as a JSON
-// string, and close ends the server as the end of its input stream does.
+// string, and close ends the server as the end of its input stream does. A program imports
+// packages from the ant.vendor of its project, whose files, with its ant.json and ant.lock, the
+// client opens as documents; none of them is analyzed on its own.
 func languageServer(this js.Value, args []js.Value) any {
 	logw := logWriter(args, 1)
 	return connection(args[0], func(in io.Reader, out io.Writer) {
-		lsp.Serve(context.Background(), in, out, logw)
+		lsp.Serve(context.Background(), in, out, logw, lsp.WithOpenPackages())
 	})
 }
 
@@ -493,7 +495,9 @@ func call(f js.Value, args ...any) {
 // root is the path of a program's root module in the file system mapFS makes.
 func root(path string) string { return strings.TrimPrefix(path, "/") }
 
-// mapFS is the file system a program is loaded from: its modules, by path.
+// mapFS is the file system a program is loaded from: its modules, by path. A program imports
+// packages from the ant.vendor of its project when files hold its ant.json, its ant.lock and
+// the files of its ant.vendor too; nothing is fetched.
 func mapFS(files map[string]string) fs.FS {
 	fsys := fstest.MapFS{}
 	for path, src := range files {

@@ -7,6 +7,7 @@ import (
 	"ant-lang.org/ast"
 	"ant-lang.org/internal/check"
 	"ant-lang.org/internal/loader"
+	"ant-lang.org/internal/pkg/project"
 	"ant-lang.org/internal/prelude"
 	"ant-lang.org/parser"
 )
@@ -44,6 +45,9 @@ func (s *Server) analyze(doc *document) *analysis {
 	sources := map[string]string{}
 	for path, d := range open {
 		sources[path] = d.text
+	}
+	if s.openPackages && len(s.cache) == 0 {
+		s.packages = project.NewFS(newOpenFS(sources))
 	}
 	a := &analysis{root: doc, modules: map[string]*loader.Module{}, docs: map[string]*document{}, server: s}
 	var prog *loader.Program

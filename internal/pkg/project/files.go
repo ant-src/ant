@@ -65,10 +65,8 @@ func (fsys) real(name string) string                 { return name }
 func (fsys) sep() string                             { return "/" }
 
 func (fsys) up(dir string) (string, bool) {
-	if dir == "." || dir == "" {
-		return ".", false
-	}
-	return path.Dir(dir), true
+	parent := path.Dir(dir)
+	return parent, dir != "." && dir != "" && parent != dir
 }
 
 func (fsys) locate(root, file string) (*pkg.Package, string, bool) {

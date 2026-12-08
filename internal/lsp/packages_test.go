@@ -224,3 +224,50 @@ func TestInternalInterface(t *testing.T) {
 		t.Errorf("diagnostics: %+v", ds)
 	}
 }
+
+// TestOpenPackages: with WithOpenPackages, a program imports packages from an ant.vendor whose
+// files, with the project file and the lock, are open documents, as the online editor opens
+// them; the disk holds none of them, and none of them is analyzed on its own.
+func TestOpenPackages(t *testing.T) {
+	c := startWith(t, nil, ClientCapabilities{}, WithOpenPackages())
+	root := filepath.Join("..", "..", "testdata", "vendored")
+	var main string
+	filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() || filepath.Base(path) == ".gitattributes" {
+			return err
+		}
+		data, _ := os.ReadFile(path)
+		rel, _ := filepath.Rel(root, path)
+		if rel == filepath.Join("app", "main.ant") {
+			main = string(data)
+			return nil
+		}
+		c.open(filepath.ToSlash(rel), string(data))
+		return nil
+	})
+	uri := c.open("app/main.ant", main)
+	if ds := c.diagnostics(uri); len(ds) != 0 {
+		t.Fatalf("diagnostics: %+v", ds)
+	}
+	var hover Hover
+	c.call("textDocument/hover", c.pos(uri, at(main, "hello", 1, 1)), &hover)
+	if !strings.Contains(hover.Contents.Value, "func hello(name: string): string") {
+		t.Errorf("hover: %q", hover.Contents.Value)
+	}
+	for _, m := range c.received {
+		if strings.HasSuffix(m.URI, "/ant.json") || strings.HasSuffix(m.URI, "/ant.lock") || strings.Contains(m.URI, "/ant.vendor/") {
+			t.Errorf("diagnostics published for %s", m.URI)
+		}
+	}
+
+	// Without the ant.vendor, the import says to run ant vendor.
+	c2 := startWith(t, nil, ClientCapabilities{}, WithOpenPackages())
+	for _, name := range []string{"ant.json", "ant.lock"} {
+		data, _ := os.ReadFile(filepath.Join(root, "app", name))
+		c2.open("app/"+name, string(data))
+	}
+	uri = c2.open("app/main.ant", main)
+	if ds := c2.diagnostics(uri); len(ds) != 1 || !strings.Contains(ds[0].Message, "run ant vendor") {
+		t.Errorf("no ant.vendor: %+v", ds)
+	}
+}

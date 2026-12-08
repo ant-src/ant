@@ -38,6 +38,8 @@ type Server struct {
 	// an import of a package does not resolve, as in a host that gives programs their sources.
 	packages      loader.Packages
 	resetPackages func()
+	// openPackages reads packages from the open documents, made again whenever they change.
+	openPackages bool
 	caps          ClientCapabilities
 	files         map[string]*workspaceFile // the open documents, parsed, by path
 	disk          map[string]*workspaceFile // the files under the workspace folders, parsed, by path
@@ -65,6 +67,14 @@ type Option func(*Server)
 // projects, so that an ant.json or a lock that changed is read again.
 func WithPackages(packages loader.Packages, reset func()) Option {
 	return func(s *Server) { s.packages, s.resetPackages = packages, reset }
+}
+
+// WithOpenPackages lets the programs that are analyzed import packages from the ant.vendor of
+// a project whose files are open documents: its ant.json, its lock, and the files of its
+// ant.vendor, ant.json files too. It is for a client with no disk, as the online editor: nothing
+// is read from a disk or fetched (spec/packages.md section 10).
+func WithOpenPackages() Option {
+	return func(s *Server) { s.openPackages = true }
 }
 
 // Serve runs a server over r and w until the client sends exit or the stream ends, logging to

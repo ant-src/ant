@@ -13,7 +13,7 @@ import (
 // publishAll publishes the diagnostics of every open document.
 func (s *Server) publishAll() {
 	for _, d := range s.docs {
-		if d.path != "" {
+		if d.path != "" && !d.packageFile() {
 			s.publish(d)
 		}
 	}
