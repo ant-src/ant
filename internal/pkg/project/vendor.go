@@ -275,7 +275,9 @@ func removeEmpty(dir string) {
 		}
 		return nil
 	})
-	sort.Slice(dirs, func(i, j int) bool { return strings.Count(dirs[i], string(filepath.Separator)) > strings.Count(dirs[j], string(filepath.Separator)) })
+	sort.Slice(dirs, func(i, j int) bool {
+		return strings.Count(dirs[i], string(filepath.Separator)) > strings.Count(dirs[j], string(filepath.Separator))
+	})
 	for _, d := range dirs {
 		os.Remove(d) // fails unless empty
 	}
