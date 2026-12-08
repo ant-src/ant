@@ -3,6 +3,7 @@ package loader
 import (
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 
 	"ant-lang.org/ast"
@@ -97,6 +98,12 @@ func (l *loader) place(root, key, display string) {
 	l.placed = true
 	l.rootDisplay = display
 	if l.cfg.FS != nil {
+		// In a host's fs.FS the root is placed by its path there, from which the project file
+		// is looked for up to the root of the file system (packages.md section 10).
+		if l.cfg.Session == nil {
+			l.rootKey = key
+			l.dir = path.Dir(key)
+		}
 		return
 	}
 	if l.cfg.Session != nil {
@@ -122,7 +129,7 @@ func (l *loader) place(root, key, display string) {
 func (l *loader) projectDir() string {
 	if !l.projectFound {
 		l.projectFound = true
-		if l.cfg.Packages != nil && l.cfg.FS == nil && l.dir != "" {
+		if l.cfg.Packages != nil && l.dir != "" {
 			if file := l.cfg.Packages.ProjectFile(l.dir); file != "" {
 				l.projectRoot = filepath.Dir(file)
 			}
@@ -149,7 +156,7 @@ func realPath(p string) string {
 
 // locate is the package of the store that holds the file at a real path, or nil.
 func (l *loader) locate(key string) *pkg.Package {
-	if l.cfg.Packages == nil || l.cfg.FS != nil || !filepath.IsAbs(key) {
+	if l.cfg.Packages == nil || l.cfg.FS == nil && !filepath.IsAbs(key) {
 		return nil
 	}
 	p, _, ok := l.cfg.Packages.Locate(key)
@@ -274,7 +281,7 @@ func (l *loader) target(m *Module, imp *ast.Import, raw, display string, kept bo
 		}
 		return target{key, disp, l.join(imp.Path, raw), p}, true
 	}
-	if l.cfg.Packages == nil || l.cfg.FS != nil {
+	if l.cfg.Packages == nil {
 		return fail(codes.MissingModule, fmt.Sprintf(
 			"cannot import %q: packages cannot be loaded here: the host that runs the program gives it no store of packages", imp.Path), "")
 	}
@@ -354,14 +361,21 @@ func (s *Scanner) Pins(root string) []Pin {
 // group, named "".
 func (s *Scanner) Group(root string) string {
 	l := s.l
-	if l.cfg.Packages == nil || l.cfg.FS != nil {
+	if l.cfg.Packages == nil {
 		return ""
 	}
-	real := realPath(root)
+	real, dir := "", ""
+	if l.cfg.FS != nil {
+		real, _ = l.canonical(root, "")
+		dir = path.Dir(real)
+	} else {
+		real = realPath(root)
+		dir = filepath.Dir(real)
+	}
 	if p := l.locate(real); p != nil {
 		return "package " + p.Dir
 	}
-	if file := l.cfg.Packages.ProjectFile(filepath.Dir(real)); file != "" {
+	if file := l.cfg.Packages.ProjectFile(dir); file != "" {
 		return "project " + file
 	}
 	if len(s.Pins(root)) > 0 {

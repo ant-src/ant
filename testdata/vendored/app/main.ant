@@ -1,0 +1,3 @@
+import "greet" Greet
+
+println(Greet.hello("embed"))

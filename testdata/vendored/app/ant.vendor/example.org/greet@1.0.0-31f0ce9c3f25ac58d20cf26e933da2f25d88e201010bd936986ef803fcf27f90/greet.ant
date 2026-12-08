@@ -1,0 +1,3 @@
+import "./_names.ant" { greeting }
+
+export func hello(name: string): string { "${greeting}, ${name}" }

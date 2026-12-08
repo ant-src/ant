@@ -3,7 +3,9 @@ package ant_test
 import (
 	"bytes"
 	"context"
+	"embed"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -67,8 +69,9 @@ func TestWithStore(t *testing.T) {
 		t.Errorf("without a store: %s", got)
 	}
 	fsys := fstest.MapFS{"main.ant": {Data: []byte("import \"yaml\" Yaml\n\nprintln(Yaml.version())\n")}, "ant.json": {Data: []byte("{}")}}
+	// Beside WithFS the store is not read: the program's ant.json in the fs.FS names no yaml.
 	_, err = ant.Load("main.ant", ant.WithFS(fsys), ant.WithStore(storeDir))
-	if got := message(err); !strings.HasPrefix(got, "missing-module: cannot import \"yaml\": packages cannot be loaded here") {
+	if got := message(err); !strings.Contains(got, "has no dependency named yaml") {
 		t.Errorf("beside WithFS: %s", got)
 	}
 
@@ -93,6 +96,75 @@ func TestWithStore(t *testing.T) {
 	}
 	if diags, loaded := ant.Check([]string{main}); len(diags) != 1 || loaded {
 		t.Errorf("Check without a store: %v, loaded %v", diags, loaded)
+	}
+}
+
+// TestWithFSVendor: a program that a host gives as an fs.FS reads its packages from the
+// ant.vendor beside its project file, in that file system, and fetches nothing (packages.md
+// section 10).
+func TestWithFSVendor(t *testing.T) {
+	dir, storeDir, _ := packagesProject(t)
+	os.WriteFile(filepath.Join(dir, "main.ant"), []byte("import \"yaml\" Yaml\n\nprintln(Yaml.version())\n"), 0o644)
+	c := &project.Command{Packages: project.New(store.New(storeDir)), Dir: dir}
+	if err := c.Vendor(); err != nil {
+		t.Fatal(err)
+	}
+	// The project lies in a directory of the file system, and the program is found from there.
+	fsys := os.DirFS(filepath.Dir(dir))
+	root := filepath.Base(dir) + "/main.ant"
+	var out bytes.Buffer
+	prog, err := ant.Load(root, ant.WithFS(fsys))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := prog.Run(context.Background(), ant.WithStdout(&out)); err != nil || out.String() != "1.2.0\n" {
+		t.Errorf("run: %v, %q", err, out.String())
+	}
+	if diags, loaded := ant.Check([]string{root}, ant.WithFS(fsys)); len(diags) > 0 || !loaded {
+		t.Errorf("Check: %v, loaded %v", diags, loaded)
+	}
+
+	message := func(fsys fs.FS, root string) string {
+		t.Helper()
+		_, err := ant.Load(root, ant.WithFS(fsys))
+		var le *ant.LoadError
+		if !errors.As(err, &le) || len(le.Diagnostics) != 1 {
+			t.Fatalf("error %v, want a load error with one diagnostic", err)
+		}
+		return le.Diagnostics[0].Message
+	}
+	// With no ant.vendor, a package cannot be loaded, and the message names ant vendor.
+	files := fstest.MapFS{}
+	for _, name := range []string{"main.ant", "ant.json", "ant.lock"} {
+		data, _ := os.ReadFile(filepath.Join(dir, name))
+		files["app/"+name] = &fstest.MapFile{Data: data}
+	}
+	if got := message(files, "app/main.ant"); !strings.Contains(got, "run ant vendor") {
+		t.Errorf("no ant.vendor: %s", got)
+	}
+	// The search for a project file stops at the root of the fs.FS.
+	if got := message(fstest.MapFS{"main.ant": files["app/main.ant"]}, "main.ant"); !strings.Contains(got, "packages cannot be loaded here") {
+		t.Errorf("no ant.json: %s", got)
+	}
+}
+
+//go:embed all:testdata/vendored
+var vendored embed.FS
+
+// TestEmbedVendored loads a project that a Go program embeds with its ant.vendor, as
+// docs/guide/embedding.md says to: all: keeps the package's file _names.ant.
+func TestEmbedVendored(t *testing.T) {
+	fsys, err := fs.Sub(vendored, "testdata/vendored")
+	if err != nil {
+		t.Fatal(err)
+	}
+	prog, err := ant.Load("app/main.ant", ant.WithFS(fsys))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if err := prog.Run(context.Background(), ant.WithStdout(&out)); err != nil || out.String() != "hello, embed\n" {
+		t.Errorf("run: %v, %q", err, out.String())
 	}
 }
 

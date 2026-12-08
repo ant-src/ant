@@ -135,7 +135,11 @@ func (c config) run(prelude map[string]value.Value) interp.Config {
 type Option func(*config)
 
 // WithFS reads sources from fsys instead of the operating system. Paths are then fs.FS paths:
-// slash-separated and relative to the root of fsys.
+// slash-separated and relative to the root of fsys. A program there imports packages from the
+// ant.vendor beside its project file, the ant.json in its directory or the nearest above, up to
+// the root of fsys, with its lock, all read from fsys; nothing is fetched (packages.md section
+// 10). Embed a directory with //go:embed all:dir, since a package may hold a file whose name
+// begins with . or _.
 func WithFS(fsys fs.FS) Option { return func(c *config) { c.fsys = fsys } }
 
 // WithStore lets Load, Check and a session load the packages a program imports (packages.md):
@@ -143,8 +147,8 @@ func WithFS(fsys fs.FS) Option { return func(c *config) { c.fsys = fsys } }
 // lock, take the packages from the store in dir, and fetch what the store lacks with git, which
 // runs with the environment of the process. A fetch says so in one line on the writer of
 // WithStderr. Without the option a program imports files by relative path only, and an import
-// of a package is an error. Beside WithFS it does nothing, since sources then come from the
-// fs.FS alone.
+// of a package is an error. Beside WithFS it does nothing: a program in an fs.FS reads its
+// packages from its ant.vendor.
 //
 // The loads that are given one Option value share what it read: a project file and its lock are
 // checked once, so a command that loads many programs of one project reads them once. A session
@@ -163,9 +167,13 @@ func WithStore(dir string) Option {
 // variable ANT_STORE names, or ant/store in the user's directory for caches.
 func DefaultStore() (string, error) { return store.DefaultDir() }
 
-// loading is what a load reads packages through: nil without a store, and beside WithFS.
+// loading is what a load reads packages through: the fs.FS of WithFS, which holds a project's
+// ant.vendor and fetches nothing, the store of WithStore, or nil without either.
 func (c config) loading() loader.Packages {
-	if c.packages == nil || c.fsys != nil {
+	switch {
+	case c.fsys != nil:
+		return project.NewFS(c.fsys)
+	case c.packages == nil:
 		return nil
 	}
 	return c.packages.with(c.stderr)
@@ -173,7 +181,10 @@ func (c config) loading() loader.Packages {
 
 // analyzing is the same for analysis, which never fetches.
 func (c config) analyzing() loader.Packages {
-	if c.packages == nil || c.fsys != nil {
+	switch {
+	case c.fsys != nil:
+		return project.NewFS(c.fsys)
+	case c.packages == nil:
 		return nil
 	}
 	return c.packages.offline()

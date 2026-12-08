@@ -1,0 +1,5 @@
+{
+  "dependencies": {
+    "greet": "example.org/greet@1.0.0"
+  }
+}

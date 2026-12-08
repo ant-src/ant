@@ -81,11 +81,7 @@ func (s *Store) Reset() {
 // hexadecimal digits, with the segments of the path as directories above it, and an upper-case
 // letter written as ! and the lower-case one.
 func (s *Store) Tree(path, version, hash string) string {
-	digits, err := pkg.HashHex(hash)
-	if err != nil {
-		digits = "invalid"
-	}
-	return filepath.Join(s.Dir, filepath.FromSlash(pkg.Escape(path))+"@"+pkg.Escape(version)+"-"+digits)
+	return filepath.Join(s.Dir, filepath.FromSlash(TreeName(path, version, hash)))
 }
 
 // Has reports whether the store holds the tree of a version with that hash.
@@ -146,26 +142,47 @@ func LocateIn(root, file string) (*pkg.Package, string, bool) {
 	if err != nil || !filepath.IsLocal(rel) {
 		return nil, "", false
 	}
-	elems := strings.Split(filepath.ToSlash(rel), "/")
+	p, tree, rest, ok := ParseTree(filepath.ToSlash(rel))
+	if !ok {
+		return nil, "", false
+	}
+	p.Dir = filepath.Join(root, filepath.FromSlash(tree))
+	return p, rest, true
+}
+
+// ParseTree reads rel, a slash path from the root of a directory in the store's layout: the
+// package whose tree holds it, with no Dir, the tree's own path from the root, and the rest of
+// rel from the tree's root. It is false for a path that is in no tree.
+func ParseTree(rel string) (p *pkg.Package, tree, rest string, ok bool) {
+	elems := strings.Split(rel, "/")
 	for i, elem := range elems {
-		last, rest, ok := strings.Cut(elem, "@")
-		if !ok {
+		last, after, found := strings.Cut(elem, "@")
+		if !found {
 			continue
 		}
 		// the version, a dash, and the 64 digits of the hash
-		if len(rest) < 66 || rest[len(rest)-65] != '-' {
-			return nil, "", false
+		if len(after) < 66 || after[len(after)-65] != '-' {
+			return nil, "", "", false
 		}
-		hash, ok := pkg.HashOfHex(rest[len(rest)-64:])
+		hash, ok := pkg.HashOfHex(after[len(after)-64:])
 		path, okPath := pkg.Unescape(strings.Join(append(append([]string(nil), elems[:i]...), last), "/"))
-		version, okVersion := pkg.Unescape(rest[:len(rest)-65])
+		version, okVersion := pkg.Unescape(after[:len(after)-65])
 		if !ok || !okPath || !okVersion || pkg.CheckPath(path) != nil || pkg.CheckVersion(version) != nil {
-			return nil, "", false
+			return nil, "", "", false
 		}
-		dir := filepath.Join(root, filepath.FromSlash(strings.Join(elems[:i+1], "/")))
-		return &pkg.Package{Path: path, Version: version, Hash: hash, Dir: dir}, strings.Join(elems[i+1:], "/"), true
+		return &pkg.Package{Path: path, Version: version, Hash: hash}, strings.Join(elems[:i+1], "/"), strings.Join(elems[i+1:], "/"), true
 	}
-	return nil, "", false
+	return nil, "", "", false
+}
+
+// TreeName is the path of a tree's directory from the root of a directory in the store's
+// layout, with / between its segments.
+func TreeName(path, version, hash string) string {
+	digits, err := pkg.HashHex(hash)
+	if err != nil {
+		digits = "invalid"
+	}
+	return pkg.Escape(path) + "@" + pkg.Escape(version) + "-" + digits
 }
 
 // Holds reports whether a real path is the store's directory or lies under it.

@@ -11,7 +11,6 @@ import (
 
 	"ant-lang.org/internal/loader"
 	"ant-lang.org/internal/pkg"
-	"ant-lang.org/internal/pkg/store"
 )
 
 // A Command runs the four commands that write an ant.json or a lock: ant add, ant remove,
@@ -413,12 +412,12 @@ func (c *Command) writeProject(file string, m *pkg.Manifest) error {
 
 // vendorLacks says on standard error which trees of the new lock the project's ant.vendor
 // lacks, one line for each: ant vendor copies them there.
-func (c *Command) vendorLacks(vendor *store.Store, lines []pkg.Locked) {
+func (c *Command) vendorLacks(vendor *vendorDir, lines []pkg.Locked) {
 	if vendor == nil || c.Stderr == nil {
 		return
 	}
 	for _, l := range lines {
-		if !vendor.Has(l.Path, l.Version, l.Hash) {
+		if !vendor.has(l.Path, l.Version, l.Hash) {
 			fmt.Fprintf(c.Stderr, "ant: %s lacks %s %s: run ant vendor\n", pkg.VendorName, l.Path, l.Version)
 		}
 	}
@@ -427,7 +426,7 @@ func (c *Command) vendorLacks(vendor *store.Store, lines []pkg.Locked) {
 // settle selects for the requirements and finds the lines of the new lock, each with its hash.
 // It reads the lock that is there for the hashes of its lines alone, since a version that a
 // lock names keeps its hash, so a lock that holds the lines of both sides of a merge will do.
-func (c *Command) settle(reqs []pkg.Requirement, lockFile string, vendor *store.Store) (lines []pkg.Locked, old *pkg.Lock, sel []pkg.Selected, err error) {
+func (c *Command) settle(reqs []pkg.Requirement, lockFile string, vendor *vendorDir) (lines []pkg.Locked, old *pkg.Lock, sel []pkg.Selected, err error) {
 	old = &pkg.Lock{}
 	data, err := pkg.ReadFile(lockFile)
 	switch {

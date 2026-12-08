@@ -5,6 +5,7 @@
 package project
 
 import (
+	"io/fs"
 	"errors"
 	"fmt"
 	"io"
@@ -24,6 +25,12 @@ import (
 type Packages struct {
 	Store *store.Store
 	sh    *shared
+	// files is where projects, locks and ant.vendor are read: the disk, or a host's fs.FS.
+	files files
+	// fetcher fetches what the store lacks: the store's Fetch. It is nil for a host's fs.FS,
+	// which fetches nothing. It is a function and not an interface, so that a host that never
+	// fetches links nothing that does: a method that an interface names is kept.
+	fetcher func(path, version, want string) (*pkg.Package, error)
 }
 
 // shared is what the copies of a Packages share (With, Offline): what was read of each project
@@ -50,11 +57,27 @@ type manifest struct {
 }
 
 // New finds packages in a store.
-func New(s *store.Store) *Packages { return &Packages{Store: s, sh: &shared{}} }
+func New(s *store.Store) *Packages {
+	return &Packages{Store: s, sh: &shared{}, files: disk{}, fetcher: s.Fetch}
+}
+
+// NewFS finds packages in a host's fs.FS, whose paths are slash paths from its root: a program
+// there reads its project file, its lock and its ant.vendor from the file system, and nothing is
+// fetched (packages.md section 10).
+func NewFS(fs fs.FS) *Packages {
+	s := store.New("")
+	s.Offline = true
+	return &Packages{Store: s, sh: &shared{}, files: fsys{fs}}
+}
 
 // With is the same Packages writing its fetches to log.
 func (ps *Packages) With(log io.Writer) *Packages {
-	return &Packages{Store: ps.Store.With(log), sh: ps.sh}
+	s := ps.Store.With(log)
+	f := ps.fetcher
+	if f != nil {
+		f = s.Fetch
+	}
+	return &Packages{Store: s, sh: ps.sh, files: ps.files, fetcher: f}
 }
 
 // Offline is the same Packages that never fetches, as the language server reads: a package the
@@ -62,7 +85,11 @@ func (ps *Packages) With(log io.Writer) *Packages {
 func (ps *Packages) Offline() *Packages {
 	s := ps.Store.With(nil)
 	s.Offline = true
-	return &Packages{Store: s, sh: ps.sh}
+	f := ps.fetcher
+	if f != nil {
+		f = s.Fetch
+	}
+	return &Packages{Store: s, sh: ps.sh, files: ps.files, fetcher: f}
 }
 
 // Reset forgets what was read of the projects and of the repositories, so that the next program
@@ -110,10 +137,30 @@ func (ps *Packages) Locate(file string) (*pkg.Package, string, bool) {
 // there or in the nearest directory above, or "" when there is none. For a directory of a tree
 // of a project's ant.vendor, it is that project's file, and not the tree's own ant.json.
 func (ps *Packages) ProjectFile(dir string) string {
-	if _, _, file, ok := ps.vendored(filepath.Join(dir, "_")); ok {
+	if _, _, file, ok := ps.vendored(ps.files.join(dir, "_")); ok {
 		return file
 	}
-	return ProjectFile(dir)
+	return ps.projectFile(dir)
+}
+
+// projectFile is the search for a project file from dir upwards, on the disk or in a host's
+// fs.FS.
+func (ps *Packages) projectFile(dir string) string {
+	if _, onDisk := ps.files.(disk); onDisk {
+		return ProjectFile(dir)
+	}
+	// In a host's fs.FS the search stops at its root, and no directory is one for temporary
+	// files.
+	for {
+		file := ps.files.join(dir, pkg.ManifestName)
+		if info, err := ps.files.stat(file); err == nil && info.Mode().IsRegular() {
+			return file
+		}
+		var ok bool
+		if dir, ok = ps.files.up(dir); !ok {
+			return ""
+		}
+	}
 }
 
 // vendored finds the tree of a project's ant.vendor that holds the file at a real path, the
@@ -122,19 +169,22 @@ func (ps *Packages) ProjectFile(dir string) string {
 // taken for one; the disk is read only beside a segment named ant.vendor. An ant.vendor that is
 // a link is known once a project that has it was opened.
 func (ps *Packages) vendored(file string) (p *pkg.Package, rel, projectFile string, ok bool) {
-	sep := string(filepath.Separator)
-	if strings.Contains(file, sep+pkg.VendorName+sep) {
+	sep := ps.files.sep()
+	if strings.Contains(file, sep+pkg.VendorName+sep) || strings.HasPrefix(file, pkg.VendorName+sep) {
 		elems := strings.Split(file, sep)
-		for i := len(elems) - 2; i > 0; i-- {
+		for i := len(elems) - 2; i >= 0; i-- {
 			if elems[i] != pkg.VendorName {
 				continue
 			}
 			dir := strings.Join(elems[:i], sep)
-			if dir == "" {
+			switch {
+			case dir == "" && i == 0:
+				dir = "." // the root of a host's fs.FS
+			case dir == "":
 				dir = sep
 			}
-			if p, rel, ok := store.LocateIn(filepath.Join(dir, pkg.VendorName), file); ok {
-				if pf := filepath.Join(dir, pkg.ManifestName); ps.isProjectFile(pf) {
+			if p, rel, ok := ps.files.locate(ps.files.join(dir, pkg.VendorName), file); ok {
+				if pf := ps.files.join(dir, pkg.ManifestName); ps.isProjectFile(pf) {
 					return p, rel, pf, true
 				}
 			}
@@ -143,7 +193,7 @@ func (ps *Packages) vendored(file string) (p *pkg.Package, rel, projectFile stri
 	ps.sh.mu.Lock()
 	defer ps.sh.mu.Unlock()
 	for root, pf := range ps.sh.vendors {
-		if p, rel, ok := store.LocateIn(root, file); ok {
+		if p, rel, ok := ps.files.locate(root, file); ok {
 			return p, rel, pf, true
 		}
 	}
@@ -156,7 +206,7 @@ func (ps *Packages) isProjectFile(file string) bool {
 	if is, ok := ps.sh.isFile[file]; ok {
 		return is
 	}
-	info, err := os.Stat(file)
+	info, err := ps.files.stat(file)
 	is := err == nil && info.Mode().IsRegular()
 	if ps.sh.isFile == nil {
 		ps.sh.isFile = map[string]bool{}
@@ -165,17 +215,16 @@ func (ps *Packages) isProjectFile(file string) bool {
 	return is
 }
 
-// vendorOf is the store that a project's ant.vendor is, beside its project file, or nil when it
-// has none. It never fetches. Its real directory is noted, so that Locate knows its files.
-func (ps *Packages) vendorOf(projectFile string) *store.Store {
-	dir := filepath.Join(filepath.Dir(projectFile), pkg.VendorName)
-	info, err := os.Stat(dir)
+// vendorOf is a project's ant.vendor, beside its project file, or nil when it has none. Its
+// real directory is noted, so that Locate knows its files when it is a link.
+func (ps *Packages) vendorOf(projectFile string) *vendorDir {
+	dir := ps.files.join(ps.files.dir(projectFile), pkg.VendorName)
+	info, err := ps.files.stat(dir)
 	if err != nil || !info.IsDir() {
 		return nil
 	}
-	s := store.New(dir)
-	s.Offline = true
-	if real, err := filepath.EvalSymlinks(dir); err == nil && real != dir {
+	v := &vendorDir{dir: dir, files: ps.files}
+	if real := ps.files.real(dir); real != dir {
 		ps.sh.mu.Lock()
 		if ps.sh.vendors == nil {
 			ps.sh.vendors = map[string]string{}
@@ -183,7 +232,7 @@ func (ps *Packages) vendorOf(projectFile string) *store.Store {
 		ps.sh.vendors[real] = projectFile
 		ps.sh.mu.Unlock()
 	}
-	return s
+	return v
 }
 
 // ProjectFile is the project file of a program whose root lies in dir, a real path: the ant.json
@@ -228,12 +277,38 @@ func (ps *Packages) manifest(p *pkg.Package) (*pkg.Manifest, error) {
 	if have, ok := ps.sh.manifests[p.Dir]; ok {
 		return have.m, have.err
 	}
-	m, err := ps.Store.Manifest(p)
+	m, err := ps.readManifest(p)
 	if ps.sh.manifests == nil {
 		ps.sh.manifests = map[string]*manifest{}
 	}
 	ps.sh.manifests[p.Dir] = &manifest{m, err}
 	return m, err
+}
+
+// fetch fetches a version into the store. With no fetcher, as for a host's fs.FS, the version
+// is not in the store and is not fetched.
+func (ps *Packages) fetch(path, version, want string) (*pkg.Package, error) {
+	if ps.fetcher == nil {
+		return nil, store.ErrOffline
+	}
+	return ps.fetcher(path, version, want)
+}
+
+// readManifest reads the ant.json of a package, which is checked whenever it is read, as
+// Store.Manifest does, from where the package lies: the store, or an ant.vendor.
+func (ps *Packages) readManifest(p *pkg.Package) (*pkg.Manifest, error) {
+	data, err := ps.files.readFile(ps.files.join(p.Dir, pkg.ManifestName))
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, &store.Refused{Path: p.Path, Version: p.Version, Why: "it has no ant.json"}
+		}
+		return nil, fmt.Errorf("cannot read the ant.json of %s %s: %s", p.Path, p.Version, reason(err))
+	}
+	m, err := pkg.ParseManifest(data, pkg.OfDependency)
+	if err != nil {
+		return nil, &store.Refused{Path: p.Path, Version: p.Version, Why: "its ant.json is malformed: " + err.Error()}
+	}
+	return m, nil
 }
 
 // A project is what the steps of loading found for one program: its project file and its lock,
@@ -259,7 +334,7 @@ type project struct {
 	// or "" for a package of the store at the root.
 	lockCommand string
 	// vendor is the project's ant.vendor, which stands in for the store, or nil.
-	vendor *store.Store
+	vendor *vendorDir
 }
 
 type selected struct {
@@ -289,7 +364,7 @@ func (ps *Packages) Open(o loader.Opening) (loader.Project, *loader.Fault) {
 		}
 	} else if p, _, ok := ps.Store.Locate(at); at != "" && ok {
 		pr, fault = ps.openPackage(p)
-	} else if file := ProjectFile(o.Dir); file != "" {
+	} else if file := ps.projectFile(o.Dir); file != "" {
 		pr, fault = ps.openProject(file)
 	} else {
 		pr, fault = ps.openScript(o)
@@ -313,7 +388,7 @@ func (ps *Packages) openProject(file string) (*project, *loader.Fault) {
 		return have.project, have.fault
 	}
 	ps.sh.mu.Unlock()
-	pr, fault := readProject(file)
+	pr, fault := ps.readProject(file)
 	if pr != nil {
 		pr.vendor = ps.vendorOf(file)
 	}
@@ -328,8 +403,8 @@ func (ps *Packages) openProject(file string) (*project, *loader.Fault) {
 	return pr, fault
 }
 
-func readProject(file string) (*project, *loader.Fault) {
-	data, err := pkg.ReadFile(file)
+func (ps *Packages) readProject(file string) (*project, *loader.Fault) {
+	data, err := ps.files.readFile(file)
 	if err != nil {
 		return nil, &loader.Fault{File: file, Msg: "the project file cannot be read: " + reason(err)}
 	}
@@ -343,8 +418,8 @@ func readProject(file string) (*project, *loader.Fault) {
 		// No name is declared, so no import of a package resolves, whatever a lock holds.
 		return pr, nil
 	}
-	lockFile := filepath.Join(filepath.Dir(file), pkg.LockName)
-	lock, fault := readLock(lockFile, reqs, pr.lockCommand)
+	lockFile := ps.files.join(ps.files.dir(file), pkg.LockName)
+	lock, fault := ps.readLock(lockFile, reqs, pr.lockCommand)
 	if fault != nil {
 		return nil, fault
 	}
@@ -358,9 +433,9 @@ func readProject(file string) (*project, *loader.Fault) {
 
 // readLock reads a lock and checks that it is in date for the requirements, from the two files
 // alone. It is nil when there is no such file.
-func readLock(file string, reqs []pkg.Requirement, command string) (*pkg.Lock, *loader.Fault) {
-	data, err := pkg.ReadFile(file)
-	if errors.Is(err, os.ErrNotExist) {
+func (ps *Packages) readLock(file string, reqs []pkg.Requirement, command string) (*pkg.Lock, *loader.Fault) {
+	data, err := ps.files.readFile(file)
+	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
 	if err != nil {
@@ -406,7 +481,7 @@ func (ps *Packages) openPackage(p *pkg.Package) (*project, *loader.Fault) {
 		return pr, nil
 	}
 	lockFile := filepath.Join(p.Dir, pkg.LockName)
-	lock, fault := readLock(lockFile, reqs, pr.lockCommand)
+	lock, fault := ps.readLock(lockFile, reqs, pr.lockCommand)
 	if fault != nil {
 		return nil, fault
 	}
@@ -426,6 +501,11 @@ func (ps *Packages) openPackage(p *pkg.Package) (*project, *loader.Fault) {
 // of its own files, and its lock is the file beside the script, when there is one. With none it
 // selects, reading the store and fetching what the store lacks.
 func (ps *Packages) openScript(o loader.Opening) (*project, *loader.Fault) {
+	if _, onDisk := ps.files.(disk); !onDisk {
+		return nil, &loader.Fault{Msg: fmt.Sprintf(
+			"packages cannot be loaded here: a program that a host gives as files reads its packages from the %s beside its %s, and it has no %s",
+			pkg.VendorName, pkg.ManifestName, pkg.ManifestName)}
+	}
 	pr := &project{lockCommand: "ant lock"}
 	if o.Pins != nil {
 		pr.pins = o.Pins()
@@ -446,7 +526,7 @@ func (ps *Packages) openScript(o loader.Opening) (*project, *loader.Fault) {
 	}
 	if o.Root != "" {
 		lockFile := o.Root + pkg.ScriptLockSuffix
-		lock, fault := readLock(lockFile, reqs, pr.lockCommand)
+		lock, fault := ps.readLock(lockFile, reqs, pr.lockCommand)
 		if fault != nil {
 			return nil, fault
 		}
@@ -582,8 +662,8 @@ func (r *resolver) Resolve(from *pkg.Package, path string, test bool) (string, *
 		file = m.Main
 	}
 	// A file is a path from the package root that stays under it on every system.
-	full := filepath.Join(p.Dir, filepath.FromSlash(file))
-	if info, err := os.Lstat(full); err != nil || !info.Mode().IsRegular() || !filepath.IsLocal(filepath.FromSlash(file)) {
+	full := r.ps.files.join(p.Dir, file)
+	if info, err := r.ps.files.lstat(full); err != nil || !info.Mode().IsRegular() || !filepath.IsLocal(filepath.FromSlash(file)) {
 		return "", nil, missing("cannot import %q: %s %s holds no file %s%s", path, p.Path, p.Version, file, r.vendorHint())
 	}
 	return full, p, nil
@@ -626,15 +706,21 @@ func (r *resolver) version(req pkg.Requirement, pinned bool, path string) (*pkg.
 		}
 		if pr.vendor != nil {
 			// ant.vendor stands in for the store: nothing is fetched, and the store is not read.
-			if !pr.vendor.Has(line.Path, line.Version, line.Hash) {
+			if !pr.vendor.has(line.Path, line.Version, line.Hash) {
 				return nil, &loader.Fault{File: pr.about, Msg: fmt.Sprintf(
 					"%s %s is not in %s, which stands in for the store of packages here: run ant vendor, which copies it there",
-					line.Path, line.Version, r.show(pr.vendor.Dir))}
+					line.Path, line.Version, r.show(pr.vendor.dir))}
 			}
-			return pr.vendor.Open(line.Path, line.Version, line.Hash), nil
+			return pr.vendor.open(line.Path, line.Version, line.Hash), nil
+		}
+		if r.ps.fetcher == nil {
+			// A host's fs.FS has no store: a project there reads its packages from ant.vendor.
+			return nil, &loader.Fault{File: pr.about, Msg: fmt.Sprintf(
+				"%s %s cannot be loaded here: a program that a host gives as files reads its packages from the %s beside its %s, and there is none: run ant vendor, which writes it",
+				line.Path, line.Version, pkg.VendorName, pkg.ManifestName)}
 		}
 		if !s.Has(line.Path, line.Version, line.Hash) {
-			if _, err := s.Fetch(line.Path, line.Version, line.Hash); err != nil {
+			if _, err := r.ps.fetch(line.Path, line.Version, line.Hash); err != nil {
 				fault := &loader.Fault{File: pr.about, Msg: fetchError(err, line.Path, line.Version)}
 				if r.failed == nil {
 					r.failed = map[string]*loader.Fault{}
@@ -696,7 +782,7 @@ type trees struct {
 	mismatched map[pkg.Requirement]*store.Mismatch
 	// vendor is the project's ant.vendor, or nil: a tree that the lock names and the store lacks
 	// is read from there before it is fetched.
-	vendor *store.Store
+	vendor *vendorDir
 }
 
 // tree is the tree of a version. For a version that a lock names and whose fetch brought another
@@ -716,17 +802,17 @@ func (t *trees) tree(path, version string) (*pkg.Package, error) {
 		switch {
 		case s.Has(path, version, hash):
 			p = s.Open(path, version, hash)
-		case t.vendor != nil && t.vendor.Has(path, version, hash):
-			p = t.vendor.Open(path, version, hash)
+		case t.vendor != nil && t.vendor.has(path, version, hash):
+			p = t.vendor.open(path, version, hash)
 		default:
-			p, err = s.Fetch(path, version, hash)
+			p, err = t.ps.fetch(path, version, hash)
 		}
 	} else {
 		switch hashes := s.Trees(path, version); {
 		case len(hashes) == 1:
 			p = s.Open(path, version, hashes[0])
 		case len(hashes) == 0:
-			p, err = s.Fetch(path, version, "")
+			p, err = t.ps.fetch(path, version, "")
 		case !t.ask:
 			msg := fmt.Sprintf("the store of packages holds %d trees of %s %s, since its tag was moved", len(hashes), path, version)
 			if t.command != "" {
@@ -734,7 +820,7 @@ func (t *trees) tree(path, version string) (*pkg.Package, error) {
 			}
 			return nil, errors.New(msg)
 		default:
-			if p, err = s.Fetch(path, version, ""); err == nil && t.warn != nil {
+			if p, err = t.ps.fetch(path, version, ""); err == nil && t.warn != nil {
 				fmt.Fprintf(t.warn, "ant: warning: the tag of %s %s was moved: the store holds the trees %s, and the server now serves %s\n",
 					path, version, strings.Join(hashes, " and "), p.Hash)
 			}
