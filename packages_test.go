@@ -5,6 +5,7 @@ import (
 	"context"
 	"embed"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -279,5 +280,47 @@ func TestSessionPins(t *testing.T) {
 	}
 	if _, err := s.Eval(`import "yaml" Y`); err == nil || !strings.Contains(err.Error(), "no project file") {
 		t.Errorf("a name with no project file: %v", err)
+	}
+}
+
+// TestSessionVendorMoves: ant vendor moves a loaded package from the store into the project's
+// ant.vendor, and the session keeps the package it loaded: a later input that imports it again
+// gets the same modules, so a value of one of its types is still of that type.
+func TestSessionVendorMoves(t *testing.T) {
+	storeDir := filepath.Join(t.TempDir(), "store")
+	pkgtest.Fill(t, storeDir, "example.org/rec", "1.0.0", map[string]string{
+		"ant.json": `{ "main": "rec.ant" }`,
+		"rec.ant": "export type P = { x: int }\nexport type Q = { y: int }\nexport type U = P | Q\n\n" +
+			"export func make(): U { P{ x: 1 } }\n\nexport func get(u: U): int { if u is P { u.x } else { 0 } }\n",
+	})
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(dir, "ant.json"), []byte(`{ "dependencies": { "rec": "example.org/rec@1.0.0" } }`), 0o644)
+	c := &project.Command{Packages: project.New(store.New(storeDir)), Dir: dir}
+	if err := c.Lock(); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(dir)
+	var out bytes.Buffer
+	s, err := ant.NewSession(context.Background(), ant.WithStore(storeDir), ant.WithStdout(&out), ant.WithStderr(&out))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	for _, src := range []string{`import "rec" R`, `let p = R.make()`} {
+		if _, err := s.Eval(src); err != nil {
+			t.Fatalf("%s: %v", src, err)
+		}
+	}
+	if err := c.Vendor(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Eval(`import "rec" R2`); err != nil {
+		t.Fatal(err)
+	}
+	if v, err := s.Eval(`R2.get(p)`); err != nil || fmt.Sprint(v) != "1" {
+		t.Errorf("R2.get(p) after ant vendor = %v, %v; want 1", v, err)
 	}
 }

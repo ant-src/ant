@@ -306,14 +306,26 @@ func (l *loader) target(m *Module, imp *ast.Import, raw, display string, kept bo
 	default:
 		return fail(codes.MissingModule, err.Error(), "")
 	}
+	// A package that a session has loaded keeps its version for the session. It is the same
+	// package wherever its directory is, so ant vendor may move it between the store and a
+	// project's ant.vendor (packages.md section 10): the file is then taken from the directory
+	// the session loaded, while that directory holds it, so that no module is loaded twice.
+	for _, have := range l.cfg.Loaded {
+		if have.Path != p.Path || have.Version != p.Version || have.Hash != p.Hash || have.Dir == p.Dir {
+			continue
+		}
+		if rel, err := filepath.Rel(p.Dir, file); err == nil {
+			if moved := filepath.Join(have.Dir, rel); l.isSource(moved) || fileExists(moved) {
+				file, p = moved, have
+			}
+		}
+		break
+	}
 	if have, ok := l.pkgs[p.Dir]; ok {
 		p = have
 	} else {
 		l.pkgs[p.Dir] = p
 	}
-	// A package that a session has loaded keeps its version for the session. It is the same
-	// package wherever its directory is, so ant vendor may move it between the store and a
-	// project's ant.vendor (packages.md section 10).
 	for _, have := range l.cfg.Loaded {
 		if have.Path == p.Path && have.Line() == p.Line() && (have.Version != p.Version || have.Hash != p.Hash) {
 			was, now := have.Version, p.Version
@@ -449,4 +461,10 @@ func (l *loader) pins() []Pin {
 // one, and the files of a package in the store are another.
 func samePackage(a, b *pkg.Package) bool {
 	return a == b || a != nil && b != nil && a.Dir == b.Dir
+}
+
+// fileExists reports whether name is a file of the disk.
+func fileExists(name string) bool {
+	info, err := os.Stat(name)
+	return err == nil && !info.IsDir()
 }
