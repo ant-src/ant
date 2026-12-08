@@ -182,6 +182,8 @@ func (ps *Packages) vendored(file string) (p *pkg.Package, rel, projectFile stri
 				dir = "." // the root of a host's fs.FS
 			case dir == "":
 				dir = sep
+			case filepath.VolumeName(dir) == dir:
+				dir += sep // the root of a drive, C:\, and not the drive's current directory
 			}
 			if p, rel, ok := ps.files.locate(ps.files.join(dir, pkg.VendorName), file); ok {
 				if pf := ps.files.join(dir, pkg.ManifestName); ps.isProjectFile(pf) {
