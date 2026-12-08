@@ -26,6 +26,7 @@ import (
 	"ant-lang.org/internal/interp"
 	"ant-lang.org/internal/lib"
 	"ant-lang.org/internal/loader"
+	"ant-lang.org/internal/pkg/project"
 	"ant-lang.org/parser"
 )
 
@@ -38,9 +39,15 @@ func Serve(ctx context.Context, in io.Reader, out, log io.Writer) int {
 // ServeFS is Serve for a program whose modules are in fsys instead of the operating system's
 // files, as where there are none, on js/wasm: the program, the sources of breakpoints and the
 // stdin file are then paths in fsys, with or without a leading slash, and the environment is
-// the launch's env alone. A nil fsys is the operating system.
+// the launch's env alone. A program there imports packages from the ant.vendor beside its
+// project file in fsys, and nothing is fetched (spec/packages.md section 10). A nil fsys is the
+// operating system.
 func ServeFS(ctx context.Context, fsys fs.FS, in io.Reader, out, log io.Writer) int {
-	return serve(ctx, fsys, nil, in, out, log)
+	var packages loader.Packages
+	if fsys != nil {
+		packages = project.NewFS(fsys)
+	}
+	return serve(ctx, fsys, packages, in, out, log)
 }
 
 // ServePackages is Serve for programs that import packages, which are found through packages

@@ -996,3 +996,20 @@ println("${total} ${Os.env("ANT_DAP_FS") ?? "unset"} ${Os.env("WHO") ?? ""}")
 		t.Errorf("output: %q", got)
 	}
 }
+
+// TestServeFSVendored launches a program of a project whose packages are in its ant.vendor, in an
+// fs.FS, as the online editor gives one: the package loads, and nothing is fetched.
+func TestServeFSVendored(t *testing.T) {
+	c := newClientFS(t, os.DirFS(filepath.Join("..", "..", "testdata", "vendored")))
+	ok(t, c.request("initialize", map[string]any{"adapterID": "ant"}))
+	ok(t, c.request("launch", map[string]any{"program": "/app/main.ant"}))
+	c.event("initialized")
+	ok(t, c.request("configurationDone", nil))
+	if code := c.event("exited")["exitCode"]; code != 0.0 {
+		t.Errorf("exit code: %v", code)
+	}
+	c.event("terminated")
+	if got := c.output("stdout"); got != "hello, embed\n" {
+		t.Errorf("output: %q", got)
+	}
+}
