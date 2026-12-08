@@ -331,16 +331,9 @@ A script that imports [packages](packages.md) needs their files. A host gives th
 ways.
 
 **Embedded with the script.** Run [`ant vendor`](../tools/vendor.md) in the scripts' project, which
-copies every package of its lock into `ant.vendor` beside `ant.json`. Then embed the whole directory
-with `all:`:
-
-```go
-//go:embed all:app
-var app embed.FS
-
-fsys, _ := fs.Sub(app, "app")
-prog, err := ant.Load("main.ant", ant.WithFS(fsys))
-```
+copies every package of its lock into `ant.vendor` beside `ant.json`. Then embed the whole project
+directory with `all:`, as `//go:embed all:app`, narrow it to that directory with
+`fs.Sub(files, "app")`, and load `main.ant` from it with `ant.WithFS`.
 
 Under `WithFS`, the project file is the `ant.json` in the script's directory or the nearest above
 it, up to the root of the `fs.FS`. The lock and `ant.vendor` are read from beside it, and nothing is
