@@ -202,6 +202,10 @@ func WithStderr(w io.Writer) Option { return func(c *config) { c.stderr = w } }
 // WithArgs sets what Os.args returns.
 func WithArgs(args []string) Option { return func(c *config) { c.args = args } }
 
+// WithProgram sets what Os.program returns. The default is the path given to Load; the ant
+// command gives the argument of ant run path@version, which names a package and not a file.
+func WithProgram(name string) Option { return func(c *config) { c.program = name } }
+
 // WithEnv sets what Os.env consults. The default is os.LookupEnv. Os.environ and the
 // environment a child of a Cmd inherits stay the process's; WithEnvironment replaces all three.
 func WithEnv(lookup func(name string) (string, bool)) Option {

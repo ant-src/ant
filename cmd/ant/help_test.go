@@ -97,7 +97,7 @@ func TestHelpFlags(t *testing.T) {
 func TestUsageErrors(t *testing.T) {
 	for _, c := range []struct{ line, want string }{
 		{"-x", "ant: -x is not a flag of ant\nRun \"ant help\" for the commands.\n"},
-		{"run", "ant run: no file given\nusage: ant run <file.ant> [args...]\n       ant <file.ant> [args...]\nRun \"ant help run\" for details.\n"},
+		{"run", "ant run: no file given\nusage: ant run <file.ant> [args...]\n       ant <file.ant> [args...]\n       ant run <path>@<version>[/file.ant] [args...]\nRun \"ant help run\" for details.\n"},
 		{"check -x", "ant check: flag provided but not defined: -x\nusage: ant check [-json] [-strict] [path...]\n"},
 		{"check -explain", "ant check: flag needs an argument: -explain\nusage: ant check "},
 		{"test -x", "ant test: flag provided but not defined: -x\nusage: ant test [flags] [path...]\nRun \"ant help test\" for details.\n"},

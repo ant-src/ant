@@ -69,6 +69,29 @@ func (ps *Packages) Reset() {
 	ps.Store.Reset()
 }
 
+// Latest is the version that path@latest names for ant run: the highest release among the
+// repository's tags, or the highest prerelease when there is no release.
+func (ps *Packages) Latest(path string) (string, error) {
+	versions, err := ps.Store.Versions(path)
+	if err != nil {
+		return "", err
+	}
+	v, ok := pkg.Highest(versions, "")
+	if !ok {
+		return "", fmt.Errorf("%s has no version: none of its tags is v and a version, as v1.2.0", path)
+	}
+	return v, nil
+}
+
+// Tree is the tree of a version that ant run path@version runs, by rules 2 to 4 of the hash of
+// a lock line (packages.md section 6): the one tree the store holds, or one that is fetched.
+// When the store holds several, the tag was moved: the version is fetched again, and a warning
+// names the hashes.
+func (ps *Packages) Tree(path, version string) (*pkg.Package, error) {
+	t := &trees{ps: ps, ask: true, warn: ps.Store.Log}
+	return t.tree(path, version)
+}
+
 // Locate reports the package of the store that holds the file at a real path.
 func (ps *Packages) Locate(file string) (*pkg.Package, string, bool) { return ps.Store.Locate(file) }
 
@@ -284,7 +307,9 @@ func (ps *Packages) openPackage(p *pkg.Package) (*project, *loader.Fault) {
 		pr.lockFile, pr.lock, pr.about = lockFile, lock, lockFile
 		return pr, nil
 	}
-	if fault := ps.selectFor(pr, reqs, ""); fault != nil {
+	// As ant run path@version treats the package's own version, a version with several trees in
+	// the store is fetched again, with a warning, where the store may fetch.
+	if fault := ps.selectFor(pr, reqs, "", !ps.Store.Offline); fault != nil {
 		return nil, fault
 	}
 	return pr, nil
@@ -323,7 +348,7 @@ func (ps *Packages) openScript(o loader.Opening) (*project, *loader.Fault) {
 			return pr, nil
 		}
 	}
-	if fault := ps.selectFor(pr, reqs, pr.lockCommand); fault != nil {
+	if fault := ps.selectFor(pr, reqs, pr.lockCommand, false); fault != nil {
 		return nil, fault
 	}
 	return pr, nil
@@ -331,8 +356,8 @@ func (ps *Packages) openScript(o loader.Opening) (*project, *loader.Fault) {
 
 // selectFor selects for a program that has no lock. command is the command that asks the server
 // which tree of a version is meant when the store holds several, or "" when there is none.
-func (ps *Packages) selectFor(pr *project, reqs []pkg.Requirement, command string) *loader.Fault {
-	t := &trees{ps: ps, command: command}
+func (ps *Packages) selectFor(pr *project, reqs []pkg.Requirement, command string, ask bool) *loader.Fault {
+	t := &trees{ps: ps, command: command, ask: ask, warn: ps.Store.Log}
 	sel, err := pkg.Select(reqs, t)
 	if err != nil {
 		return &loader.Fault{File: pr.about, Msg: err.Error()}

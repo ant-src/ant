@@ -1,6 +1,7 @@
 // Command ant runs, checks, and evaluates Ant programs.
 //
 //	ant run file.ant [args...]   run a program
+//	ant run path@version[/file.ant] [args...]  run a command of a package
 //	ant file.ant [args...]       the same, for a #!/usr/bin/env ant line
 //	ant check [-json] [-strict] [path...]  type-check the files under the paths and every module they import
 //	ant test [flags] [path...]   run the tests of the test files under the paths (spec/test.md)
@@ -115,7 +116,11 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		if len(args) < 2 {
 			return usageError(stderr, "run", "no file given")
 		}
-		prog, err := ant.Load(args[1], ant.WithStderr(stderr), withStore())
+		file, status := runTarget(args[1], stderr)
+		if status != 0 {
+			return status
+		}
+		prog, err := ant.Load(file, ant.WithStderr(stderr), withStore())
 		if err != nil {
 			printLoadError(stderr, err)
 			return ant.ExitStatus(err)
@@ -125,7 +130,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		r := newRelay()
 		defer r.stop()
 		err = prog.Run(context.Background(), ant.WithStdin(stdin), ant.WithStdout(stdout), ant.WithStderr(stderr),
-			ant.WithArgs(args[2:]), ant.WithInterrupts(r.interrupts), ant.WithForeground(r.hold))
+			ant.WithArgs(args[2:]), ant.WithProgram(args[1]), ant.WithInterrupts(r.interrupts), ant.WithForeground(r.hold))
 		switch {
 		case err == nil:
 		case errors.Is(err, ant.ErrInterrupted):
@@ -173,6 +178,11 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	case "help", "-h", "--help":
 		return helpCommand(args[1:], stdin, stdout, stderr)
 	default:
+		// A package is run only by ant run.
+		if _, ok, _ := parsePackageArg(args[0]); ok {
+			fmt.Fprintf(stderr, "ant: %s names a package: run it with ant run %s\n", args[0], args[0])
+			return 2
+		}
 		// a script, also one installed without its .ant suffix and run through its #! line
 		if info, err := os.Stat(args[0]); strings.HasSuffix(args[0], ".ant") || err == nil && info.Mode().IsRegular() {
 			return run(append([]string{"run"}, args...), stdin, stdout, stderr)

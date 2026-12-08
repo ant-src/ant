@@ -104,7 +104,7 @@ func packagesHeadings(t *testing.T) []string {
 	t.Helper()
 	var keys []string
 	for _, line := range readSpec(t, "packages.md") {
-		if m := chapterLine.FindStringSubmatch(line); m != nil && m[1] <= "5" {
+		if m := chapterLine.FindStringSubmatch(line); m != nil && atoi(m[1]) <= 5 {
 			keys = append(keys, "packages "+m[1]+" "+strings.ReplaceAll(m[2], "`", ""))
 		}
 	}
@@ -554,4 +554,10 @@ func TestUncheckedRejected(t *testing.T) {
 			}
 		})
 	}
+}
+
+// atoi is the number of a section, which is compared as a number: "10" sorts before "5".
+func atoi(s string) int {
+	n, _ := strconv.Atoi(s)
+	return n
 }

@@ -26,10 +26,20 @@ type topic struct {
 var topics = []topic{
 	{
 		name: "run", operands: "<file.ant> [args...]", summary: "run a program; ant <file.ant> does the same",
-		usage: []string{"run <file.ant> [args...]", "<file.ant> [args...]"},
+		usage: []string{"run <file.ant> [args...]", "<file.ant> [args...]", "run <path>@<version>[/file.ant] [args...]"},
 		about: `Runs the program in the file. Types are not checked first: that is
 ant check. The arguments after the file are the program's, which reads
-them with Os.args().`,
+them with Os.args().
+
+A package path and a version name a command of a package, run with no
+project around it: its one bin entry, or the file after the version.
+The package is fetched when the store lacks it, and runs with its own
+ant.lock. The version latest is the highest release, asked of the
+server at each run.
+
+  ant run github.com/ant-src/serve@1.2.0 --port 8080
+  ant run github.com/ant-src/serve@1.2.0/cli.ant
+  ant run github.com/ant-src/serve@latest`,
 		exit: `0 when the program ends, 1 when it returns an Err or panics,
 2 when it cannot be loaded.`,
 	},
