@@ -2,18 +2,22 @@ package lsp
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
 
 	"ant-lang.org/ast"
 	"ant-lang.org/internal/codes"
 	"ant-lang.org/internal/diag"
 	"ant-lang.org/internal/loader"
+	"ant-lang.org/internal/pkg"
 	"ant-lang.org/internal/token"
 )
 
 // publishAll publishes the diagnostics of every open document.
 func (s *Server) publishAll() {
 	for _, d := range s.docs {
-		if d.path != "" && !d.packageFile() {
+		if d.path != "" && !s.packageFile(d.path) {
 			s.publish(d)
 		}
 	}
@@ -117,4 +121,25 @@ func (s *Server) lspDiagnostic(a *analysis, rng Range, dg loader.Diagnostic) Dia
 		}
 	}
 	return out
+}
+
+// packageFile reports whether path is a project file, a lock, or a file of an ant.vendor that
+// lies beside a project file (packages.md section 10). A client with no disk opens them so that
+// the server can read packages (WithOpenPackages): none is analyzed on its own.
+func (s *Server) packageFile(path string) bool {
+	base := filepath.Base(path)
+	if base == pkg.ManifestName || base == pkg.LockName || strings.HasSuffix(base, ".ant.lock") {
+		return true
+	}
+	slashed := filepath.ToSlash(path)
+	i := strings.Index(slashed, "/"+pkg.VendorName+"/")
+	if i < 0 {
+		return false
+	}
+	manifest := filepath.Join(filepath.FromSlash(slashed[:i]), pkg.ManifestName)
+	if _, open := s.byPath()[manifest]; open {
+		return true
+	}
+	info, err := os.Stat(manifest)
+	return err == nil && !info.IsDir()
 }

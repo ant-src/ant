@@ -1,7 +1,6 @@
 package lsp
 
 import (
-	"ant-lang.org/internal/pkg"
 	"net/url"
 	"path/filepath"
 	"runtime"
@@ -27,17 +26,6 @@ func newDocument(uri string, version int, text string) *document {
 	d := &document{uri: uri, path: uriPath(uri), version: version}
 	d.set(text)
 	return d
-}
-
-// packageFile reports whether d is a project file, a lock, or a file of an ant.vendor, which a
-// client with no disk opens so that the server can read packages (WithOpenPackages): none is
-// analyzed on its own.
-func (d *document) packageFile() bool {
-	base := filepath.Base(d.path)
-	if base == pkg.ManifestName || base == pkg.LockName || strings.HasSuffix(base, ".ant.lock") {
-		return true
-	}
-	return strings.Contains(filepath.ToSlash(d.path), "/"+pkg.VendorName+"/")
 }
 
 func (d *document) set(text string) {

@@ -13,6 +13,7 @@ import (
 	"ant-lang.org/internal/loader"
 	"ant-lang.org/internal/lsp/htmldata"
 	"ant-lang.org/internal/pkg"
+	"ant-lang.org/internal/pkg/project"
 	"ant-lang.org/internal/token"
 	"ant-lang.org/internal/types"
 	"ant-lang.org/parser"
@@ -1208,6 +1209,9 @@ type dependency struct{ name, req string }
 // dependencies lists the names a document may import packages by: those of the project file of
 // its directory, with the dev dependencies for a test file.
 func (s *Server) dependencies(docPath string) []dependency {
+	if s.openPackages {
+		s.packages = project.NewFS(newOpenFS(s.openSources()))
+	}
 	if s.packages == nil {
 		return nil
 	}
@@ -1225,8 +1229,10 @@ func (s *Server) dependencies(docPath string) []dependency {
 	if file == "" {
 		return nil
 	}
-	data, err := pkg.ReadFile(file)
-	if err != nil {
+	var data []byte
+	if d, ok := s.byPath()[file]; ok {
+		data = []byte(d.text) // as the editor shows it, and the only copy a client with no disk has
+	} else if data, err = pkg.ReadFile(file); err != nil {
 		return nil
 	}
 	m, err := pkg.ParseManifest(data, pkg.OfProject)

@@ -28,6 +28,15 @@ type analysis struct {
 	names   map[string]bool // the names docs may link to, made on first use
 }
 
+// openSources is the text of each open document, by path.
+func (s *Server) openSources() map[string]string {
+	sources := map[string]string{}
+	for path, d := range s.byPath() {
+		sources[path] = d.text
+	}
+	return sources
+}
+
 // analyze loads and checks the program rooted at doc, with every open document standing in for
 // its file. Results are cached until a document changes.
 func (s *Server) analyze(doc *document) *analysis {
@@ -42,10 +51,7 @@ func (s *Server) analyze(doc *document) *analysis {
 		return a
 	}
 	open := s.byPath()
-	sources := map[string]string{}
-	for path, d := range open {
-		sources[path] = d.text
-	}
+	sources := s.openSources()
 	if s.openPackages && len(s.cache) == 0 {
 		s.packages = project.NewFS(newOpenFS(sources))
 	}

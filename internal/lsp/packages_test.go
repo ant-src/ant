@@ -260,6 +260,19 @@ func TestOpenPackages(t *testing.T) {
 		}
 	}
 
+	// The names of the project file complete an import, read from the open ant.json.
+	src := "import \"gr\n"
+	u := c.open("app/x.ant", src)
+	var list CompletionList
+	c.call("textDocument/completion", CompletionParams{TextDocumentPositionParams: c.pos(u, at(src, "gr", 1, 2))}, &list)
+	found := false
+	for _, it := range list.Items {
+		found = found || it.Label == "greet"
+	}
+	if !found {
+		t.Errorf("completion of an import does not offer greet: %+v", list.Items)
+	}
+
 	// Without the ant.vendor, the import says to run ant vendor.
 	c2 := startWith(t, nil, ClientCapabilities{}, WithOpenPackages())
 	for _, name := range []string{"ant.json", "ant.lock"} {
@@ -269,5 +282,15 @@ func TestOpenPackages(t *testing.T) {
 	uri = c2.open("app/main.ant", main)
 	if ds := c2.diagnostics(uri); len(ds) != 1 || !strings.Contains(ds[0].Message, "run ant vendor") {
 		t.Errorf("no ant.vendor: %+v", ds)
+	}
+}
+
+// TestVendorWithoutProject: a file under a directory named ant.vendor is a file of a package only
+// when a project file lies beside that directory; otherwise it is analyzed as any file.
+func TestVendorWithoutProject(t *testing.T) {
+	c := startWith(t, nil, ClientCapabilities{}, WithOpenPackages())
+	uri := c.open("notes/ant.vendor/bad.ant", "var x: int = \"s\"\n")
+	if ds := c.diagnostics(uri); len(ds) != 1 {
+		t.Errorf("diagnostics: %+v, want one", ds)
 	}
 }
