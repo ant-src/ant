@@ -100,7 +100,7 @@ func dependencyNames() []string {
 	if file == "" {
 		return nil
 	}
-	data, err := os.ReadFile(file)
+	data, err := pkg.ReadFile(file)
 	if err != nil {
 		return nil
 	}

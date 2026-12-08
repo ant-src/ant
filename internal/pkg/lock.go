@@ -42,6 +42,9 @@ type Lock struct {
 // takes a line that ends in a carriage return, or a last line with no newline. A line that is
 // neither one of the two # lines nor three fields makes the lock malformed.
 func ParseLock(data []byte) (*Lock, error) {
+	if len(data) > MaxFileSize {
+		return nil, errTooLarge
+	}
 	l := &Lock{}
 	header := false
 	for n, line := range strings.Split(string(data), "\n") {

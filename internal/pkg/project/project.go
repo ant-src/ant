@@ -200,7 +200,7 @@ func (ps *Packages) openProject(file string) (*project, *loader.Fault) {
 }
 
 func readProject(file string) (*project, *loader.Fault) {
-	data, err := os.ReadFile(file)
+	data, err := pkg.ReadFile(file)
 	if err != nil {
 		return nil, &loader.Fault{File: file, Msg: "the project file cannot be read: " + reason(err)}
 	}
@@ -230,7 +230,7 @@ func readProject(file string) (*project, *loader.Fault) {
 // readLock reads a lock and checks that it is in date for the requirements, from the two files
 // alone. It is nil when there is no such file.
 func readLock(file string, reqs []pkg.Requirement, command string) (*pkg.Lock, *loader.Fault) {
-	data, err := os.ReadFile(file)
+	data, err := pkg.ReadFile(file)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
@@ -261,7 +261,7 @@ func outOfDate(file, why, command string) *loader.Fault {
 // lock the package's own ant.lock, when the tree holds one. With none it selects, as a script.
 func (ps *Packages) openPackage(p *pkg.Package) (*project, *loader.Fault) {
 	file := filepath.Join(p.Dir, pkg.ManifestName)
-	data, err := os.ReadFile(file)
+	data, err := pkg.ReadFile(file)
 	if err != nil {
 		return nil, &loader.Fault{File: file, Msg: "the ant.json of the package cannot be read: " + reason(err)}
 	}

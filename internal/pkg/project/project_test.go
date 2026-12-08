@@ -351,6 +351,14 @@ func TestProjectFaults(t *testing.T) {
 	w.write("ant.json", "{ \"dependencies\": { \"yaml\": \"example.test/yaml@1.2.0\" }, \"scripts\": {} }\n")
 	about(w.fails("main.ant", "missing-module", "the project file is malformed", `"scripts"`), jsonFile)
 
+	// The limit of 1 MiB, on the bytes as the file stores them.
+	small := "{ \"dependencies\": { \"yaml\": \"example.test/yaml@1.2.0\" } }\n"
+	w.write("ant.json", small+strings.Repeat(" ", pkg.MaxFileSize-len(small)+1))
+	about(w.fails("main.ant", "missing-module", "the project file is malformed: it is larger than 1 MiB"), jsonFile)
+	w.write("ant.json", small)
+	w.write("ant.lock", lock+strings.Repeat("\n", pkg.MaxFileSize))
+	about(w.fails("main.ant", "missing-module", "the lock is malformed: it is larger than 1 MiB"), lockFile)
+
 	w.write("ant.json", "{ \"dependencies\": { \"yaml\": \"example.test/yaml@1.2.0\" } }\n")
 	w.write("ant.lock", "<<<<<<< ours\n"+lock+"=======\n"+lock+">>>>>>> theirs\n")
 	about(w.fails("main.ant", "missing-module", "the lock is malformed"), lockFile)

@@ -39,6 +39,9 @@ const (
 
 // ParseManifest reads an ant.json in one of the three ways.
 func ParseManifest(data []byte, mode int) (*Manifest, error) {
+	if len(data) > MaxFileSize {
+		return nil, errTooLarge
+	}
 	if !utf8.Valid(data) {
 		return nil, fmt.Errorf("it is not UTF-8")
 	}

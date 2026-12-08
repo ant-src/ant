@@ -15,6 +15,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"golang.org/x/mod/module"
@@ -208,6 +209,7 @@ func (s *Store) Fetch(path, version, want string) (*pkg.Package, error) {
 	if err := os.MkdirAll(filepath.Join(s.Dir, "tmp"), 0o777); err != nil {
 		return fail(err)
 	}
+	sweep(filepath.Join(s.Dir, "tmp"), time.Now().Add(-sweepAge))
 	s.state.mu.Lock()
 	s.state.absent = false
 	s.state.mu.Unlock()
@@ -424,4 +426,32 @@ func fold(s string) string {
 		}
 	}
 	return strings.ToLower(s)
+}
+
+// sweepAge is how old an entry of tmp has to be before a fetch removes it.
+const sweepAge = 24 * time.Hour
+
+// sweep removes the entries of tmp that a killed fetch left: those last changed before cutoff.
+// A failure is ignored, and an entry that another process removed first is no failure. The
+// files of a fetch may be read-only, and git makes some directories so, so each directory is
+// made writable before what it holds is removed.
+func sweep(tmp string, cutoff time.Time) {
+	entries, err := os.ReadDir(tmp)
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		info, err := e.Info()
+		if err != nil || !info.ModTime().Before(cutoff) {
+			continue
+		}
+		dir := filepath.Join(tmp, e.Name())
+		filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+			if err == nil && d.IsDir() {
+				os.Chmod(path, 0o777)
+			}
+			return nil
+		})
+		os.RemoveAll(dir)
+	}
 }

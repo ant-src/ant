@@ -81,7 +81,7 @@ func (c *Command) project() (file string, m *pkg.Manifest, err error) {
 	if file == "" {
 		return "", &pkg.Manifest{}, nil
 	}
-	data, err := os.ReadFile(file)
+	data, err := pkg.ReadFile(file)
 	if err != nil {
 		return "", nil, fmt.Errorf("%s: the project file cannot be read: %s", c.show(file), reason(err))
 	}
@@ -389,7 +389,7 @@ func (c *Command) writeProject(file string, m *pkg.Manifest) error {
 // lock names keeps its hash, so a lock that holds the lines of both sides of a merge will do.
 func (c *Command) settle(reqs []pkg.Requirement, lockFile string) (lines []pkg.Locked, old *pkg.Lock, sel []pkg.Selected, err error) {
 	old = &pkg.Lock{}
-	data, err := os.ReadFile(lockFile)
+	data, err := pkg.ReadFile(lockFile)
 	switch {
 	case err == nil:
 		if old, err = pkg.ParseLock(data); err != nil {

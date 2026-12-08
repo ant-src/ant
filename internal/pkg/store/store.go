@@ -200,7 +200,7 @@ func (e *Refused) Error() string {
 // Manifest reads the ant.json of a package in the store, which is checked whenever it is read:
 // another ant may have stored a package that this one refuses.
 func (s *Store) Manifest(p *pkg.Package) (*pkg.Manifest, error) {
-	data, err := os.ReadFile(filepath.Join(p.Dir, pkg.ManifestName))
+	data, err := pkg.ReadFile(filepath.Join(p.Dir, pkg.ManifestName))
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil, &Refused{p.Path, p.Version, "it has no ant.json"}

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"ant-lang.org/internal/pkg"
 	"ant-lang.org/internal/pkg/pkgtest"
@@ -507,4 +508,28 @@ func TestLetterCase(t *testing.T) {
 	if got := s.Trees("example.test/Ant/Yaml", "1.0.0-RC.1"); len(got) != 1 {
 		t.Errorf("Trees of the prerelease = %v, want one", got)
 	}
+}
+
+// A fetch removes what a killed fetch left in tmp a day ago or more, read-only files too, and
+// keeps a newer entry, which may be a fetch that is running.
+func TestSweep(t *testing.T) {
+	tmp := t.TempDir()
+	old, recent := filepath.Join(tmp, "old"), filepath.Join(tmp, "recent")
+	for _, dir := range []string{old, recent} {
+		os.MkdirAll(filepath.Join(dir, "repo", "objects"), 0o777)
+		file := filepath.Join(dir, "repo", "objects", "pack")
+		os.WriteFile(file, []byte("x"), 0o444)
+		os.Chmod(filepath.Join(dir, "repo", "objects"), 0o555)
+	}
+	t.Cleanup(func() { os.Chmod(filepath.Join(recent, "repo", "objects"), 0o777) })
+	day := time.Now().Add(-25 * time.Hour)
+	os.Chtimes(old, day, day)
+	sweep(tmp, time.Now().Add(-sweepAge))
+	if _, err := os.Stat(old); !os.IsNotExist(err) {
+		t.Errorf("the old entry is still there: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(recent, "repo", "objects", "pack")); err != nil {
+		t.Errorf("the recent entry was removed: %v", err)
+	}
+	sweep(filepath.Join(tmp, "missing"), time.Now()) // no tmp is no failure
 }
