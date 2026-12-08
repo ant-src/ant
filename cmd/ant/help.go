@@ -137,6 +137,23 @@ there. It prints what changed in the lock.`,
 fetched or there is no project file, 2 when the usage is wrong.`,
 	},
 	{
+		name: "vendor", summary: "copy the packages of the lock into ant.vendor",
+		usage: []string{"vendor"},
+		about: `Copies the files of every package that ant.lock names into ant.vendor,
+beside the project file, and removes the packages that no line names.
+A project with ant.vendor loads its packages from there: it needs no
+store, no git and no server, and it loads where a host gives a program
+its files, as a Go program that embeds Ant or the online editor do.
+Commit the directory with the project.
+
+It prints + path version for a package it wrote and - path version for
+one it removed. A run that changes nothing prints nothing, so running
+it is also the check that ant.vendor holds what the lock names.`,
+		exit: `0 when ant.vendor holds what the lock names, 1 when the lock
+is missing or out of date or a package cannot be fetched, 2 when the
+usage is wrong.`,
+	},
+	{
 		name: "doc", operands: "<name>", summary: "print a declaration's signature and doc comment",
 		usage: []string{"doc <name>", "doc <file.ant> [name]"},
 		about: `Prints the signature and doc comment of a declaration.

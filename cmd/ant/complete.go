@@ -62,6 +62,7 @@ var commands = []command{
 		}
 		return nil
 	}},
+	{name: "vendor"},
 	{name: "doc", args: func(n int, word string) []candidate {
 		if n == 0 {
 			return files(word, ".ant")

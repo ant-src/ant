@@ -32,6 +32,11 @@ type shared struct {
 	mu        sync.Mutex
 	projects  map[string]*opened
 	manifests map[string]*manifest
+	// vendors maps the real directory of each ant.vendor that a project opened to its project
+	// file, so that a file of one is known when ant.vendor is a link.
+	vendors map[string]string
+	// isFile caches whether a path beside an ant.vendor is a project file.
+	isFile map[string]bool
 }
 
 type opened struct {
@@ -64,7 +69,7 @@ func (ps *Packages) Offline() *Packages {
 // reads them again: a REPL does at each input.
 func (ps *Packages) Reset() {
 	ps.sh.mu.Lock()
-	ps.sh.projects, ps.sh.manifests = nil, nil
+	ps.sh.projects, ps.sh.manifests, ps.sh.vendors, ps.sh.isFile = nil, nil, nil, nil
 	ps.sh.mu.Unlock()
 	ps.Store.Reset()
 }
@@ -92,12 +97,94 @@ func (ps *Packages) Tree(path, version string) (*pkg.Package, error) {
 	return t.tree(path, version)
 }
 
-// Locate reports the package of the store that holds the file at a real path.
-func (ps *Packages) Locate(file string) (*pkg.Package, string, bool) { return ps.Store.Locate(file) }
+// Locate reports the package that holds the file at a real path: a tree of a project's
+// ant.vendor, or of the store.
+func (ps *Packages) Locate(file string) (*pkg.Package, string, bool) {
+	if p, rel, _, ok := ps.vendored(file); ok {
+		return p, rel, true
+	}
+	return ps.Store.Locate(file)
+}
 
 // ProjectFile is the project file of a program whose root lies in dir, a real path: the ant.json
-// there or in the nearest directory above, or "" when there is none.
-func (ps *Packages) ProjectFile(dir string) string { return ProjectFile(dir) }
+// there or in the nearest directory above, or "" when there is none. For a directory of a tree
+// of a project's ant.vendor, it is that project's file, and not the tree's own ant.json.
+func (ps *Packages) ProjectFile(dir string) string {
+	if _, _, file, ok := ps.vendored(filepath.Join(dir, "_")); ok {
+		return file
+	}
+	return ProjectFile(dir)
+}
+
+// vendored finds the tree of a project's ant.vendor that holds the file at a real path, the
+// innermost one, and the project file beside that ant.vendor (packages.md section 10). It is
+// decided from the path, before a project file is looked for, so the tree's own ant.json is not
+// taken for one; the disk is read only beside a segment named ant.vendor. An ant.vendor that is
+// a link is known once a project that has it was opened.
+func (ps *Packages) vendored(file string) (p *pkg.Package, rel, projectFile string, ok bool) {
+	sep := string(filepath.Separator)
+	if strings.Contains(file, sep+pkg.VendorName+sep) {
+		elems := strings.Split(file, sep)
+		for i := len(elems) - 2; i > 0; i-- {
+			if elems[i] != pkg.VendorName {
+				continue
+			}
+			dir := strings.Join(elems[:i], sep)
+			if dir == "" {
+				dir = sep
+			}
+			if p, rel, ok := store.LocateIn(filepath.Join(dir, pkg.VendorName), file); ok {
+				if pf := filepath.Join(dir, pkg.ManifestName); ps.isProjectFile(pf) {
+					return p, rel, pf, true
+				}
+			}
+		}
+	}
+	ps.sh.mu.Lock()
+	defer ps.sh.mu.Unlock()
+	for root, pf := range ps.sh.vendors {
+		if p, rel, ok := store.LocateIn(root, file); ok {
+			return p, rel, pf, true
+		}
+	}
+	return nil, "", "", false
+}
+
+func (ps *Packages) isProjectFile(file string) bool {
+	ps.sh.mu.Lock()
+	defer ps.sh.mu.Unlock()
+	if is, ok := ps.sh.isFile[file]; ok {
+		return is
+	}
+	info, err := os.Stat(file)
+	is := err == nil && info.Mode().IsRegular()
+	if ps.sh.isFile == nil {
+		ps.sh.isFile = map[string]bool{}
+	}
+	ps.sh.isFile[file] = is
+	return is
+}
+
+// vendorOf is the store that a project's ant.vendor is, beside its project file, or nil when it
+// has none. It never fetches. Its real directory is noted, so that Locate knows its files.
+func (ps *Packages) vendorOf(projectFile string) *store.Store {
+	dir := filepath.Join(filepath.Dir(projectFile), pkg.VendorName)
+	info, err := os.Stat(dir)
+	if err != nil || !info.IsDir() {
+		return nil
+	}
+	s := store.New(dir)
+	s.Offline = true
+	if real, err := filepath.EvalSymlinks(dir); err == nil && real != dir {
+		ps.sh.mu.Lock()
+		if ps.sh.vendors == nil {
+			ps.sh.vendors = map[string]string{}
+		}
+		ps.sh.vendors[real] = projectFile
+		ps.sh.mu.Unlock()
+	}
+	return s
+}
 
 // ProjectFile is the project file of a program whose root lies in dir, a real path: the ant.json
 // there or in the nearest directory above, or "" when there is none. An ant.json directly in the
@@ -171,6 +258,8 @@ type project struct {
 	// lockCommand is the command that writes the lock: ant lock, with the script for a script,
 	// or "" for a package of the store at the root.
 	lockCommand string
+	// vendor is the project's ant.vendor, which stands in for the store, or nil.
+	vendor *store.Store
 }
 
 type selected struct {
@@ -189,7 +278,16 @@ func (ps *Packages) Open(o loader.Opening) (loader.Project, *loader.Fault) {
 	if at == "" {
 		at = o.Dir
 	}
-	if p, _, ok := ps.Store.Locate(at); at != "" && ok {
+	if _, _, file, ok := ps.vendored(at); at != "" && ok {
+		// A file of a project's ant.vendor is read as the project's program reads it: versions
+		// through the project's lock. The project is a package of the store when that package
+		// was published with an ant.vendor.
+		if p, rel, ok := ps.Store.Locate(file); ok && rel == pkg.ManifestName {
+			pr, fault = ps.openPackage(p)
+		} else {
+			pr, fault = ps.openProject(file)
+		}
+	} else if p, _, ok := ps.Store.Locate(at); at != "" && ok {
 		pr, fault = ps.openPackage(p)
 	} else if file := ProjectFile(o.Dir); file != "" {
 		pr, fault = ps.openProject(file)
@@ -214,7 +312,15 @@ func (ps *Packages) openProject(file string) (*project, *loader.Fault) {
 	if have, ok := ps.sh.projects[file]; ok {
 		return have.project, have.fault
 	}
+	ps.sh.mu.Unlock()
 	pr, fault := readProject(file)
+	if pr != nil {
+		pr.vendor = ps.vendorOf(file)
+	}
+	ps.sh.mu.Lock()
+	if have, ok := ps.sh.projects[file]; ok {
+		return have.project, have.fault
+	}
 	if ps.sh.projects == nil {
 		ps.sh.projects = map[string]*opened{}
 	}
@@ -292,8 +398,9 @@ func (ps *Packages) openPackage(p *pkg.Package) (*project, *loader.Fault) {
 	if err != nil {
 		return nil, &loader.Fault{File: file, Msg: "the ant.json of the package is malformed: " + err.Error()}
 	}
-	// No command writes a lock in the store, so no message names one.
-	pr := &project{file: file, manifest: m, root: p, about: file}
+	// No command writes a lock in the store, so no message names one. A package published with
+	// an ant.vendor reads its packages from there.
+	pr := &project{file: file, manifest: m, root: p, about: file, vendor: ps.vendorOf(file)}
 	reqs := m.Requirements()
 	if len(reqs) == 0 {
 		return pr, nil
@@ -436,7 +543,7 @@ func (r *resolver) Resolve(from *pkg.Package, path string, test bool) (string, *
 			}
 		case from != nil:
 			if m, err = r.ps.manifest(from); err != nil {
-				return "", nil, &loader.Fault{File: pr.about, Msg: err.Error()}
+				return "", nil, &loader.Fault{File: pr.about, Msg: err.Error() + r.vendorHint()}
 			}
 			where = "the ant.json of " + from.Path
 		default:
@@ -464,7 +571,7 @@ func (r *resolver) Resolve(from *pkg.Package, path string, test bool) (string, *
 	}
 	m, err := r.ps.manifest(p)
 	if err != nil {
-		return "", nil, &loader.Fault{File: pr.about, Msg: err.Error()}
+		return "", nil, &loader.Fault{File: pr.about, Msg: err.Error() + r.vendorHint()}
 	}
 	file := imp.File
 	if file == "" {
@@ -477,9 +584,18 @@ func (r *resolver) Resolve(from *pkg.Package, path string, test bool) (string, *
 	// A file is a path from the package root that stays under it on every system.
 	full := filepath.Join(p.Dir, filepath.FromSlash(file))
 	if info, err := os.Lstat(full); err != nil || !info.Mode().IsRegular() || !filepath.IsLocal(filepath.FromSlash(file)) {
-		return "", nil, missing("cannot import %q: %s %s holds no file %s", path, p.Path, p.Version, file)
+		return "", nil, missing("cannot import %q: %s %s holds no file %s%s", path, p.Path, p.Version, file, r.vendorHint())
 	}
 	return full, p, nil
+}
+
+// vendorHint ends a message about a tree that could not be read when the tree is in the
+// project's ant.vendor, which a person may have changed.
+func (r *resolver) vendorHint() string {
+	if r.project.vendor == nil {
+		return ""
+	}
+	return "; when its tree in ant.vendor was changed, run ant vendor, which writes it again"
 }
 
 // at says where another pin was written.
@@ -507,6 +623,15 @@ func (r *resolver) version(req pkg.Requirement, pinned bool, path string) (*pkg.
 		s := r.ps.Store
 		if fault, ok := r.failed[line.Path+"@"+line.Version]; ok {
 			return nil, fault
+		}
+		if pr.vendor != nil {
+			// ant.vendor stands in for the store: nothing is fetched, and the store is not read.
+			if !pr.vendor.Has(line.Path, line.Version, line.Hash) {
+				return nil, &loader.Fault{File: pr.about, Msg: fmt.Sprintf(
+					"%s %s is not in %s, which stands in for the store of packages here: run ant vendor, which copies it there",
+					line.Path, line.Version, r.show(pr.vendor.Dir))}
+			}
+			return pr.vendor.Open(line.Path, line.Version, line.Hash), nil
 		}
 		if !s.Has(line.Path, line.Version, line.Hash) {
 			if _, err := s.Fetch(line.Path, line.Version, line.Hash); err != nil {
@@ -569,6 +694,9 @@ type trees struct {
 	got     map[pkg.Requirement]*pkg.Package
 	// mismatched holds the versions whose fetch brought another tree than the lock names.
 	mismatched map[pkg.Requirement]*store.Mismatch
+	// vendor is the project's ant.vendor, or nil: a tree that the lock names and the store lacks
+	// is read from there before it is fetched.
+	vendor *store.Store
 }
 
 // tree is the tree of a version. For a version that a lock names and whose fetch brought another
@@ -585,9 +713,12 @@ func (t *trees) tree(path, version string) (*pkg.Package, error) {
 	var p *pkg.Package
 	var err error
 	if hash, ok := t.known[req.String()]; ok {
-		if s.Has(path, version, hash) {
+		switch {
+		case s.Has(path, version, hash):
 			p = s.Open(path, version, hash)
-		} else {
+		case t.vendor != nil && t.vendor.Has(path, version, hash):
+			p = t.vendor.Open(path, version, hash)
+		default:
 			p, err = s.Fetch(path, version, hash)
 		}
 	} else {

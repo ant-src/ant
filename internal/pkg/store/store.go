@@ -135,6 +135,13 @@ func (s *Store) Locate(file string) (*pkg.Package, string, bool) {
 	if root == "" {
 		return nil, "", false
 	}
+	return LocateIn(root, file)
+}
+
+// LocateIn finds the tree of a directory in the store's layout, root, that holds file, and the
+// file's path from the tree's root, from the two paths alone. It is false for a file outside
+// such a tree. A project's ant.vendor has the layout too.
+func LocateIn(root, file string) (*pkg.Package, string, bool) {
 	rel, err := filepath.Rel(root, file)
 	if err != nil || !filepath.IsLocal(rel) {
 		return nil, "", false

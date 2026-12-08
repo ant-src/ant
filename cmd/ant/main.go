@@ -10,6 +10,7 @@
 //	ant remove name...           remove a dependency from the project file and write the lock
 //	ant update [name...]         raise dependencies to the highest release of their line
 //	ant lock [file.ant]          select again and write ant.lock, or the lock of a script
+//	ant vendor                   copy the packages of the lock into ant.vendor, beside ant.json
 //	ant doc [file.ant] [name]    print a declaration's signature and doc comment
 //	ant code <subcommand> ...    find declarations, uses, and types, and rename
 //	ant lsp                      serve the Language Server Protocol to an editor
@@ -157,7 +158,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return testCommand(args[1:], stdin, stdout, stderr)
 	case "fmt":
 		return fmtCommand(args[1:], stdin, stdout, stderr)
-	case "add", "remove", "update", "lock":
+	case "add", "remove", "update", "lock", "vendor":
 		return packagesCommand(args[0], args[1:], stdout, stderr)
 	case "doc":
 		return docCommand(args[1:], stdout, stderr)

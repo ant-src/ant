@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -12,6 +14,21 @@ import (
 
 // ManifestName is the name of the file at the root of a package and of a project.
 const ManifestName = "ant.json"
+
+// VendorName is the directory beside a project file that holds a copy of the project's packages,
+// in the store's layout, which ant vendor writes (packages.md section 10).
+const VendorName = "ant.vendor"
+
+// SkipsVendor reports whether a walk of a directory tree passes over dir: an ant.vendor beside a
+// project file, whose files are the project's packages and not its own (packages.md section
+// 10). A walk still enters one that it was given to walk.
+func SkipsVendor(dir string) bool {
+	if filepath.Base(dir) != VendorName {
+		return false
+	}
+	info, err := os.Stat(filepath.Join(filepath.Dir(dir), ManifestName))
+	return err == nil && info.Mode().IsRegular()
+}
 
 // A Manifest is an ant.json (packages.md section 1).
 type Manifest struct {

@@ -12,6 +12,7 @@ import (
 
 	"ant-lang.org/internal/codes"
 	"ant-lang.org/internal/format"
+	"ant-lang.org/internal/pkg"
 )
 
 // fmtCommand is ant fmt (spec/fmt.md section 1): it rewrites each named file and each .ant file
@@ -122,6 +123,8 @@ func (f *formatter) dir(root string) {
 			if d.IsDir() {
 				return filepath.SkipDir
 			}
+		case rel != "." && d.IsDir() && pkg.SkipsVendor(path):
+			return filepath.SkipDir
 		case d.Type().IsRegular() && strings.HasSuffix(name, ".ant"):
 			f.file(name)
 		}

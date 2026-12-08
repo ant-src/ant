@@ -304,9 +304,11 @@ func (l *loader) target(m *Module, imp *ast.Import, raw, display string, kept bo
 	} else {
 		l.pkgs[p.Dir] = p
 	}
-	// A package that a session has loaded keeps its version for the session.
+	// A package that a session has loaded keeps its version for the session. It is the same
+	// package wherever its directory is, so ant vendor may move it between the store and a
+	// project's ant.vendor (packages.md section 10).
 	for _, have := range l.cfg.Loaded {
-		if have.Path == p.Path && have.Line() == p.Line() && have.Dir != p.Dir {
+		if have.Path == p.Path && have.Line() == p.Line() && (have.Version != p.Version || have.Hash != p.Hash) {
 			was, now := have.Version, p.Version
 			if was == now {
 				was, now = was+" with the hash "+have.Hash, "the hash "+p.Hash

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"ant-lang.org/ast"
+	"ant-lang.org/internal/pkg"
 	"ant-lang.org/parser"
 )
 
@@ -84,7 +85,7 @@ func (s *Server) walk() []*workspaceFile {
 				return nil
 			}
 			if e.IsDir() {
-				if p != root && (strings.HasPrefix(e.Name(), ".") || e.Name() == "node_modules") {
+				if p != root && (strings.HasPrefix(e.Name(), ".") || e.Name() == "node_modules" || pkg.SkipsVendor(p)) {
 					return filepath.SkipDir
 				}
 				return nil

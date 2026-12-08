@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"ant-lang.org/internal/pkg"
 )
 
 // sources says which files a command takes from the paths on its command line.
@@ -69,7 +71,7 @@ func (s sources) dir(root string) ([]string, error) {
 			return err
 		}
 		if d.IsDir() {
-			if rel != "." && strings.HasPrefix(d.Name(), ".") {
+			if rel != "." && (strings.HasPrefix(d.Name(), ".") || pkg.SkipsVendor(path)) {
 				return filepath.SkipDir
 			}
 			return nil

@@ -11,6 +11,7 @@ import (
 
 	"ant-lang.org/internal/loader"
 	"ant-lang.org/internal/pkg"
+	"ant-lang.org/internal/pkg/store"
 )
 
 // A Command runs the four commands that write an ant.json or a lock: ant add, ant remove,
@@ -67,6 +68,16 @@ func (c *Command) show(file string) string {
 // what its name says: the ant.json there is the one its package was published with.
 var errInStore = errors.New("the current directory is in the store of packages, where nothing is changed: a package is changed in its own repository")
 
+// errInVendor is the error of a command that is run in a tree of a project's ant.vendor, which
+// holds what its package was published with, as a tree of the store does.
+var errInVendor = errors.New("the current directory is in a tree of ant.vendor, where nothing is changed: a package is changed in its own repository")
+
+// inVendor reports whether a real path is a tree of a project's ant.vendor, or lies in one.
+func (c *Command) inVendor(path string) bool {
+	_, _, _, ok := c.Packages.vendored(filepath.Join(path, "_"))
+	return ok
+}
+
 // project reads the project file of the current directory. It is "" and an empty manifest when
 // there is none.
 func (c *Command) project() (file string, m *pkg.Manifest, err error) {
@@ -76,6 +87,9 @@ func (c *Command) project() (file string, m *pkg.Manifest, err error) {
 	}
 	if c.Packages.Store.Holds(dir) {
 		return "", nil, errInStore
+	}
+	if c.inVendor(dir) {
+		return "", nil, errInVendor
 	}
 	file = ProjectFile(dir)
 	if file == "" {
@@ -308,11 +322,16 @@ func (c *Command) Lock() error {
 		return errNoProject
 	}
 	lockFile := filepath.Join(filepath.Dir(file), pkg.LockName)
-	lines, old, _, err := c.settle(m.Requirements(), lockFile)
+	vendor := c.Packages.vendorOf(file)
+	lines, old, _, err := c.settle(m.Requirements(), lockFile, vendor)
 	if err != nil {
 		return err
 	}
-	return c.write(nil, "", lockFile, m.Requirements(), lines, old)
+	if err := c.write(nil, "", lockFile, m.Requirements(), lines, old); err != nil {
+		return err
+	}
+	c.vendorLacks(vendor, lines)
+	return nil
 }
 
 // LockScript selects again for a script and writes its lock beside the script's real path, or
@@ -338,6 +357,9 @@ func (c *Command) LockScript(script string) error {
 	if c.Packages.Store.Holds(real) {
 		return fmt.Errorf("%s is in the store of packages, where nothing is changed: a package is changed in its own repository", script)
 	}
+	if c.inVendor(real) {
+		return fmt.Errorf("%s is in a tree of ant.vendor, where nothing is changed: a package is changed in its own repository", script)
+	}
 	if file := ProjectFile(filepath.Dir(real)); file != "" {
 		return fmt.Errorf("%s has a project file, %s, so it is not a script of its own: run ant lock, which writes the lock of the project", script, c.show(file))
 	}
@@ -358,7 +380,7 @@ func (c *Command) LockScript(script string) error {
 		}
 	}
 	lockFile := real + pkg.ScriptLockSuffix
-	lines, old, sel, err := c.settle(reqs, lockFile)
+	lines, old, sel, err := c.settle(reqs, lockFile, nil)
 	if err != nil {
 		return err
 	}
@@ -377,17 +399,35 @@ func (c *Command) writeProject(file string, m *pkg.Manifest) error {
 		return fmt.Errorf("%s: %s", c.show(file), err)
 	}
 	lockFile := filepath.Join(filepath.Dir(file), pkg.LockName)
-	lines, old, _, err := c.settle(m.Requirements(), lockFile)
+	vendor := c.Packages.vendorOf(file)
+	lines, old, _, err := c.settle(m.Requirements(), lockFile, vendor)
 	if err != nil {
 		return err
 	}
-	return c.write(m, file, lockFile, m.Requirements(), lines, old)
+	if err := c.write(m, file, lockFile, m.Requirements(), lines, old); err != nil {
+		return err
+	}
+	c.vendorLacks(vendor, lines)
+	return nil
+}
+
+// vendorLacks says on standard error which trees of the new lock the project's ant.vendor
+// lacks, one line for each: ant vendor copies them there.
+func (c *Command) vendorLacks(vendor *store.Store, lines []pkg.Locked) {
+	if vendor == nil || c.Stderr == nil {
+		return
+	}
+	for _, l := range lines {
+		if !vendor.Has(l.Path, l.Version, l.Hash) {
+			fmt.Fprintf(c.Stderr, "ant: %s lacks %s %s: run ant vendor\n", pkg.VendorName, l.Path, l.Version)
+		}
+	}
 }
 
 // settle selects for the requirements and finds the lines of the new lock, each with its hash.
 // It reads the lock that is there for the hashes of its lines alone, since a version that a
 // lock names keeps its hash, so a lock that holds the lines of both sides of a merge will do.
-func (c *Command) settle(reqs []pkg.Requirement, lockFile string) (lines []pkg.Locked, old *pkg.Lock, sel []pkg.Selected, err error) {
+func (c *Command) settle(reqs []pkg.Requirement, lockFile string, vendor *store.Store) (lines []pkg.Locked, old *pkg.Lock, sel []pkg.Selected, err error) {
 	old = &pkg.Lock{}
 	data, err := pkg.ReadFile(lockFile)
 	switch {
@@ -402,7 +442,7 @@ func (c *Command) settle(reqs []pkg.Requirement, lockFile string) (lines []pkg.L
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("%s: the lock is malformed: %s", c.show(lockFile), err)
 	}
-	t := &trees{ps: c.Packages, known: known, ask: true, warn: c.Stderr}
+	t := &trees{ps: c.Packages, known: known, ask: true, warn: c.Stderr, vendor: vendor}
 	if sel, err = pkg.Select(reqs, t); err != nil {
 		return nil, nil, nil, err
 	}

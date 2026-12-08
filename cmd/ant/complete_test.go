@@ -20,7 +20,7 @@ func TestComplete(t *testing.T) {
 		line string
 		want []string
 	}{
-		{"ant ", []string{"run", "check", "test", "fmt", "add", "remove", "update", "lock", "doc", "code", "lsp", "dap", "version", "help", "lib", "main.ant", "my dir"}},
+		{"ant ", []string{"run", "check", "test", "fmt", "add", "remove", "update", "lock", "vendor", "doc", "code", "lsp", "dap", "version", "help", "lib", "main.ant", "my dir"}},
 		{"ant r", []string{"run", "remove"}},
 		{"ant m", []string{"main.ant", "my dir"}},
 		{"ant -", []string{"-h", "--help", "--version", "--comp"}},
@@ -51,7 +51,7 @@ func TestComplete(t *testing.T) {
 		{"ant fmt --check ", []string{"lib", "main.ant", "my dir"}},
 		{"ant fmt main.ant ", []string{"lib", "main.ant", "my dir"}},
 		{"ant doc ", []string{"lib", "main.ant", "my dir"}},
-		{"ant help ", []string{"run", "check", "test", "fmt", "add", "remove", "update", "lock", "doc", "code", "lsp", "dap", "version", "help"}},
+		{"ant help ", []string{"run", "check", "test", "fmt", "add", "remove", "update", "lock", "vendor", "doc", "code", "lsp", "dap", "version", "help"}},
 		{"ant add -", []string{"--dev"}},
 		{"ant add ", nil},
 		{"ant remove ", []string{"golden", "yaml"}},

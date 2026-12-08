@@ -31,9 +31,10 @@ func analysisPackages() lsp.Option {
 	return lsp.WithPackages(ps, ps.Reset)
 }
 
-// packagesCommand is ant add, ant remove, ant update and ant lock: the four commands that write
-// an ant.json or a lock (spec/packages.md section 6). Each works on the project file of the
-// current directory, and prints what changed in the lock.
+// packagesCommand is ant add, ant remove, ant update and ant lock, the four commands that write
+// an ant.json or a lock (spec/packages.md section 6), and ant vendor, which copies the trees of
+// the lock into ant.vendor (section 10). Each works on the project file of the current
+// directory, and prints what changed.
 func packagesCommand(name string, args []string, stdout, stderr io.Writer) int {
 	dev := false
 	var operands []string
@@ -74,6 +75,11 @@ func packagesCommand(name string, args []string, stdout, stderr io.Writer) int {
 		default:
 			return usageError(stderr, name, "takes one script at most")
 		}
+	case "vendor":
+		if len(operands) > 0 {
+			return usageError(stderr, name, "takes no arguments")
+		}
+		err = c.Vendor()
 	}
 	var usage *proj.UsageError
 	switch {
