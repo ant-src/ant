@@ -154,3 +154,33 @@ func lockOf(t *testing.T, path, version, hash string) string {
 	req := pkg.Requirement{Path: path, Version: version}
 	return string(pkg.FormatLock(pkg.Digest([]pkg.Requirement{req}), []pkg.Locked{{Path: path, Version: version, Hash: hash}}))
 }
+
+// TestVendorLinked: ant.vendor may be a link, and ant vendor then removes the trees that no line
+// names in what it links to, and keeps the link. A directory that the run did not empty stays.
+func TestVendorLinked(t *testing.T) {
+	_, _ = packagesWorld(t, map[string]string{"main.ant": "import \"yaml\" Yaml\n\nprintln(Yaml.version())\n"})
+	target := t.TempDir()
+	if err := os.Symlink(target, pkg.VendorName); err != nil {
+		t.Skip(err)
+	}
+	os.Mkdir(filepath.Join(target, "mine"), 0o777)
+	antLine(t, 0, "add", "example.test/yaml@1.2.0")
+	if out, _ := antLine(t, 0, "vendor"); out != "+ example.test/yaml 1.2.0\n" {
+		t.Errorf("first ant vendor: %q", out)
+	}
+	antLine(t, 0, "add", "example.test/yaml@1.4.0")
+	if out, _ := antLine(t, 0, "vendor"); out != "- example.test/yaml 1.2.0\n+ example.test/yaml 1.4.0\n" {
+		t.Errorf("ant vendor after a raise: %q", out)
+	}
+	antLine(t, 0, "remove", "yaml")
+	if out, _ := antLine(t, 0, "vendor"); out != "- example.test/yaml 1.4.0\n" {
+		t.Errorf("ant vendor with no dependencies: %q", out)
+	}
+	entries, _ := os.ReadDir(target)
+	if len(entries) != 1 || entries[0].Name() != "mine" {
+		t.Errorf("the link's directory holds %v, want only mine", entries)
+	}
+	if info, err := os.Lstat(pkg.VendorName); err != nil || info.Mode()&os.ModeSymlink == 0 {
+		t.Errorf("the link is gone: %v", err)
+	}
+}

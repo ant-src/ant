@@ -51,6 +51,14 @@ func (c *Command) Vendor() error {
 	}
 
 	dir := filepath.Join(filepath.Dir(file), pkg.VendorName)
+	// ant.vendor may be a link, as the store's directory may (packages.md section 10). The
+	// searches below run in what it names, and the link itself stays.
+	linked := false
+	if info, err := os.Lstat(dir); err == nil && info.Mode()&fs.ModeSymlink != 0 {
+		if real, err := filepath.EvalSymlinks(dir); err == nil {
+			dir, linked = real, true
+		}
+	}
 	vendor := store.New(dir)
 	tmp := filepath.Join(dir, "tmp")
 	removeAll(tmp) // what a killed run left
@@ -106,6 +114,12 @@ func (c *Command) Vendor() error {
 		if err := removeAll(tree); err != nil {
 			return fmt.Errorf("cannot remove %s: %s", c.show(tree), reason(err))
 		}
+		// the directories of its path that are then left empty
+		for d := filepath.Dir(tree); d != dir && strings.HasPrefix(d, dir+string(filepath.Separator)); d = filepath.Dir(d) {
+			if os.Remove(d) != nil {
+				break
+			}
+		}
 	}
 
 	attributes := filepath.Join(dir, ".gitattributes")
@@ -119,7 +133,9 @@ func (c *Command) Vendor() error {
 		os.Remove(attributes)
 	}
 	removeAll(tmp)
-	removeEmpty(dir)
+	if !linked {
+		os.Remove(dir) // when nothing is left in it
+	}
 
 	sort.SliceStable(changes, func(i, j int) bool {
 		if changes[i].path != changes[j].path {
@@ -264,21 +280,4 @@ func removeAll(dir string) error {
 		return nil
 	})
 	return os.RemoveAll(dir)
-}
-
-// removeEmpty removes the directories under dir, and dir, that are left empty, deepest first.
-func removeEmpty(dir string) {
-	var dirs []string
-	filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
-		if err == nil && d.IsDir() {
-			dirs = append(dirs, path)
-		}
-		return nil
-	})
-	sort.Slice(dirs, func(i, j int) bool {
-		return strings.Count(dirs[i], string(filepath.Separator)) > strings.Count(dirs[j], string(filepath.Separator))
-	})
-	for _, d := range dirs {
-		os.Remove(d) // fails unless empty
-	}
 }

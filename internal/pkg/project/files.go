@@ -58,11 +58,11 @@ type fsys struct{ fs fs.FS }
 
 func (f fsys) stat(name string) (fs.FileInfo, error)  { return fs.Stat(f.fs, name) }
 func (f fsys) lstat(name string) (fs.FileInfo, error) { return fs.Stat(f.fs, name) }
-func (f fsys) readFile(name string) ([]byte, error)  { return pkg.ReadFileFS(f.fs, name) }
-func (fsys) join(elem ...string) string              { return path.Join(elem...) }
-func (fsys) dir(name string) string                  { return path.Dir(name) }
-func (fsys) real(name string) string                 { return name }
-func (fsys) sep() string                             { return "/" }
+func (f fsys) readFile(name string) ([]byte, error)   { return pkg.ReadFileFS(f.fs, name) }
+func (fsys) join(elem ...string) string               { return path.Join(elem...) }
+func (fsys) dir(name string) string                   { return path.Dir(name) }
+func (fsys) real(name string) string                  { return name }
+func (fsys) sep() string                              { return "/" }
 
 func (fsys) up(dir string) (string, bool) {
 	parent := path.Dir(dir)
