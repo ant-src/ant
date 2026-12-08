@@ -7,6 +7,7 @@
 ```sh
 ant run main.ant [args...]
 ant main.ant [args...]
+ant run <path>@<version>[/file.ant] [args...]
 ant
 ```
 
@@ -210,6 +211,48 @@ greet.ant:1:17: Store is declared in store.d.ant, which does not implement it: t
 
 A script beside the file that reads none of its names runs as it would without the file. An error in
 the declaration file itself never stops a run: `ant check` reports it.
+
+## Running a package
+
+`ant run` also runs a script of a [package](../guide/packages.md), named by its path and a version,
+with no project around it:
+
+```sh
+$ ant run example.com/slugify@1.0.0 "Hello, Ant"
+ant: fetching example.com/slugify 1.0.0
+hello-ant
+```
+
+With no file after the version, `ant run` runs the package's command: the one script that `bin`
+names in the package's `ant.json`.
+
+```json
+{
+  "main": "slug.ant",
+  "bin": { "slugify": "cli.ant" }
+}
+```
+
+A package with no `bin` has no command, and one with several does not say which to run. The error
+says so and lists the entries. Name a file to run any script of the package:
+
+```sh
+$ ant run example.com/slugify@1.0.0/cli.ant "Two words"
+two-words
+```
+
+- **`@latest`** runs the highest release. It asks the server at every run, where a written version
+  runs from the store once fetched.
+- **The package is the project.** Its `ant.json` names its packages, and its `ant.lock` and
+  `ant.vendor` are read when it holds them. The `ant.json` of the current directory is not read.
+- **Arguments** after the package reach `Os.args()`, and `Os.program()` returns the argument as
+  given, such as `example.com/slugify@1.0.0`.
+- **A version is three numbers.** `@v1.0.0` and `@1.0` are errors, and so is a path with no `@`,
+  whose message offers `@latest`. A file on disk whose path looks like a package runs as
+  `./example.com/…`.
+- **Only `ant run` takes a package.** `ant check`, `ant test`, and the `#!` line take files.
+- A package that cannot be fetched, a version with no tag, and a file the package does not hold stop
+  the run with status `2`, as a program that cannot be loaded does.
 
 ## The REPL
 

@@ -303,12 +303,12 @@ git tag v1.2.0
 git push origin v1.2.0
 ```
 
-| Field             | Value                                                                               |
-| ----------------- | ----------------------------------------------------------------------------------- |
-| `main`            | The library that `import "name"` reads, as a path from the package root             |
-| `bin`             | Command names mapped to script files. `ant` checks its form and does not run it yet |
-| `dependencies`    | Names mapped to `path@version`                                                      |
-| `devDependencies` | The same, for test files                                                            |
+| Field             | Value                                                                                           |
+| ----------------- | ----------------------------------------------------------------------------------------------- |
+| `main`            | The library that `import "name"` reads, as a path from the package root                         |
+| `bin`             | Command names mapped to script files, which [`ant run`](../tools/run.md#running-a-package) runs |
+| `dependencies`    | Names mapped to `path@version`                                                                  |
+| `devDependencies` | The same, for test files                                                                        |
 
 These four are all the fields. `ant` rejects any other field in the `ant.json` of your own project.
 
@@ -352,7 +352,7 @@ same with a forge such as GitHub, a company's own server, or a plain git server.
 Fetched packages live in the store: the directory `ANT_STORE` names, or `ant/store` under the
 directory [`Os.cacheDir`](../lib/Os/cacheDir.md) returns. Each version has a directory there, named
 by its path, version, and hash, and programs read it in place. A project has no directory of
-packages of its own.
+packages of its own unless you vendor them.
 
 - The files of the store are read-only, so an editor that opens a package cannot change it for every
   project.
@@ -361,6 +361,16 @@ packages of its own.
 
 Your editor and [`ant code`](../tools/code.md) read the store and never fetch. For a package the
 store lacks, they report an error that names `ant check`, which fetches it.
+
+## Vendoring
+
+[`ant vendor`](../tools/vendor.md) copies every package of the lock into `ant.vendor`, beside
+`ant.json`. Commit it, and the project runs from it on any machine, with no store, no `git`, and no
+network. A Go program that embeds Ant embeds the directory with its scripts
+([Embedding](embedding.md#packages)), and the online editor reads it from the folder it opens.
+
+Run `ant vendor` again after every change to the lock. A run that prints nothing shows that
+`ant.vendor` holds what the lock names and nobody edited it.
 
 ## Coming from other languages
 
@@ -382,5 +392,6 @@ store lacks, they report an error that names `ant check`, which fetches it.
 
 [Modules](modules.md), [Testing](testing.md), [`import`](../language/keywords/import.md),
 [`ant add`](../tools/add.md), [`ant remove`](../tools/remove.md),
-[`ant update`](../tools/update.md), [`ant lock`](../tools/lock.md), [`ant run`](../tools/run.md),
-[`ant check`](../tools/check.md), [`ant test`](../tools/test.md)
+[`ant update`](../tools/update.md), [`ant lock`](../tools/lock.md),
+[`ant vendor`](../tools/vendor.md), [`ant run`](../tools/run.md), [`ant check`](../tools/check.md),
+[`ant test`](../tools/test.md)

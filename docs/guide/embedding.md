@@ -325,6 +325,35 @@ printf 'hello\nant\nquit\nnot read\n' | go run ./examples/host
 2 lines
 ```
 
+## Packages
+
+A script that imports [packages](packages.md) needs their files. A host gives them in one of two
+ways.
+
+**Embedded with the script.** Run [`ant vendor`](../tools/vendor.md) in the scripts' project, which
+copies every package of its lock into `ant.vendor` beside `ant.json`. Then embed the whole directory
+with `all:`:
+
+```go
+//go:embed all:app
+var app embed.FS
+
+fsys, _ := fs.Sub(app, "app")
+prog, err := ant.Load("main.ant", ant.WithFS(fsys))
+```
+
+Under `WithFS`, the project file is the `ant.json` in the script's directory or the nearest above
+it, up to the root of the `fs.FS`. The lock and `ant.vendor` are read from beside it, and nothing is
+fetched. Without `all:`, Go leaves out every file whose name begins with `.` or `_`, and a package
+may hold one.
+
+A host that gives only `WithFS` links no code that fetches, and a script reaches no package but
+those embedded.
+
+**From a store on disk.** `ant.WithStore(dir)` lets a script on disk import packages as the `ant`
+command does: it reads the project's lock, takes the packages from the store in `dir`, and fetches
+what the store lacks with `git`. A project that has an `ant.vendor` reads it instead of the store.
+
 ## Scripts outside the host
 
 The declaration file is all the tools need. A script that calls `App` passes `ant check` with
