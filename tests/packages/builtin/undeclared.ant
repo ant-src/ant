@@ -1,0 +1,13 @@
+// spec: packages 12 Built-in packages
+// A member that a version of a built-in package does not have is an unknown member, as in any
+// module: an error of ant check, and a panic when the line runs.
+import "ant/image" { Image }
+
+println(Image.new(1, 1).height)
+println(Image.rotate(Image.new(1, 1), 90))
+
+// expect
+// out: 1
+// exit: 1
+// err: rotate
+// check: Image has no member rotate

@@ -21,6 +21,8 @@ func docCommand(args []string, stdout, stderr io.Writer) int {
 	var name string
 	var namespaceDocs map[string]string
 	switch {
+	case (len(args) == 1 || len(args) == 2) && isBuiltinArg(args[0]):
+		return docBuiltin(p, args[0], args[1:], stdout, stderr)
 	case len(args) == 1 && !strings.HasSuffix(args[0], ".ant"):
 		f, err := prelude.Decls()
 		if err != nil {
@@ -68,7 +70,7 @@ func docCommand(args []string, stdout, stderr io.Writer) int {
 		name = args[1]
 		namespaceDocs = f.NamespaceDocs
 	default:
-		return usageError(stderr, "doc", "takes a name, or a file.ant and a name")
+		return usageError(stderr, "doc", "takes a name, or a file.ant or a built-in package and a name")
 	}
 	if !p.Print(stdout, decls, name, namespaceDocs) {
 		msg := "ant doc: no declaration " + name

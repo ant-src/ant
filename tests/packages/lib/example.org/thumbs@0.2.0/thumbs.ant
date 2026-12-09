@@ -1,0 +1,6 @@
+import "ant/image" { Image, Nearest }
+
+// square returns img scaled to side × side pixels.
+export func square(img: Image, side: int): Image {
+  img.resize(side, side, Nearest{})
+}

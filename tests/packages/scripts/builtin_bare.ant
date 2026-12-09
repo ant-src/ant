@@ -1,0 +1,11 @@
+// spec: packages 12 Built-in packages
+// With no project file a bare import of a built-in package is an error, whose message offers the
+// pin with the highest version that the host has.
+import "ant/image" { Image }
+
+println(Image.new(1, 1).width)
+
+// expect
+// exit: 2
+// err: builtin_bare.ant:4:
+// err: "ant/image@0"

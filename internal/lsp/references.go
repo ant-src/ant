@@ -509,8 +509,12 @@ func (s *Server) renameAt(a *analysis, t *target, name string) ([]renameEdit, *r
 }
 
 // stored says why a name in the module at path cannot be renamed, when the module is a file of
-// a package in the store: its files are not the program's to change.
+// a package in the store or a built-in package: its files are not the program's to change.
 func (a *analysis) stored(path string) *rpcError {
+	if m := a.modules[path]; m != nil && m.Builtin {
+		return &rpcError{Code: codeInvalidParams, Message: fmt.Sprintf(
+			"the rename would change %s@%s, a built-in package", m.Pkg.Path, m.Pkg.Version)}
+	}
 	if m := a.modules[path]; m != nil && m.Pkg != nil {
 		return &rpcError{Code: codeInvalidParams, Message: fmt.Sprintf(
 			"the rename would change %s, a file of the package %s in the store of packages", m.Name, m.Pkg.Path)}

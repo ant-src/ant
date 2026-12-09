@@ -31,6 +31,14 @@ func newClient(t *testing.T) *client { return newClientFS(t, nil) }
 // newClientFS drives a ServeFS on fsys, or on the operating system's files when it is nil.
 func newClientFS(t *testing.T, fsys fs.FS) *client {
 	t.Helper()
+	return newClientWith(t, func(ctx context.Context, in io.Reader, out io.Writer) int {
+		return ServeFS(ctx, fsys, in, out, io.Discard)
+	})
+}
+
+// newClientWith drives the server that serve runs.
+func newClientWith(t *testing.T, serve func(ctx context.Context, in io.Reader, out io.Writer) int) *client {
+	t.Helper()
 	wd, _ := os.Getwd()
 	t.Cleanup(func() { os.Chdir(wd) }) // launch changes the working directory
 	inR, inW := io.Pipe()
@@ -39,7 +47,7 @@ func newClientFS(t *testing.T, fsys fs.FS) *client {
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	go func() {
-		c.status <- ServeFS(ctx, fsys, inR, outW, io.Discard)
+		c.status <- serve(ctx, inR, outW)
 		outW.Close()
 	}()
 	go func() {

@@ -113,7 +113,7 @@ func (s *Server) loadProgram(path string, sources map[string]string) (*loader.Pr
 	}
 	// A failure of a step of loading with packages is shown at each import it leaves
 	// unresolved, since a diagnostic about an ant.json or a lock would not be seen.
-	return loader.Load(path, loader.Config{Mode: parser.Program, Recover: true, Sources: sources, Packages: s.packages, AtImports: true})
+	return loader.Load(path, loader.Config{Mode: parser.Program, Recover: true, Sources: sources, Packages: s.packages, AtImports: true, Builtins: s.builtins})
 }
 
 // module is the root's module.

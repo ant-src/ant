@@ -71,7 +71,7 @@ func testCommand(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return 2
 	}
 	// one store for the check and for every file, so that the lock of a project is checked once
-	packages := []ant.Option{ant.WithStderr(stderr), withStore()}
+	packages := withPackages(ant.WithStderr(stderr))
 	if !*nocheck {
 		// A green run means the test files check (test.md section 1): an error runs nothing.
 		// warnings are ant check's to report; the test report stays the tests' (test.md section 2)

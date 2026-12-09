@@ -22,6 +22,7 @@ import (
 
 	"ant-lang.org/ast"
 	"ant-lang.org/internal/batch"
+	"ant-lang.org/internal/builtin"
 	"ant-lang.org/internal/frame"
 	"ant-lang.org/internal/interp"
 	"ant-lang.org/internal/lib"
@@ -47,17 +48,18 @@ func ServeFS(ctx context.Context, fsys fs.FS, in io.Reader, out, log io.Writer) 
 	if fsys != nil {
 		packages = project.NewFS(fsys)
 	}
-	return serve(ctx, fsys, packages, in, out, log)
+	return serve(ctx, fsys, packages, nil, in, out, log)
 }
 
 // ServePackages is Serve for programs that import packages, which are found through packages
-// and fetched when the store lacks them (spec/packages.md section 5).
-func ServePackages(ctx context.Context, packages loader.Packages, in io.Reader, out, log io.Writer) int {
-	return serve(ctx, nil, packages, in, out, log)
+// and fetched when the store lacks them (spec/packages.md section 5), and the built-in packages
+// of the host, builtins (section 12).
+func ServePackages(ctx context.Context, packages loader.Packages, builtins []builtin.Package, in io.Reader, out, log io.Writer) int {
+	return serve(ctx, nil, packages, builtins, in, out, log)
 }
 
-func serve(ctx context.Context, fsys fs.FS, packages loader.Packages, in io.Reader, out, log io.Writer) int {
-	s := &server{r: bufio.NewReader(in), w: out, log: log, fsys: fsys, packages: packages, lines1: true, cols1: true}
+func serve(ctx context.Context, fsys fs.FS, packages loader.Packages, builtins []builtin.Package, in io.Reader, out, log io.Writer) int {
+	s := &server{r: bufio.NewReader(in), w: out, log: log, fsys: fsys, packages: packages, builtins: builtins, lines1: true, cols1: true}
 	s.out = batch.New(outputDelay, func(category string, p []byte) { s.sendOutput(category, string(p)) })
 	s.ctx, s.cancel = context.WithCancel(ctx)
 	defer s.cancel()
@@ -101,6 +103,7 @@ type server struct {
 	fsys fs.FS // where the program's modules are; nil is the operating system
 	// packages finds the packages a program imports; nil loads none
 	packages loader.Packages
+	builtins []builtin.Package // the built-in packages of the host
 
 	wmu sync.Mutex // one writer at a time
 	seq int
@@ -361,7 +364,7 @@ func (s *server) launch(raw json.RawMessage) error {
 			return err
 		}
 	}
-	prog, diags := loader.Load(program, loader.Config{Mode: parser.Program, FS: s.fsys, Packages: s.packages})
+	prog, diags := loader.Load(program, loader.Config{Mode: parser.Program, FS: s.fsys, Packages: s.packages, Builtins: builtin.Loader(s.builtins)})
 	if len(diags) > 0 {
 		msgs := make([]string, len(diags))
 		for i, d := range diags {
@@ -458,6 +461,7 @@ func (s *server) launch(raw json.RawMessage) error {
 		},
 		Interrupts: s.interrupts,
 		Debugger:   s.d,
+		Natives:    builtin.Natives(s.builtins),
 	}
 	return nil
 }

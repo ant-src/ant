@@ -19,5 +19,5 @@ func dapCommand(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	dir, _ := store.DefaultDir()
 	st := store.New(dir)
 	st.Log = stderr
-	return dap.ServePackages(context.Background(), proj.New(st), stdin, stdout, stderr)
+	return dap.ServePackages(context.Background(), proj.New(st), builtins(), stdin, stdout, stderr)
 }

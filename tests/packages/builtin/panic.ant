@@ -1,0 +1,17 @@
+// spec: packages 12 Built-in packages
+// A function of a built-in package panics at the call, as a function of the standard library
+// does: the trace has no frame of the package.
+import "ant/image" { Image }
+
+func blank(width: int): Image {
+  Image.new(width, 1)
+}
+
+println(blank(2).width)
+println(blank(-2).width)
+
+// expect
+// out: 2
+// exit: 1
+// err: Image.new: the size -2×1 has a negative side
+// err: panic.ant:7

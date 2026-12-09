@@ -1,0 +1,16 @@
+// spec: packages 12 Built-in packages
+// The lock has a line for a built-in package that this host does not have, and for a version of
+// one that it does not have. Only an import that reaches such a line is an error, whose message
+// names the versions that the host has.
+import "ant/sqlite" Sqlite
+import "image9" { Image }
+
+println(Sqlite.open("x"))
+println(Image.new(1, 1))
+
+// expect
+// exit: 2
+// err: missing.ant:5:
+// err: has no built-in package ant/sqlite@3
+// err: missing.ant:6:
+// err: has no built-in package ant/image@9; it has ant/image@0

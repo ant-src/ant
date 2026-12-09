@@ -98,13 +98,14 @@ func fmtHeadings(t *testing.T) []string {
 }
 
 // packagesHeadings returns the tag keys of the sections of packages.md that a program can show,
-// "packages 4 Scripts", with backticks removed: sections 1 to 5. The commands, fetching, the
-// store and the hash of a tree, sections 6 to 9, are tested in internal/pkg and in cmd/ant.
+// "packages 4 Scripts", with backticks removed: sections 1 to 5, and 12, the built-in packages.
+// The commands, fetching, the store and the hash of a tree, sections 6 to 9, and ant.vendor and
+// ant run of a package, sections 10 and 11, are tested in internal/pkg and in cmd/ant.
 func packagesHeadings(t *testing.T) []string {
 	t.Helper()
 	var keys []string
 	for _, line := range readSpec(t, "packages.md") {
-		if m := chapterLine.FindStringSubmatch(line); m != nil && atoi(m[1]) <= 5 {
+		if m := chapterLine.FindStringSubmatch(line); m != nil && (atoi(m[1]) <= 5 || atoi(m[1]) == 12) {
 			keys = append(keys, "packages "+m[1]+" "+strings.ReplaceAll(m[2], "`", ""))
 		}
 	}

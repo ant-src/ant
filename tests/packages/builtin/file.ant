@@ -1,0 +1,9 @@
+// spec: packages 12 Built-in packages
+// A built-in package is one module: a file after its name is an error.
+import "ant/image/color.ant" { Color }
+
+println(Color{ r: 1, g: 2, b: 3 })
+
+// expect
+// exit: 2
+// err: file.ant:3:

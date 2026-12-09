@@ -1,0 +1,8 @@
+{
+  "dependencies": {
+    "ant/image": "ant/image@0",
+    "ant/sqlite": "ant/sqlite@3",
+    "image9": "ant/image@9",
+    "thumbs": "example.org/thumbs@0.2.0"
+  }
+}

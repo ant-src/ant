@@ -8,27 +8,20 @@ import (
 	"path/filepath"
 	"strings"
 
-	"ant-lang.org"
+	"ant-lang.org/internal/builtin"
 	"ant-lang.org/internal/lsp"
 	"ant-lang.org/internal/pkg"
 	proj "ant-lang.org/internal/pkg/project"
 	"ant-lang.org/internal/pkg/store"
 )
 
-// withStore gives a program the store of packages of the ant command: the directory ANT_STORE
-// names, or ant/store in the user's directory for caches (spec/packages.md section 8). The
-// loads of one command take one such option, so that they read a project file and its lock once.
-func withStore() ant.Option {
-	dir, _ := ant.DefaultStore() // with none, a package is an error when a program imports one
-	return ant.WithStore(dir)
-}
-
 // analysisPackages lets ant lsp and ant code read the packages a program imports from the store
 // without fetching any: a package the store lacks is an error whose message names ant check.
-func analysisPackages() lsp.Option {
+// The built-in packages are those of the command.
+func analysisPackages() []lsp.Option {
 	dir, _ := store.DefaultDir()
 	ps := proj.New(store.New(dir)).Offline()
-	return lsp.WithPackages(ps, ps.Reset)
+	return []lsp.Option{lsp.WithPackages(ps, ps.Reset), lsp.WithBuiltins(builtin.Loader(builtins()))}
 }
 
 // packagesCommand is ant add, ant remove, ant update and ant lock, the four commands that write
@@ -58,7 +51,7 @@ func packagesCommand(name string, args []string, stdout, stderr io.Writer) int {
 	}
 	s := store.New(dir)
 	s.Log = stderr
-	c := &proj.Command{Packages: proj.New(s), Stdout: stdout, Stderr: stderr}
+	c := &proj.Command{Packages: proj.New(s), Builtins: builtin.Requirements(builtins()), Stdout: stdout, Stderr: stderr}
 	switch name {
 	case "add":
 		err = c.Add(operands, dev)

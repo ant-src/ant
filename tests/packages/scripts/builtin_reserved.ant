@@ -1,0 +1,11 @@
+// spec: packages 12 Built-in packages
+// A path of a built-in package of ant is ant/ and one word in lower case. ant alone names no
+// dependency, so any other path under it is refused.
+import "ant/my-images@0" { Image }
+
+println(Image.new(1, 1).width)
+
+// expect
+// exit: 2
+// err: builtin_reserved.ant:4:
+// err: ant/ and one word in lower case

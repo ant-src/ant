@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"ant-lang.org/internal/loader"
+	"ant-lang.org/internal/pkg"
 )
 
 // Server is one language server, serving one client.
@@ -40,9 +41,11 @@ type Server struct {
 	resetPackages func()
 	// openPackages reads packages from the open documents, made again whenever they change.
 	openPackages bool
-	caps         ClientCapabilities
-	files        map[string]*workspaceFile // the open documents, parsed, by path
-	disk         map[string]*workspaceFile // the files under the workspace folders, parsed, by path
+	// builtins are the built-in packages of the host whose programs are analyzed.
+	builtins []loader.Builtin
+	caps     ClientCapabilities
+	files    map[string]*workspaceFile // the open documents, parsed, by path
+	disk     map[string]*workspaceFile // the files under the workspace folders, parsed, by path
 	// walked is what the last walk of the workspace folders found on disk, while diskGen was
 	// walkedGen. It stands while the client watches the files for the server (watching) and
 	// reports no change; otherwise each walk walks again.
@@ -67,6 +70,13 @@ type Option func(*Server)
 // projects, so that an ant.json or a lock that changed is read again.
 func WithPackages(packages loader.Packages, reset func()) Option {
 	return func(s *Server) { s.packages, s.resetPackages = packages, reset }
+}
+
+// WithBuiltins gives the built-in packages of the host that runs the programs that are analyzed
+// (spec/packages.md section 12). An import of one binds its declaration file, which the server
+// gives a client through ant/source under the URI that pkg.BuiltinFile names.
+func WithBuiltins(builtins []loader.Builtin) Option {
+	return func(s *Server) { s.builtins = builtins }
 }
 
 // WithOpenPackages lets the programs that are analyzed import packages from the ant.vendor of
@@ -363,6 +373,11 @@ func (s *Server) dispatch(m *message) (any, *rpcError) {
 		}
 		if p.URI == preludeURI {
 			return s.preludeDoc().text, nil
+		}
+		for _, b := range s.builtins {
+			if p.URI == pkg.BuiltinFile(b.Path, b.Version) {
+				return b.Src, nil
+			}
 		}
 		return nil, &rpcError{Code: codeInvalidParams, Message: "no such document: " + p.URI}
 	default:

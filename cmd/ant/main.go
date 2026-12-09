@@ -12,6 +12,7 @@
 //	ant lock [file.ant]          select again and write ant.lock, or the lock of a script
 //	ant vendor                   copy the packages of the lock into ant.vendor, beside ant.json
 //	ant doc [file.ant] [name]    print a declaration's signature and doc comment
+//	ant doc ant/image [name]     the same for a built-in package
 //	ant code <subcommand> ...    find declarations, uses, and types, and rename
 //	ant lsp                      serve the Language Server Protocol to an editor
 //	ant dap                      serve the Debug Adapter Protocol to an editor
@@ -36,7 +37,9 @@
 // A program imports packages through the project file above it, or pinned at a version in a
 // script (spec/packages.md). The commands that load a program take them from the store of
 // packages, the directory ANT_STORE names or ant/store in the user's directory for caches, and
-// fetch what it lacks with git; ant lsp and ant code never fetch.
+// fetch what it lacks with git; ant lsp and ant code never fetch. A built-in package, as
+// ant/image, is part of the command: a program imports it the same way and nothing is fetched
+// (packages.md section 12).
 //
 // ant check, and ant run when it cannot load or run a program, print each error as path:line:col:
 // message, then the lines of code it is about, numbered, with what it covers underlined (the
@@ -121,7 +124,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		if status != 0 {
 			return status
 		}
-		prog, err := ant.Load(file, ant.WithStderr(stderr), withStore())
+		prog, err := ant.Load(file, withPackages(ant.WithStderr(stderr))...)
 		if err != nil {
 			printLoadError(stderr, err)
 			return ant.ExitStatus(err)
@@ -179,6 +182,9 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	case "help", "-h", "--help":
 		return helpCommand(args[1:], stdin, stdout, stderr)
 	default:
+		if refuseBuiltin(args[0], stderr) {
+			return 2
+		}
 		// A package is run only by ant run.
 		if _, ok, _ := parsePackageArg(args[0]); ok {
 			fmt.Fprintf(stderr, "ant: %s names a package: run it with ant run %s\n", args[0], args[0])
@@ -200,5 +206,5 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 func repl(stdin io.Reader, stdout, stderr io.Writer) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	return replpkg.Run(ctx, stdin, stdout, stderr, withStore())
+	return replpkg.Run(ctx, stdin, stdout, stderr, withPackages()...)
 }

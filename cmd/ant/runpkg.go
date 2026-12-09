@@ -46,6 +46,9 @@ func parsePackageArg(arg string) (a packageArg, ok bool, err error) {
 // package the file of its tree in the store, fetched first when the store lacks it. A failure
 // before the program runs is status 2, with the message written to stderr.
 func runTarget(arg string, stderr io.Writer) (file string, status int) {
+	if refuseBuiltin(arg, stderr) {
+		return "", 2
+	}
 	a, ok, err := parsePackageArg(arg)
 	if err != nil {
 		fmt.Fprintf(stderr, "ant: %s\n", err)

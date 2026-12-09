@@ -34,10 +34,11 @@ A program starts with a tag line naming the headings of the specification it pro
 A tag is a chapter number followed by a subsection heading copied from the spec (backticks removed),
 a chapter number alone for the chapter's own text, `stdlib` and a namespace of `stdlib.md`, `fmt`
 and a subsection of `fmt.md`, such as `fmt 4.4 Lists`, which the formatter's golden files in
-`internal/format/testdata` carry, or `packages` and one of the sections 1 to 5 of `packages.md`,
-such as `packages 4 Scripts`. Several tags are separated by `;`. A program that triggers a runtime
-panic also carries a `// panics:` line naming a row of the chapter 12 table by its key (see
-`panicRows` in `spec_test.go`) or a function of chapter 11 whose comment says it panics on a value:
+`internal/format/testdata` carry, or `packages` and one of the sections 1 to 5 and 12 of
+`packages.md`, such as `packages 4 Scripts`. Several tags are separated by `;`. A program that
+triggers a runtime panic also carries a `// panics:` line naming a row of the chapter 12 table by
+its key (see `panicRows` in `spec_test.go`) or a function of chapter 11 whose comment says it panics
+on a value:
 
 ```
 // panics: index-range
@@ -94,6 +95,9 @@ each program there with no `git` on the `PATH`: a test file with `ant test`, any
   contain. A program that does not load, with exit status 2, fails `ant check` with the texts of its
   `err` lines.
 - A file without a trailer is a module of its directory, and lies under a `lib` directory.
+- The programs under `packages/builtin`, and those among the scripts whose names begin with
+  `builtin`, import `ant/image`, the built-in package that the `ant` command has (`packages.md`
+  section 12). What the package itself does is tested in Go, in `builtin/image`.
 
 The lock, the four commands, fetching and the store are tested in Go, in `internal/pkg` and
 `cmd/ant`, against git repositories the tests make.

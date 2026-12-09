@@ -1,0 +1,10 @@
+// spec: packages 12 Built-in packages
+// A version of a built-in package is one number: a path under ant/ takes no other.
+import "ant/image@1.0.0" { Image }
+
+println(Image.new(1, 1).width)
+
+// expect
+// exit: 2
+// err: builtin_version.ant:3:
+// err: one number

@@ -92,6 +92,13 @@ path unless one is given: import "yaml" Yaml. Adding a package again
 raises it to the highest release of the line it is in; a version moves
 it to another line.
 
+A built-in package is part of ant, so nothing is fetched for it. Its
+path is ant/ and a word, its version one number, and its name the path:
+import "ant/image" { Image }.
+
+  ant add ant/image       the highest version this ant has
+  ant add ant/image@0     that version
+
   --dev  add it to devDependencies, which only test files import
 
 It prints what changed in the lock: + path version for a line added and
@@ -155,15 +162,20 @@ usage is wrong.`,
 	},
 	{
 		name: "doc", operands: "<name>", summary: "print a declaration's signature and doc comment",
-		usage: []string{"doc <name>", "doc <file.ant> [name]"},
+		usage: []string{"doc <name>", "doc <file.ant> [name]", "doc <package> [name]"},
 		about: `Prints the signature and doc comment of a declaration.
 
   ant doc Array.map       a declaration of the standard library
   ant doc Array           a namespace, with the signatures of its members
   ant doc geo.ant         a module's doc and its exported declarations
-  ant doc geo.ant Point   one exported declaration of a module`,
-		exit: `0 when it is found, 1 when there is no such declaration,
-2 when the file cannot be read or parsed.`,
+  ant doc geo.ant Point   one exported declaration of a module
+  ant doc ant/image       a built-in package's doc and its declarations
+  ant doc ant/image Image.resize   one declaration of a built-in package
+
+A built-in package is named by its path, at the highest version this ant
+has, or at one: ant doc ant/image@0.`,
+		exit: `0 when it is found, 1 when there is no such declaration or
+built-in package, 2 when the file cannot be read or parsed.`,
 	},
 	{
 		name: "code", operands: "<subcommand>", summary: "find declarations, uses, and types, and rename",

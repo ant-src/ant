@@ -1,0 +1,16 @@
+// spec: packages 12 Built-in packages
+// A built-in package is a dependency of the project file and is imported by its name, which is
+// its path. A package requires it in its own ant.json, and the two names reach one module, so an
+// image of the program is an image to the package. It stands in the lock beside a package of a
+// repository.
+import "ant/image" { Image, Color }
+import "thumbs" Thumbs
+
+let img = Image.new(2, 1, Color{ r: 255, g: 128, b: 0 })
+println(img.at(1, 0))
+let small: Image = Thumbs.square(img, 4)
+println("${small.width}×${small.height}, ${small.pixels.length()} bytes")
+
+// expect
+// out: Color{ r: 255, g: 128, b: 0, a: 255 }
+// out: 4×4, 64 bytes
