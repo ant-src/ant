@@ -323,6 +323,25 @@ func TestSessionVendorMoves(t *testing.T) {
 	if v, err := s.Eval(`R2.get(p)`); err != nil || fmt.Sprint(v) != "1" {
 		t.Errorf("R2.get(p) after ant vendor = %v, %v; want 1", v, err)
 	}
+
+	// The session has the package from the store. With the store's tree gone, an input that
+	// imports it from ant.vendor would make a second package, and does not load.
+	trees, _ := filepath.Glob(filepath.Join(storeDir, "example.org", "rec@1.0.0-*"))
+	if len(trees) != 1 {
+		t.Fatalf("the store holds %v", trees)
+	}
+	filepath.WalkDir(trees[0], func(p string, d os.DirEntry, err error) error {
+		if err == nil && d.IsDir() {
+			os.Chmod(p, 0o777)
+		}
+		return nil
+	})
+	if err := os.RemoveAll(trees[0]); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Eval(`import "rec" R3`); err == nil || !strings.Contains(err.Error(), "no longer holds it") || !strings.Contains(err.Error(), ":reset") {
+		t.Errorf("an import after the session's tree is gone: %v", err)
+	}
 }
 
 // TestWithFSInternal: under WithFS a program's own files follow the rules of a project, as the

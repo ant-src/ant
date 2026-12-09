@@ -100,7 +100,7 @@ type Config struct {
 	// instead of nil. Such a program is for analysis only and must not be run. Mode is Program.
 	Recover bool
 	// Packages finds the packages the program imports (packages.go). Nil means that none can be
-	// loaded, and so does FS, since sources then come from the fs.FS alone.
+	// loaded. Beside FS it reads the project and its ant.vendor from the fs.FS.
 	Packages Packages
 	// Dir, for a session, is the directory whose project the inputs read the names of packages
 	// through; "" is the current directory.

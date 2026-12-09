@@ -2,6 +2,7 @@ package loader
 
 import (
 	"fmt"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -321,16 +322,21 @@ func (l *loader) target(m *Module, imp *ast.Import, raw, display string, kept bo
 	// A package that a session has loaded keeps its version for the session. It is the same
 	// package wherever its directory is, so ant vendor may move it between the store and a
 	// project's ant.vendor (packages.md section 10): the file is then taken from the directory
-	// the session loaded, while that directory holds it, so that no module is loaded twice.
+	// the session loaded, so that no module is loaded twice. When that directory no longer
+	// holds the file, the input does not load: loading it from the other directory would make a
+	// second package of the one the session has.
 	for _, have := range l.cfg.Loaded {
 		if have.Path != p.Path || have.Version != p.Version || have.Hash != p.Hash || have.Dir == p.Dir {
 			continue
 		}
-		if rel, err := filepath.Rel(p.Dir, file); err == nil {
-			if moved := filepath.Join(have.Dir, rel); l.isSource(moved) || fileExists(moved) {
-				file, p = moved, have
-			}
+		rel, err := filepath.Rel(p.Dir, file)
+		moved := filepath.Join(have.Dir, rel)
+		if err != nil || !l.isSource(moved) && !l.exists(moved) {
+			return fail(codes.Import, fmt.Sprintf(
+				"cannot import %q: the session loaded %s %s from %s, which no longer holds it: :reset starts a new session",
+				imp.Path, p.Path, p.Version, have.Dir), "")
 		}
+		file, p = moved, have
 		break
 	}
 	if have, ok := l.pkgs[p.Dir]; ok {
@@ -475,8 +481,14 @@ func samePackage(a, b *pkg.Package) bool {
 	return a == b || a != nil && b != nil && a.Dir == b.Dir
 }
 
-// fileExists reports whether name is a file of the disk.
-func fileExists(name string) bool {
-	info, err := os.Stat(name)
+// exists reports whether name is a file, of the host's fs.FS or of the disk.
+func (l *loader) exists(name string) bool {
+	var info fs.FileInfo
+	var err error
+	if l.cfg.FS != nil {
+		info, err = fs.Stat(l.cfg.FS, strings.TrimPrefix(filepath.ToSlash(name), "/"))
+	} else {
+		info, err = os.Stat(name)
+	}
 	return err == nil && !info.IsDir()
 }
