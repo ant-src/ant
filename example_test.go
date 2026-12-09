@@ -116,3 +116,53 @@ for p in Kv.pairs() { println("${p.key} = ${p.v}") }
 	// missing
 	// greeting = hi
 }
+
+// Building a package into a host, declared in a declaration file and implemented in Go. A
+// program imports it by its path and version, with no store and no project file.
+func Example_package() {
+	db := ant.Package{
+		Path:    "example.com/db",
+		Version: 1,
+		Signatures: `
+type Row = { id: int, name: string }
+
+// find returns the rows whose name starts with prefix, limit at most.
+func find(prefix: string, limit: int = 100): Array[Row]
+`,
+		Funcs: map[string]ant.HostFunc{
+			"find": func(rt ant.Runtime, args []value.Value) (value.Value, error) {
+				// The names of the declaration file are the package's own: Row, not Db.Row.
+				row, _ := rt.Tag("Row")
+				var rows []value.Value
+				for i, name := range []string{"ada", "alan", "linus"} {
+					if strings.HasPrefix(name, args[0].(string)) && int64(len(rows)) < args[1].(int64) {
+						rows = append(rows, value.NewRecord(row, []value.Value{int64(i + 1), name}))
+					}
+				}
+				return value.NewArray(rows), nil
+			},
+		},
+	}
+	src := `
+import "example.com/db@1" { find }
+
+for row in find("a") { println("${row.id} ${row.name}") }
+println(find("a", limit: 1).length())
+`
+	prog, err := ant.Load("main.ant", ant.WithSource("main.ant", src), ant.WithPackage(db))
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	if errs := ant.Errors(prog.Check()); len(errs) > 0 {
+		fmt.Println(errs)
+		return
+	}
+	if err := prog.Run(context.Background(), ant.WithStdout(os.Stdout)); err != nil {
+		fmt.Println(err)
+	}
+	// Output:
+	// 1 ada
+	// 2 alan
+	// 1
+}

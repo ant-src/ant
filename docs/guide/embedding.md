@@ -349,48 +349,26 @@ what the store lacks with `git`. A project that has an `ant.vendor` reads it ins
 
 **Built in.** A built-in package, such as [`ant/image`](../pkg/image/index.md), is Go code of the
 host. A host has none until it adds one, those of the `ant` command too, so embedding Ant links only
-what the host asks for:
-
-```go
-import "ant-lang.org/builtin/image"
-
-prog, err := ant.Load("main.ant", ant.WithPackage(image.Package))
-```
+what the host asks for. Each package of the `ant` command is a Go package that holds an
+`ant.Package`, and `ant/image` is `image.Package` of `ant-lang.org/builtin/image`. Give it to
+`ant.Load` with `ant.WithPackage(image.Package)`.
 
 A script then pins the package, as `import "ant/image@0" { Image }`, with no store and no project
 file. In a project, the line of the lock is bound from what the host has.
 
-A host builds in packages of its own the same way. An `ant.Package` is a path, a version of one
-number, a declaration file, and a Go function for each declared function:
-
-```go
-var db = ant.Package{
-	Path:    "example.com/db",
-	Version: 1,
-	Signatures: `type Row = { id: int, name: string }
-
-// find returns the rows whose name starts with prefix.
-func find(prefix: string, limit: int = 100): Array[Row]
-`,
-	Funcs: map[string]ant.HostFunc{
-		"find": func(rt ant.Runtime, args []value.Value) (value.Value, error) {
-			row, _ := rt.Tag("Row")
-			return value.NewArray([]value.Value{
-				value.NewRecord(row, []value.Value{int64(1), args[0]}),
-			}), nil
-		},
-	},
-}
-```
-
-The path starts with a host name that you own, as a repository's does. A script imports the package
-by that path, `import "example.com/db@1" { find }`, and the `ant` command does not have it, so the
-script loads only in the host.
+A host builds in packages of its own the same way. An `ant.Package` is close to the `ant.Namespace`
+above: it has a `Path`, a `Version` of one number, the `Signatures`, and the `Funcs`, a Go function
+for each declared function. The path starts with a host name that you own, as a repository's does,
+such as `example.com/db`. A script imports the package by that path and its version, as
+`import "example.com/db@1" { find }`. The `ant` command does not have the package, so the script
+loads only in the host. The
+[documentation of the Go package](https://pkg.go.dev/ant-lang.org#example-package-Package) builds
+one and runs a script that imports it.
 
 A package differs from a namespace in what a script sees. A namespace is in the prelude of every
 script of the host, under one name, as `App.run`. A package is a module that a script imports, at a
-version, and its declaration file is written as a module is: the names are its own, and a field or a
-parameter may have a default.
+version, and its declaration file is written as a module is: the names are its own, so a function
+asks for a tag as `rt.Tag("Row")`, and a field or a parameter may have a default.
 
 ## Scripts outside the host
 
