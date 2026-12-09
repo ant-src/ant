@@ -2,12 +2,15 @@ package check
 
 import (
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 
 	"ant-lang.org/ast"
 	"ant-lang.org/internal/loader"
 	"ant-lang.org/internal/near"
+	"ant-lang.org/internal/pkg"
+	"ant-lang.org/internal/prelude"
 	"ant-lang.org/internal/types"
 )
 
@@ -91,6 +94,22 @@ func (c *Checker) nearHint(i int, name string, candidates []string, listed strin
 	if listed != "" {
 		c.help(i, "ant doc %s lists its members", listed)
 	}
+}
+
+// docName is what ant doc takes to list the members of a namespace or a type: the name, for one
+// of the prelude, or the package and the name, for a type of a built-in package. It is "" for
+// any other, whose members ant doc lists by its file.
+func docName(e *entity) string {
+	if e.mod != nil || e.kind != entNamespace && e.kind != entType {
+		return ""
+	}
+	if e.decl == nil || e.decl.Path == "" || filepath.Base(e.decl.Path) == prelude.Path {
+		return e.name
+	}
+	if path, _, ok := pkg.BuiltinOfFile(e.decl.Path); ok {
+		return path + " " + e.name
+	}
+	return ""
 }
 
 // describe names a type for a help line: the type itself, or "array" and the like for the

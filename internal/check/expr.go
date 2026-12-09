@@ -613,11 +613,7 @@ func (c *Checker) field(x *ast.Field, sc *scope) types.Type {
 					for name := range base.members {
 						names = append(names, name)
 					}
-					listed := ""
-					if base.mod == nil && (base.kind == entNamespace || base.kind == entType) {
-						listed = base.name // a prelude namespace or type
-					}
-					c.nearHint(i, x.Name, names, listed)
+					c.nearHint(i, x.Name, names, docName(base))
 				}
 				return types.Invalid{}
 			}

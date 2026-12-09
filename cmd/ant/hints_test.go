@@ -31,6 +31,8 @@ func TestCheckHelp(t *testing.T) {
 		{"misspelled name", "let counter = 1\nprintln(countr)\n", "did you mean counter?", "", false, ""},
 		{"namespace member", "let t = Math.sqr(4.0)\n", "did you mean sqrt?", "", false, ""},
 		{"namespace listing", "let m = Math.mod(5.0, 2.0)\n", "ant doc Math lists its members", "", false, ""},
+		// ant doc lists a type of the program by its file, so the help names no command
+		{"a type of the program", "type P = { x: int }\nlet p = P.origin()\n", "", "", false, ""},
 		{"Result.ok of void", "let r: Result[void, Error] = Result.ok()\n", "the value of a Result[void, E] is void",
 			"Result.ok(void)", false, "let r: Result[void, Error] = Result.ok(void)\n"},
 		{"Result.ok of a value", "let r: Result[int, Error] = Result.ok()\n", "Result.ok takes the value", "Result.ok(void)", false, ""},
