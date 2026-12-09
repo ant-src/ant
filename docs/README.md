@@ -20,7 +20,7 @@ docs/
   tools/          Tools                    reference: one page per ant command
   language/       Language reference       reference: keywords, operators, literals, types
   lib/            Standard library         reference: a page per function and type
-  packages/       Built-in packages        reference: one page per package
+  pkg/            Built-in packages        reference: a directory per package
 ```
 
 Every page is one of four kinds: a **tutorial** teaches by doing, with no choices or digressions; a
@@ -39,10 +39,11 @@ The standard library reference has one page per prelude declaration:
   its namespace, such as `Bytes` or `Mutex`, is documented here.
 - `lib/guides/`: topic guides across namespaces.
 
-A built-in package, such as `ant/image`, has one page, `packages/<word>.md`, written by hand in the
-order of a reference page. Its declarations and their comments are in the package's declaration
-file, `builtin/<word>/<word>.d.ant`, which `ant doc ant/<word>` prints. A block of cases cannot
-import, so every example of such a page is a program that pins the package, as
+A built-in package, such as `ant/image`, has a directory, `pkg/<word>/`, as a namespace has one
+under `lib/`. Its `index.md` is the package's page, written by hand in the order of a reference
+page. Its declarations and their comments are in the package's declaration file,
+`builtin/<word>/<word>.d.ant`, which `ant doc ant/<word>` prints. A block of cases cannot import, so
+every example of such a page is a program that pins the package, as
 `import "ant/image@0" { Image }`.
 
 ## Status

@@ -378,7 +378,7 @@ Run `ant vendor` again after every change to the lock. A run that prints nothing
 
 A built-in package is part of the `ant` command, written in Go as the standard library is. A program
 imports it as it imports any package, and nothing is fetched: it needs no `git`, no network, and no
-store. `ant` has one today, [`ant/image`](../packages/image.md), which reads and writes pictures.
+store. `ant` has one today, [`ant/image`](../pkg/image/index.md), which reads and writes pictures.
 
 A script pins it:
 
@@ -460,4 +460,4 @@ have none, and a Go program that embeds Ant has those it adds ([Embedding](embed
 [`ant add`](../tools/add.md), [`ant remove`](../tools/remove.md),
 [`ant update`](../tools/update.md), [`ant lock`](../tools/lock.md),
 [`ant vendor`](../tools/vendor.md), [`ant run`](../tools/run.md), [`ant check`](../tools/check.md),
-[`ant test`](../tools/test.md), [`ant/image`](../packages/image.md)
+[`ant test`](../tools/test.md), [`ant/image`](../pkg/image/index.md)

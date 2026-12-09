@@ -347,7 +347,7 @@ those embedded.
 command does: it reads the project's lock, takes the packages from the store in `dir`, and fetches
 what the store lacks with `git`. A project that has an `ant.vendor` reads it instead of the store.
 
-**Built in.** A built-in package, such as [`ant/image`](../packages/image.md), is Go code of the
+**Built in.** A built-in package, such as [`ant/image`](../pkg/image/index.md), is Go code of the
 host. A host has none until it adds one, those of the `ant` command too, so embedding Ant links only
 what the host asks for:
 

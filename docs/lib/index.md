@@ -96,7 +96,7 @@ through `.`, as in `h.writeLine(line)`.
 A built-in package is part of `ant` as the standard library is, but a program imports it: its names
 are not in the prelude.
 
-- [`ant/image`](../packages/image.md): decoding and encoding PNG, JPEG, and GIF, and resizing,
+- [`ant/image`](../pkg/image/index.md): decoding and encoding PNG, JPEG, and GIF, and resizing,
   cropping, and drawing images.
 
 ## Topic guides

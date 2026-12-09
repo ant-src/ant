@@ -3,8 +3,8 @@
 # ant/image
 
 `ant/image` reads and writes pictures: it decodes and encodes PNG, JPEG, and GIF, and resizes,
-crops, and draws images. It is a [built-in package](../guide/packages.md#built-in-packages), part of
-the `ant` command, so a program imports it and nothing is fetched.
+crops, and draws images. It is a [built-in package](../../guide/packages.md#built-in-packages), part
+of the `ant` command, so a program imports it and nothing is fetched.
 
 ```ant
 import "ant/image@0" { Image, Color }
@@ -25,7 +25,7 @@ Color{ r: 255, g: 0, b: 0, a: 255 }
 
 A script with no project file pins the version in the `import`, as above: `ant/image@0`.
 
-A project adds the package to its `ant.json` with [`ant add`](../tools/add.md), and every file of
+A project adds the package to its `ant.json` with [`ant add`](../../tools/add.md), and every file of
 the project imports it by its name, which is its path:
 
 ```sh
@@ -82,7 +82,7 @@ functions.
 | `img.resize(width, height, filter)` | Returns the image scaled to a new size                     |
 | `dst.draw(src, x, y)`               | Draws `src` over `dst`, blending by the alpha of `src`     |
 
-[`ant doc ant/image`](../tools/doc.md) prints every declaration, and
+[`ant doc ant/image`](../../tools/doc.md) prints every declaration, and
 `ant doc ant/image Image.resize` one of them with its comment.
 
 ## Details
@@ -91,8 +91,8 @@ functions.
   row by row from the top left. The pixel at `x`, `y` starts at byte `(y * width + x) * 4`.
 - The colors are not premultiplied by alpha. A pixel with alpha 0 is invisible, whatever color it
   holds.
-- `decode`, `info`, and the three encoders return a [`Result`](../lib/Result/index.md). The message
-  of an `Err` is Go's, such as `image: unknown format`.
+- `decode`, `info`, and the three encoders return a [`Result`](../../lib/Result/index.md). The
+  message of an `Err` is Go's, such as `image: unknown format`.
 - `crop` and `resize` return new images. `set` and `draw` change the image in place. No other
   function changes its argument.
 - Every function panics when its image is malformed: when `pixels` does not hold
@@ -189,7 +189,7 @@ JPEG has no alpha: the encoder blends each pixel onto black first.
 
 ### Pixels as bytes
 
-`pixels` is a [`Bytes`](../lib/Bytes/index.md), so a loop over it changes a whole image without a
+`pixels` is a [`Bytes`](../../lib/Bytes/index.md), so a loop over it changes a whole image without a
 call for each pixel. This turns an image to shades of gray in place:
 
 ```ant
@@ -494,6 +494,6 @@ Err{ error: Error{ message: "png: invalid format: invalid image size: 0x0", kind
 
 ## See also
 
-[Packages](../guide/packages.md), [`Bytes`](../lib/Bytes/index.md),
-[`File.readBytes`](../lib/File/readBytes.md), [`File.writeBytes`](../lib/File/writeBytes.md),
-[`ant add`](../tools/add.md), [`ant doc`](../tools/doc.md)
+[Packages](../../guide/packages.md), [`Bytes`](../../lib/Bytes/index.md),
+[`File.readBytes`](../../lib/File/readBytes.md), [`File.writeBytes`](../../lib/File/writeBytes.md),
+[`ant add`](../../tools/add.md), [`ant doc`](../../tools/doc.md)
