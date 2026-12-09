@@ -218,8 +218,8 @@ println(any is Two.Point)
 	}
 
 	// A host with no package of the path at all.
-	_, err = ant.Load("main.ant", ant.WithSource("main.ant", `import "ant/image@0" { Image }`))
-	if !errors.As(err, &le) || !strings.Contains(le.Diagnostics[0].Message, "has no built-in package ant/image@0") {
+	_, err = ant.Load("main.ant", ant.WithSource("main.ant", `import "ant/image@1" { Image }`))
+	if !errors.As(err, &le) || !strings.Contains(le.Diagnostics[0].Message, "has no built-in package ant/image@1") {
 		t.Errorf("err = %v", err)
 	}
 }

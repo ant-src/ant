@@ -97,7 +97,7 @@ path is ant/ and a word, its version one number, and its name the path:
 import "ant/image" { Image }.
 
   ant add ant/image       the highest version this ant has
-  ant add ant/image@0     that version
+  ant add ant/image@1     that version
 
   --dev  add it to devDependencies, which only test files import
 
@@ -173,7 +173,7 @@ usage is wrong.`,
   ant doc ant/image Image.resize   one declaration of a built-in package
 
 A built-in package is named by its path, at the highest version this ant
-has, or at one: ant doc ant/image@0.`,
+has, or at one: ant doc ant/image@1.`,
 		exit: `0 when it is found, 1 when there is no such declaration or
 built-in package, 2 when the file cannot be read or parsed.`,
 	},

@@ -353,7 +353,7 @@ what the host asks for. Each package of the `ant` command is a Go package that h
 `ant.Package`, and `ant/image` is `image.Package` of `ant-lang.org/builtin/image`. Give it to
 `ant.Load` with `ant.WithPackage(image.Package)`.
 
-A script then pins the package, as `import "ant/image@0" { Image }`, with no store and no project
+A script then pins the package, as `import "ant/image@1" { Image }`, with no store and no project
 file. In a project, the line of the lock is bound from what the host has.
 
 A host builds in packages of its own the same way. An `ant.Package` is close to the `ant.Namespace`

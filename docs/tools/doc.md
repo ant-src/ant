@@ -305,7 +305,7 @@ func Image.crop(img: Image, x: int, y: int, width: int, height: int): Image
 ```
 
 `ant doc ant/image` prints the doc of the package and every declaration of it. The package is
-documented at the highest version this `ant` has, or at the one you write, as `ant doc ant/image@0`.
+documented at the highest version this `ant` has, or at the one you write, as `ant doc ant/image@1`.
 
 ## Writing doc comments
 

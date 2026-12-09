@@ -1,6 +1,6 @@
 // spec: packages 12 Built-in packages; packages 4 Scripts
 // In a program with a project file a pin of a built-in package is an error, as for any package.
-import "ant/image@0" { Image }
+import "ant/image@1" { Image }
 
 println(Image.new(1, 1).width)
 

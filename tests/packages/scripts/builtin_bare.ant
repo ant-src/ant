@@ -8,4 +8,4 @@ println(Image.new(1, 1).width)
 // expect
 // exit: 2
 // err: builtin_bare.ant:4:
-// err: "ant/image@0"
+// err: "ant/image@1"

@@ -56,7 +56,7 @@ func CheckVersionOf(path, version string) error {
 		return nil
 	}
 	if IsBuiltinPath(path) {
-		return fmt.Errorf("%q is not a version of %s: a built-in package has a version of one number, as %s@0", version, path, path)
+		return fmt.Errorf("%q is not a version of %s: a built-in package has a version of one number, as %s@1", version, path, path)
 	}
 	return CheckVersion(version)
 }
@@ -316,7 +316,7 @@ func ParseRequirement(s string) (Requirement, error) {
 		}
 		example := "1.2.0"
 		if IsBuiltinPath(s) {
-			example = "0"
+			example = "1"
 		}
 		return Requirement{}, fmt.Errorf("%q names no version: a dependency is written path@version, as %s@%s", s, s, example)
 	}
@@ -392,7 +392,7 @@ func NewBuiltin(path, version string) *Package {
 func (p *Package) Builtin() bool { return p.Hash == BuiltinHash }
 
 // BuiltinFile is the path that names the declaration file of a built-in package, which no disk
-// holds: ant:/ant/image@0.d.ant. The language server serves the file under it, as it serves the
+// holds: ant:/ant/image@1.d.ant. The language server serves the file under it, as it serves the
 // prelude.
 func BuiltinFile(path, version string) string { return "ant:/" + path + "@" + version + ".d.ant" }
 

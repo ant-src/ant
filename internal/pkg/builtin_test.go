@@ -55,7 +55,7 @@ func TestBuiltinForms(t *testing.T) {
 			t.Errorf("ParseRequirement(%q) = nil, want an error", s)
 		}
 	}
-	if _, err := ParseRequirement("ant/image"); err == nil || !strings.Contains(err.Error(), "ant/image@0") {
+	if _, err := ParseRequirement("ant/image"); err == nil || !strings.Contains(err.Error(), "ant/image@1") {
 		t.Errorf("the error for a built-in package with no version shows one: %v", err)
 	}
 	if _, err := ParseRequirement("ant/image@1.0.0"); err == nil || !strings.Contains(err.Error(), "a version of one number") {

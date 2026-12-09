@@ -1,7 +1,7 @@
 // spec: packages 12 Built-in packages; packages 4 Scripts
 // A program with no project file pins a built-in package, as any package. Nothing is fetched and
 // no lock is written.
-import "ant/image@0" { Image, Color, Nearest }
+import "ant/image@1" { Image, Color, Nearest }
 
 let img = Image.new(2, 2)
 img.set(0, 0, Color{ r: 9, g: 8, b: 7 })

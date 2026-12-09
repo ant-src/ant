@@ -30,7 +30,7 @@ import (
 
 // harness is a module that hands each function of the package to the tests, which call it from
 // Go with values of their own.
-const harness = `import "ant/image@0" { Image, Color, Info, Filter, Nearest, Bilinear, CatmullRom }
+const harness = `import "ant/image@1" { Image, Color, Info, Filter, Nearest, Bilinear, CatmullRom }
 
 func make(width: int, height: int, pixels: Bytes): Image { Image{ width, height, pixels } }
 func blank(width: int, height: int): Image { Image.new(width, height) }
@@ -886,7 +886,7 @@ func TestProgram(t *testing.T) {
 	png.Encode(&buf, random(seeded(8), 32, 32, false).nrgba())
 	os.WriteFile(filepath.Join(dir, "logo.png"), buf.Bytes(), 0o644)
 
-	src := `import "ant/image@0" { Image, Color, Info, Bilinear }
+	src := `import "ant/image@1" { Image, Color, Info, Bilinear }
 
 let dir = ` + "`" + dir + "`" + `
 
@@ -966,7 +966,7 @@ Color{ r: 255, g: 255, b: 255, a: 255 }
 // the program made malformed and, in a program that was not checked, an argument of another
 // kind.
 func TestProgramPanics(t *testing.T) {
-	head := "import \"ant/image@0\" { Image, Color, Nearest }\nlet img = Image.new(2, 2)\n"
+	head := "import \"ant/image@1\" { Image, Color, Nearest }\nlet img = Image.new(2, 2)\n"
 	cases := []struct {
 		src, want string
 		checked   bool

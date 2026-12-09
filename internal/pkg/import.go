@@ -127,7 +127,7 @@ func parseBuiltin(s string) (Import, error) {
 	version, _, hasFile := strings.Cut(after, "/")
 	if !IsMajor(version) {
 		return Import{}, &FormError{Msg: fmt.Sprintf(
-			"cannot import %q: a built-in package is pinned at a version of one number, as %q", s, path+"@0")}
+			"cannot import %q: a built-in package is pinned at a version of one number, as %q", s, path+"@1")}
 	}
 	if hasFile {
 		return Import{}, oneModule(s, path+"@"+version)

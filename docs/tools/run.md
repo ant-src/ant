@@ -252,7 +252,7 @@ two-words
   `./example.com/…`.
 - **Only `ant run` takes a package.** `ant check`, `ant test`, and the `#!` line take files.
 - **A [built-in package](../guide/packages.md#built-in-packages) has no command.**
-  `ant run ant/image@0` is an error with status `2`: a program imports it.
+  `ant run ant/image@1` is an error with status `2`: a program imports it.
 - A package that cannot be fetched, a version with no tag, and a file the package does not hold stop
   the run with status `2`, as a program that cannot be loaded does.
 

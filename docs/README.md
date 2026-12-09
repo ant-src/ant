@@ -44,7 +44,7 @@ under `lib/`. Its `index.md` is the package's page, written by hand in the order
 page. Its declarations and their comments are in the package's declaration file,
 `builtin/<word>/<word>.d.ant`, which `ant doc ant/<word>` prints. A block of cases cannot import, so
 every example of such a page is a program that pins the package, as
-`import "ant/image@0" { Image }`.
+`import "ant/image@1" { Image }`.
 
 ## Status
 

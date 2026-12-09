@@ -31,10 +31,10 @@ import (
 //go:embed image.d.ant
 var declarations string
 
-// Package is ant/image at version 0.
+// Package is ant/image at version 1.
 var Package = ant.Package{
 	Path:       "ant/image",
-	Version:    0,
+	Version:    1,
 	Signatures: declarations,
 	Funcs: map[string]ant.HostFunc{
 		"Image.new":    fn("Image.new", newImage),

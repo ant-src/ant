@@ -15,7 +15,7 @@ namespace.
   a program with no project file.
 - A path that is `ant/` and a word, as `"ant/image"`, names a
   [built-in package](../../guide/packages.md#built-in-packages): by that name in a project, and with
-  its version, `"ant/image@0"`, in a program with no project file.
+  its version, `"ant/image@1"`, in a program with no project file.
 - Imports come first in a file, before any declaration or statement.
 - An imported name is read-only, and live: it reads the exporting module's current value each time.
 - Each module is initialized once, after the modules it imports, however many files import it. Two
@@ -156,7 +156,7 @@ files. In a project, `ant.json` gives the package a name and holds its version, 
 A built-in package is part of `ant`, so its import fetches nothing:
 
 ```ant
-import "ant/image@0" { Image }
+import "ant/image@1" { Image }
 
 println(Image.new(2, 2).pixels.length())
 ```

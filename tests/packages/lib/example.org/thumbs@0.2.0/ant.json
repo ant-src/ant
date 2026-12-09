@@ -1,6 +1,6 @@
 {
   "main": "thumbs.ant",
   "dependencies": {
-    "ant/image": "ant/image@0"
+    "ant/image": "ant/image@1"
   }
 }

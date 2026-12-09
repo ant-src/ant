@@ -101,13 +101,13 @@ nothing for it:
 
 ```sh
 $ ant add ant/image
-+ ant/image 0
++ ant/image 1
 ```
 
 ```json
 {
   "dependencies": {
-    "ant/image": "ant/image@0"
+    "ant/image": "ant/image@1"
   }
 }
 ```
@@ -115,7 +115,7 @@ $ ant add ant/image
 - The entry is named by the whole path, `ant/image`, which is what a program imports.
 - Without a version, the entry gets the highest version this `ant` has. An entry that is there
   already keeps its version.
-- A version is one number: `ant add ant/image@0`. A package or a version that this `ant` does not
+- A version is one number: `ant add ant/image@1`. A package or a version that this `ant` does not
   have is an error with status 1, which names the versions it has.
 
 ## Dev dependencies

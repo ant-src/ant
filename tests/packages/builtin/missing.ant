@@ -13,4 +13,4 @@ println(Image.new(1, 1))
 // err: missing.ant:5:
 // err: has no built-in package ant/sqlite@3
 // err: missing.ant:6:
-// err: has no built-in package ant/image@9; it has ant/image@0
+// err: has no built-in package ant/image@9; it has ant/image@1

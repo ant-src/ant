@@ -28,18 +28,18 @@ func TestBuiltinProject(t *testing.T) {
 		"main_test.ant": "import \"ant/image\" { Image, Color }\n\ntest \"fill\" {\n  assert(Image.new(1, 1, Color{ r: 1, g: 2, b: 3 }).at(0, 0).g == 2)\n}\n",
 	})
 	// With no project file a bare name is an error that offers the pin.
-	if _, errOut := antLine(t, 2, "run", "main.ant"); !strings.Contains(errOut, `"ant/image@0"`) {
+	if _, errOut := antLine(t, 2, "run", "main.ant"); !strings.Contains(errOut, `"ant/image@1"`) {
 		t.Errorf("ant run with no project file:\n%s", errOut)
 	}
 	// ant add writes the highest version this ant has, under the path as the name, and fetches
 	// nothing.
-	if out, errOut := antLine(t, 0, "add", "ant/image"); out != "+ ant/image 0\n" || errOut != "" {
+	if out, errOut := antLine(t, 0, "add", "ant/image"); out != "+ ant/image 1\n" || errOut != "" {
 		t.Errorf("ant add: stdout %q, stderr %q", out, errOut)
 	}
-	if got := read(t, "ant.json"); got != "{\n  \"dependencies\": {\n    \"ant/image\": \"ant/image@0\"\n  }\n}\n" {
+	if got := read(t, "ant.json"); got != "{\n  \"dependencies\": {\n    \"ant/image\": \"ant/image@1\"\n  }\n}\n" {
 		t.Errorf("ant.json:\n%s", got)
 	}
-	if lock := read(t, "ant.lock"); !strings.HasSuffix(lock, "\nant/image 0 builtin\n") {
+	if lock := read(t, "ant.lock"); !strings.HasSuffix(lock, "\nant/image 1 builtin\n") {
 		t.Errorf("ant.lock:\n%s", lock)
 	}
 	if out, _ := antLine(t, 0, "run", "main.ant"); out != "24\n" {
@@ -55,12 +55,12 @@ func TestBuiltinProject(t *testing.T) {
 	if out, _ := antLine(t, 0, "add", "ant/image"); out != "" {
 		t.Errorf("ant add again: %q", out)
 	}
-	if out, _ := antLine(t, 0, "add", "ant/image@0"); out != "" {
-		t.Errorf("ant add ant/image@0: %q", out)
+	if out, _ := antLine(t, 0, "add", "ant/image@1"); out != "" {
+		t.Errorf("ant add ant/image@1: %q", out)
 	}
 	// What this ant does not have is a failure that names what it has.
 	for args, want := range map[string]string{
-		"add ant/image@1":      "ant add: this ant has no built-in package ant/image@1; it has ant/image@0\n",
+		"add ant/image@2":      "ant add: this ant has no built-in package ant/image@2; it has ant/image@1\n",
 		"add ant/sqlite":       "ant add: this ant has no built-in package ant/sqlite\n",
 		"add ant/sqlite@2":     "ant add: this ant has no built-in package ant/sqlite\n",
 		"add img:ant/sqlite@2": "ant add: this ant has no built-in package ant/sqlite\n",
@@ -84,11 +84,11 @@ func TestBuiltinProject(t *testing.T) {
 	}
 	// A lock that a newer ant wrote, with a version this one lacks, stops only the import.
 	os.WriteFile("ant.json", []byte("{ \"dependencies\": { \"ant/image\": \"ant/image@7\" } }\n"), 0o644)
-	if out, _ := antLine(t, 0, "lock"); out != "+ ant/image 7\n- ant/image 0\n" && out != "- ant/image 0\n+ ant/image 7\n" {
+	if out, _ := antLine(t, 0, "lock"); out != "+ ant/image 7\n- ant/image 1\n" && out != "- ant/image 1\n+ ant/image 7\n" {
 		t.Errorf("ant lock: %q", out)
 	}
 	_, errOut := antLine(t, 2, "run", "main.ant")
-	if !strings.Contains(errOut, `cannot import "ant/image": the host that runs the program has no built-in package ant/image@7; it has ant/image@0 [missing-module]`) {
+	if !strings.Contains(errOut, `cannot import "ant/image": the host that runs the program has no built-in package ant/image@7; it has ant/image@1 [missing-module]`) {
 		t.Errorf("ant run with a version this ant lacks:\n%s", errOut)
 	}
 	if out, _ := antLine(t, 0, "remove", "ant/image"); out != "- ant/image 7\n" || exists("ant.lock") {
@@ -99,8 +99,8 @@ func TestBuiltinProject(t *testing.T) {
 // TestBuiltinScript: a script pins the package, and nothing is fetched or written.
 func TestBuiltinScript(t *testing.T) {
 	dir := builtinWorld(t, map[string]string{
-		"tool.ant": "#!/usr/bin/env ant\nimport \"ant/image@0\" { Image }\n\nlet png = try Image.new(3, 2).toPng()\nprintln(try Image.info(png))\n",
-		"bad.ant":  "import \"ant/image@0\" { Image }\n\nprintln(Image.rotate(Image.new(1, 1)))\n",
+		"tool.ant": "#!/usr/bin/env ant\nimport \"ant/image@1\" { Image }\n\nlet png = try Image.new(3, 2).toPng()\nprintln(try Image.info(png))\n",
+		"bad.ant":  "import \"ant/image@1\" { Image }\n\nprintln(Image.rotate(Image.new(1, 1)))\n",
 	})
 	if out, errOut := antLine(t, 0, "tool.ant"); out != "Info{ format: \"png\", width: 3, height: 2 }\n" || errOut != "" {
 		t.Errorf("ant tool.ant: stdout %q, stderr %q", out, errOut)
@@ -110,7 +110,7 @@ func TestBuiltinScript(t *testing.T) {
 		t.Errorf("ant check bad.ant:\n%s", errOut)
 	}
 	// ant lock of the script writes the line, and the script runs under it.
-	if out, _ := antLine(t, 0, "lock", "tool.ant"); out != "+ ant/image 0\n" || !strings.HasSuffix(read(t, "tool.ant.lock"), "\nant/image 0 builtin\n") {
+	if out, _ := antLine(t, 0, "lock", "tool.ant"); out != "+ ant/image 1\n" || !strings.HasSuffix(read(t, "tool.ant.lock"), "\nant/image 1 builtin\n") {
 		t.Errorf("ant lock tool.ant: %q", out)
 	}
 	if out, _ := antLine(t, 0, "tool.ant"); !strings.HasPrefix(out, "Info{") {
@@ -126,7 +126,7 @@ func TestBuiltinScript(t *testing.T) {
 func TestBuiltinRun(t *testing.T) {
 	builtinWorld(t, map[string]string{"ant/tool": "println(\"a file\")\n"})
 	for _, args := range [][]string{
-		{"run", "ant/image@0"}, {"run", "ant/image"}, {"ant/image@0"}, {"ant/image"},
+		{"run", "ant/image@1"}, {"run", "ant/image"}, {"ant/image@1"}, {"ant/image"},
 		{"run", "ant/image@latest"}, {"run", "ant/sqlite@1"}, {"run", "ant/tool@0"},
 	} {
 		arg := args[len(args)-1]
@@ -150,20 +150,20 @@ func TestBuiltinDoc(t *testing.T) {
 		!strings.HasSuffix(out, "\nfunc Image.draw(dst: Image, src: Image, x: int, y: int): void\n") {
 		t.Errorf("ant doc ant/image:\n%s", out)
 	}
-	if at, _ := antLine(t, 0, "doc", "ant/image@0"); at != out {
-		t.Errorf("ant doc ant/image@0:\n%s", at)
+	if at, _ := antLine(t, 0, "doc", "ant/image@1"); at != out {
+		t.Errorf("ant doc ant/image@1:\n%s", at)
 	}
 	out, _ = antLine(t, 0, "doc", "ant/image", "image.RESIZE")
 	if !strings.HasPrefix(out, "func Image.resize(img: Image, width: int, height: int, filter: Filter = CatmullRom{}): Image\n\n    Image.resize returns img scaled") {
 		t.Errorf("ant doc ant/image image.RESIZE:\n%s", out)
 	}
-	out, _ = antLine(t, 0, "doc", "ant/image@0", "Color")
+	out, _ = antLine(t, 0, "doc", "ant/image@1", "Color")
 	if !strings.HasPrefix(out, "type Color = { r: int, g: int, b: int, a: int = 255 }\n\n    Color is one pixel") {
-		t.Errorf("ant doc ant/image@0 Color:\n%s", out)
+		t.Errorf("ant doc ant/image@1 Color:\n%s", out)
 	}
 	for args, want := range map[string]string{
-		"doc ant/image Image.rezise": "ant doc: no declaration Image.rezise in ant/image@0; did you mean Image.resize?\n",
-		"doc ant/image@3":            "ant doc: this ant has no built-in package ant/image@3; it has ant/image@0\n",
+		"doc ant/image Image.rezise": "ant doc: no declaration Image.rezise in ant/image@1; did you mean Image.resize?\n",
+		"doc ant/image@3":            "ant doc: this ant has no built-in package ant/image@3; it has ant/image@1\n",
 		"doc ant/sqlite":             "ant doc: this ant has no built-in package ant/sqlite\n",
 		"doc ant/sqlite Db.open":     "ant doc: this ant has no built-in package ant/sqlite\n",
 	} {
@@ -189,7 +189,7 @@ func TestBuiltinREPL(t *testing.T) {
 		}
 		return out.String(), errOut.String()
 	}
-	out, errOut := session(`import "ant/image@0" { Image }`, `Image.new(2, 2).resize(3, 1).width`)
+	out, errOut := session(`import "ant/image@1" { Image }`, `Image.new(2, 2).resize(3, 1).width`)
 	if !strings.Contains(out, "3\n") || errOut != "" {
 		t.Errorf("a pin: stdout %q, stderr %q", out, errOut)
 	}
@@ -203,8 +203,8 @@ func TestBuiltinREPL(t *testing.T) {
 // TestBuiltinCode: ant code goes to the declaration file of a built-in package, which no disk
 // holds, and refuses to rename what it declares.
 func TestBuiltinCode(t *testing.T) {
-	builtinWorld(t, map[string]string{"main.ant": "import \"ant/image@0\" { Image }\n\nlet img = Image.new(4, 2)\nprintln(img.resize(2, 1).width)\n"})
-	if out, errOut := antLine(t, 0, "code", "def", "main.ant:3:17"); !strings.HasPrefix(out, "ant:/ant/image@0.d.ant:") || !strings.Contains(out, ": func Image.new(width: int, height: int") || errOut != "" {
+	builtinWorld(t, map[string]string{"main.ant": "import \"ant/image@1\" { Image }\n\nlet img = Image.new(4, 2)\nprintln(img.resize(2, 1).width)\n"})
+	if out, errOut := antLine(t, 0, "code", "def", "main.ant:3:17"); !strings.HasPrefix(out, "ant:/ant/image@1.d.ant:") || !strings.Contains(out, ": func Image.new(width: int, height: int") || errOut != "" {
 		t.Errorf("ant code def: stdout %q, stderr %q", out, errOut)
 	}
 	if out, _ := antLine(t, 0, "code", "type", "main.ant:4:14"); !strings.Contains(out, "func Image.resize(") || !strings.Contains(out, "Image.resize returns img scaled") {
@@ -214,7 +214,7 @@ func TestBuiltinCode(t *testing.T) {
 		t.Errorf("ant code refs: %q", out)
 	}
 	for _, loc := range []string{"main.ant:3:17", "main.ant:3:11", "main.ant:4:14"} {
-		if _, errOut := antLine(t, 1, "code", "rename", loc, "other"); errOut != "ant code: the rename would change ant/image@0, a built-in package\n" {
+		if _, errOut := antLine(t, 1, "code", "rename", loc, "other"); errOut != "ant code: the rename would change ant/image@1, a built-in package\n" {
 			t.Errorf("ant code rename %s: %q", loc, errOut)
 		}
 	}
