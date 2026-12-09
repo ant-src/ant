@@ -40,9 +40,9 @@ type Server struct {
 	resetPackages func()
 	// openPackages reads packages from the open documents, made again whenever they change.
 	openPackages bool
-	caps          ClientCapabilities
-	files         map[string]*workspaceFile // the open documents, parsed, by path
-	disk          map[string]*workspaceFile // the files under the workspace folders, parsed, by path
+	caps         ClientCapabilities
+	files        map[string]*workspaceFile // the open documents, parsed, by path
+	disk         map[string]*workspaceFile // the files under the workspace folders, parsed, by path
 	// walked is what the last walk of the workspace folders found on disk, while diskGen was
 	// walkedGen. It stands while the client watches the files for the server (watching) and
 	// reports no change; otherwise each walk walks again.
