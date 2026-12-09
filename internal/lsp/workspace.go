@@ -23,8 +23,8 @@ type workspaceFile struct {
 	broken bool
 }
 
-// workspaceFiles lists the parsed .ant files of the workspace: every open document, and every
-// other file under the workspace folders (walk).
+// workspaceFiles lists the parsed .ant files of the workspace: every open document but the files
+// of packages, and every other file under the workspace folders (walk).
 func (s *Server) workspaceFiles() []*workspaceFile {
 	if s.files == nil {
 		s.files = map[string]*workspaceFile{}
@@ -32,6 +32,10 @@ func (s *Server) workspaceFiles() []*workspaceFile {
 	open := s.byPath()
 	var out []*workspaceFile
 	for path, d := range open {
+		if !strings.HasSuffix(path, ".ant") || s.packageFile(path) {
+			// a project file, a lock, or a file of an ant.vendor, which the walk skips too
+			continue
+		}
 		f := s.files[path]
 		if f == nil || f.doc != d || f.version != d.version || f.version == 0 {
 			parsed, _, errs := parser.ParseRecover(path, d.text)

@@ -136,7 +136,8 @@ func (s *Server) packageFile(path string) bool {
 	if i < 0 {
 		return false
 	}
-	manifest := filepath.Join(filepath.FromSlash(slashed[:i]), pkg.ManifestName)
+	// slashed[:i+1] keeps the / of a project at the root, as /ant.json in the online editor
+	manifest := filepath.Join(filepath.FromSlash(slashed[:i+1]), pkg.ManifestName)
 	if _, open := s.byPath()[manifest]; open {
 		return true
 	}

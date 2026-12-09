@@ -1,6 +1,7 @@
 package lsp
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -292,5 +293,44 @@ func TestVendorWithoutProject(t *testing.T) {
 	uri := c.open("notes/ant.vendor/bad.ant", "var x: int = \"s\"\n")
 	if ds := c.diagnostics(uri); len(ds) != 1 {
 		t.Errorf("diagnostics: %+v, want one", ds)
+	}
+}
+
+// TestOpenPackagesAtRoot: the online editor opens a folder at the root, /ant.json and
+// /ant.vendor/…. Its vendored files are not analyzed on their own, and completion offers none of
+// their names as a relative import.
+func TestOpenPackagesAtRoot(t *testing.T) {
+	c := startWith(t, nil, ClientCapabilities{}, WithOpenPackages())
+	root := filepath.Join("..", "..", "testdata", "vendored", "app")
+	open := func(rel, text string) string {
+		uri := "file:///" + rel
+		c.notify("textDocument/didOpen", DidOpenTextDocumentParams{TextDocument: TextDocumentItem{URI: uri, LanguageID: "ant", Version: 1, Text: text}})
+		return uri
+	}
+	filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() || filepath.Base(path) == ".gitattributes" || filepath.Base(path) == "main.ant" {
+			return err
+		}
+		data, _ := os.ReadFile(path)
+		rel, _ := filepath.Rel(root, path)
+		open(filepath.ToSlash(rel), string(data))
+		return nil
+	})
+	src := "import \"greet\" Greet\n\nprintln(Greet.hello(\"x\"))\ngre\n"
+	uri := open("main.ant", src)
+	if ds := c.diagnostics(uri); len(ds) != 1 {
+		t.Fatalf("diagnostics of main.ant: %+v, want the one for gre", ds)
+	}
+	for _, m := range c.received {
+		if strings.Contains(m.URI, "/ant.vendor/") {
+			t.Errorf("diagnostics published for %s", m.URI)
+		}
+	}
+	var list CompletionList
+	c.call("textDocument/completion", CompletionParams{TextDocumentPositionParams: c.pos(uri, at(src, "gre\n", 1, 3))}, &list)
+	for _, it := range list.Items {
+		if it.Detail != "" && strings.Contains(it.Detail, pkg.VendorName) || strings.Contains(fmt.Sprint(it.AdditionalTextEdits), pkg.VendorName) {
+			t.Errorf("completion offers a name of ant.vendor: %+v", it)
+		}
 	}
 }
