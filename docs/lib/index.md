@@ -91,6 +91,14 @@ through `.`, as in `h.writeLine(line)`.
 - [Test](Test/index.md): what a test body needs beyond `assert`, for `ant test`.
 - [Reflect](Reflect/index.md): types as values, taken apart and used to read and build values.
 
+## Built-in packages
+
+A built-in package is part of `ant` as the standard library is, but a program imports it: its names
+are not in the prelude.
+
+- [`ant/image`](../packages/image.md): decoding and encoding PNG, JPEG, and GIF, and resizing,
+  cropping, and drawing images.
+
 ## Topic guides
 
 Each guide shows how the namespaces of one area work together and when to pick which.

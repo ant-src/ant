@@ -27,6 +27,9 @@ ant: fetching example.com/slug 1.4.0
   release.
 - **Only your own entries move.** A package that another package asks for stays at the version that
   is asked for. To raise it, add it to your own `dependencies`.
+- **A [built-in package](../guide/packages.md#built-in-packages) stays as it is.** Its version is
+  its line, and `ant update` asks no server about it. To move to another version, run `ant add` with
+  it, as `ant add ant/image@1`.
 - It changes all or nothing, as `ant add` does.
 
 A new release reaches a project only when you ask for it, with `ant update` or `ant add`: no run

@@ -56,6 +56,8 @@ every package from it, on any machine.
 - The layout is the store's: one directory for each line of the lock, so two versions of a package
   are two directories.
 - A package that only test files import is copied too.
+- A [built-in package](../guide/packages.md#built-in-packages) is part of `ant`, so nothing is
+  copied for its line of the lock.
 
 ## After a change
 

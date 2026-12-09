@@ -9,11 +9,14 @@ module. It shows in a terminal what an editor shows when you hover over a name.
 ant doc <name>              # a prelude declaration or namespace: Array.map, Array, Result, print
 ant doc <file.ant>          # a module's doc and its exported declarations
 ant doc <file.ant> <name>   # one exported declaration of a module: Point, Point.distance
+ant doc <package>           # a built-in package's doc and its declarations: ant/image
+ant doc <package> <name>    # one declaration of a built-in package: Image, Image.resize
 ```
 
 ## Details
 
-- A first argument that ends in `.ant` is a module path. Any other first argument is a prelude name.
+- A first argument that ends in `.ant` is a module path, and one that is `ant/` and a word is a
+  [built-in package](#built-in-packages). Any other first argument is a prelude name.
 - In a module, `ant doc` sees only exported declarations. It reads only the file you give it: it
   does not follow imports and does not run the type checker, so a module that parses but fails
   `ant check` is documented like any other.
@@ -24,8 +27,8 @@ ant doc <file.ant> <name>   # one exported declaration of a module: Point, Point
   are bold. `NO_COLOR`, redirected output, or `TERM=dumb` turns both off. Output keeps the source's
   line breaks and spacing. The REPL's `:doc` prints the same way.
 - The exit status is 0 when `ant doc` finds the declaration or the module, 1 when there is no such
-  declaration or a module has no doc and exports nothing, and 2 when the usage is wrong or the file
-  cannot be read or parsed.
+  declaration or built-in package, or a module has no doc and exports nothing, and 2 when the usage
+  is wrong or the file cannot be read or parsed.
 
 ## Basic examples
 
@@ -284,6 +287,25 @@ directory of the scripts it runs, where `ant check` and your editor read it for 
 [Declaration files](../guide/modules.md#declaration-files)). `ant doc` reads a declaration file only
 when you name it, so the doc of a host name is `ant doc host.d.ant Host.name`. `ant doc Host.name`
 without the file looks in the standard library alone and finds no such declaration.
+
+### Built-in packages
+
+A [built-in package](../guide/packages.md#built-in-packages) is named by its path. With a name after
+it, `ant doc` prints one declaration:
+
+```sh
+ant doc ant/image Image.crop
+```
+
+```text
+func Image.crop(img: Image, x: int, y: int, width: int, height: int): Image
+
+    Image.crop returns a copy of the width × height pixels of img from x, y. It panics unless that
+    rectangle lies inside img.
+```
+
+`ant doc ant/image` prints the doc of the package and every declaration of it. The package is
+documented at the highest version this `ant` has, or at the one you write, as `ant doc ant/image@0`.
 
 ## Writing doc comments
 

@@ -94,6 +94,30 @@ ant add slug1:example.com/slug@1.2.0
 A package has one name for each line, so `ant add` refuses a change that would give one path and
 line two names. To rename an entry, [remove](remove.md) it and add it again.
 
+## Built-in packages
+
+A [built-in package](../guide/packages.md#built-in-packages) is part of `ant`, so `ant add` fetches
+nothing for it:
+
+```sh
+$ ant add ant/image
++ ant/image 0
+```
+
+```json
+{
+  "dependencies": {
+    "ant/image": "ant/image@0"
+  }
+}
+```
+
+- The entry is named by the whole path, `ant/image`, which is what a program imports.
+- Without a version, the entry gets the highest version this `ant` has. An entry that is there
+  already keeps its version.
+- A version is one number: `ant add ant/image@0`. A package or a version that this `ant` does not
+  have is an error with status 1, which names the versions it has.
+
 ## Dev dependencies
 
 `--dev` puts the entry under `devDependencies`, which only test files import. Without it the entry
@@ -118,7 +142,7 @@ a newline at the end.
 | Exit status | When                                                                                                                            |
 | ----------- | ------------------------------------------------------------------------------------------------------------------------------- |
 | `0`         | the files were written                                                                                                          |
-| `1`         | a package cannot be fetched or is refused, a version has no tag, or an entry is not clear                                       |
+| `1`         | a package cannot be fetched or is refused, a version has no tag, an entry is not clear, or `ant` has no such built-in package   |
 | `2`         | the usage is wrong: an unknown flag, no package, or an argument such as `yaml` or `host/x@v1.2` that is not a path or a version |
 
 ## See also

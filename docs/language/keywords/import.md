@@ -13,6 +13,9 @@ namespace.
   [package](../../guide/packages.md), by the name the project's `ant.json` gives the package.
 - A path that starts with a host, as `"example.com/slug@1.2.0"`, names a package and its version, in
   a program with no project file.
+- A path that is `ant/` and a word, as `"ant/image"`, names a
+  [built-in package](../../guide/packages.md#built-in-packages): by that name in a project, and with
+  its version, `"ant/image@0"`, in a program with no project file.
 - Imports come first in a file, before any declaration or statement.
 - An imported name is read-only, and live: it reads the exporting module's current value each time.
 - Each module is initialized once, after the modules it imports, however many files import it. Two
@@ -149,6 +152,18 @@ A file after the version, as in `"example.com/slug@1.2.0/words.ant"`, names anot
 package, unless a directory on its path is named `internal`: such a file is for the package's own
 files. In a project, `ant.json` gives the package a name and holds its version, and the import reads
 `import "slug" Slug`; see [Packages](../../guide/packages.md).
+
+A built-in package is part of `ant`, so its import fetches nothing:
+
+```ant
+import "ant/image@0" { Image }
+
+println(Image.new(2, 2).pixels.length())
+```
+
+```text
+16
+```
 
 ### Imported variables
 

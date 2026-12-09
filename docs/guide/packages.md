@@ -102,12 +102,14 @@ below, and a script there that pins a version stops loading until it imports by 
 
 The text before the first `/` of an import path says what the path names:
 
-| Path                                           | Names                                          |
-| ---------------------------------------------- | ---------------------------------------------- |
-| `./titles.ant`, `../lib/titles.ant`            | A file, relative to the importing file         |
-| `slug`                                         | The main file of the dependency named `slug`   |
-| `slug/words.ant`                               | That file of the dependency                    |
-| `example.com/slug@1.2.0`, or with `/words.ant` | A pinned package, in a program with no project |
+| Path                                           | Names                                                   |
+| ---------------------------------------------- | ------------------------------------------------------- |
+| `./titles.ant`, `../lib/titles.ant`            | A file, relative to the importing file                  |
+| `slug`                                         | The main file of the dependency named `slug`            |
+| `slug/words.ant`                               | That file of the dependency                             |
+| `example.com/slug@1.2.0`, or with `/words.ant` | A pinned package, in a program with no project          |
+| `ant/image`                                    | The [built-in package](#built-in-packages) of that name |
+| `ant/image@0`                                  | That package pinned, in a program with no project       |
 
 Anything else is an error, and the program does not load. The path of your own file always starts
 with `./` or `../`, so `import "titles.ant"` is an error whose message offers `"./titles.ant"`.
@@ -372,6 +374,70 @@ network. A Go program that embeds Ant embeds the directory with its scripts
 Run `ant vendor` again after every change to the lock. A run that prints nothing shows that
 `ant.vendor` holds what the lock names and nobody edited it.
 
+## Built-in packages
+
+A built-in package is part of the `ant` command, written in Go as the standard library is. A program
+imports it as it imports any package, and nothing is fetched: it needs no `git`, no network, and no
+store. `ant` has one today, [`ant/image`](../packages/image.md), which reads and writes pictures.
+
+A script pins it:
+
+```ant
+import "ant/image@0" { Image }
+
+println(Image.new(4, 3).pixels.length())
+```
+
+```text
+48
+```
+
+A project adds it with `ant add ant/image`, beside its other packages:
+
+```json [shots/ant.json]
+{
+  "dependencies": {
+    "ant/image": "ant/image@0",
+    "slug": "example.com/slug@2.0.0"
+  }
+}
+```
+
+<!-- test: cmd ant run shots/main.ant -->
+
+```ant [shots/main.ant]
+import "ant/image" { Image }
+import "slug" Slug
+
+let shot = Image.new(800, 600)
+println("${Slug.make("First run")}.png, ${shot.width}×${shot.height}")
+```
+
+```text
+first-run.png, 800×600
+```
+
+What differs from a package of a repository:
+
+- **The path** is `ant/` and one word, and the name of the entry in `ant.json` is the path. So the
+  import reads the same in every project: `import "ant/image"`.
+- **The version** is one number, and each number is a line of its own. Version `0` makes no promise.
+  From `1` on, a version only gains functions: a changed API is the next number, and `ant` keeps
+  both, so a project moves when it chooses.
+- **The lock** has a line for it, with the word `builtin` in place of a hash: `ant/image 0 builtin`.
+- **`ant update`** leaves it as it is, and **`ant vendor`** copies nothing for it.
+- **An `ant` that lacks it** reports the import, with the versions it has:
+
+  ```text
+  cannot import "ant/image": the host that runs the program has no built-in package ant/image@1; it has ant/image@0 [missing-module]
+  ```
+
+A package of a repository may require a built-in package in its own `ant.json`, and its files import
+it by that name.
+
+A built-in package belongs to the program that runs the script. The online editor and the playground
+have none, and a Go program that embeds Ant has those it adds ([Embedding](embedding.md#packages)).
+
 ## Coming from other languages
 
 - **No registry.** A package is its repository, and its name in the world is the repository's path.
@@ -394,4 +460,4 @@ Run `ant vendor` again after every change to the lock. A run that prints nothing
 [`ant add`](../tools/add.md), [`ant remove`](../tools/remove.md),
 [`ant update`](../tools/update.md), [`ant lock`](../tools/lock.md),
 [`ant vendor`](../tools/vendor.md), [`ant run`](../tools/run.md), [`ant check`](../tools/check.md),
-[`ant test`](../tools/test.md)
+[`ant test`](../tools/test.md), [`ant/image`](../packages/image.md)
