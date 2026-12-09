@@ -350,3 +350,22 @@ func TestWithFSInternal(t *testing.T) {
 		}
 	}
 }
+
+// TestWithProgramAtLoad: WithProgram given to Load names the program for Os.program(), as when
+// it is given to Run; without it the name is the path.
+func TestWithProgramAtLoad(t *testing.T) {
+	fsys := fstest.MapFS{"cmd.ant": {Data: []byte("println(Os.program())\n")}}
+	for _, c := range []struct {
+		opts []ant.Option
+		want string
+	}{{nil, "cmd.ant\n"}, {[]ant.Option{ant.WithProgram("tool")}, "tool\n"}} {
+		prog, err := ant.Load("cmd.ant", append([]ant.Option{ant.WithFS(fsys)}, c.opts...)...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out bytes.Buffer
+		if err := prog.Run(context.Background(), ant.WithStdout(&out)); err != nil || out.String() != c.want {
+			t.Errorf("Os.program() = %q, %v; want %q", out.String(), err, c.want)
+		}
+	}
+}

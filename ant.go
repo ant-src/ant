@@ -273,8 +273,9 @@ type Program struct {
 // another module imports. A path ending in .d.ant is a declaration file (section 10, Declaration
 // files), which Check checks and Run refuses.
 func Load(path string, opts ...Option) (*Program, error) {
-	cfg := defaultConfig().with(opts)
-	cfg.program = path
+	cfg := defaultConfig()
+	cfg.program = path // what Os.program() returns, unless WithProgram says otherwise
+	cfg = cfg.with(opts)
 	table, extra, nsDecls, err := cfg.prelude()
 	if err != nil {
 		return nil, &LoadError{Diagnostics: []Diagnostic{{Message: err.Error()}}}
