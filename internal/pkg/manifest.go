@@ -107,11 +107,14 @@ func ParseManifest(data []byte, mode int) (*Manifest, error) {
 			}
 			reqs := map[string]Requirement{}
 			for name, value := range entries {
-				if err := CheckName(name); err != nil {
+				if err := CheckDependencyName(name); err != nil {
 					return nil, fmt.Errorf("%s: %s", field, err)
 				}
 				if reqs[name], err = ParseRequirement(value); err != nil {
 					return nil, fmt.Errorf("%s: %s: %s", field, name, err)
+				}
+				if IsBuiltinPath(name) && reqs[name].Path != name {
+					return nil, fmt.Errorf("%s: the name %s stands only for the built-in package of that path, and not for %s", field, name, reqs[name].Path)
 				}
 			}
 			if field == "dependencies" {

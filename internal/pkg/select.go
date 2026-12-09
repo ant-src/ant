@@ -25,10 +25,13 @@ func (s Selected) Line() string { return LineOf(s.Version) }
 // Select walks the requirements from roots: each requirement reached brings in those of that
 // package at that version, read once, also those of a version that a higher one of its line
 // replaces, and for each path and line the highest version reached is selected (packages.md
-// section 2). The result is in the order of a lock, by path and then version. Two paths that
+// section 2). A built-in package is not read: it requires nothing. The result is in the order of a lock, by path and then version. Two paths that
 // differ only in letter case are an error that names both.
 func Select(roots []Requirement, src Source) ([]Selected, error) {
-	type key struct{ path, line string }
+	type key struct {
+		path, line string
+		builtin    bool
+	}
 	best := map[key]Selected{}
 	reached := map[Requirement]bool{}
 	type item struct {
@@ -42,7 +45,7 @@ func Select(roots []Requirement, src Source) ([]Selected, error) {
 	for len(queue) > 0 {
 		it := queue[0]
 		queue = queue[1:]
-		k := key{it.req.Path, it.req.Line()}
+		k := key{it.req.Path, it.req.Line(), it.req.Builtin()}
 		if have, ok := best[k]; !ok || Compare(it.req.Version, have.Version) > 0 {
 			best[k] = Selected{Path: it.req.Path, Version: it.req.Version, By: it.by}
 		}
@@ -50,6 +53,9 @@ func Select(roots []Requirement, src Source) ([]Selected, error) {
 			continue
 		}
 		reached[it.req] = true
+		if it.req.Builtin() {
+			continue // a built-in package requires nothing (packages.md section 12)
+		}
 		reqs, err := src.Requirements(it.req.Path, it.req.Version)
 		if err != nil {
 			return nil, err
@@ -68,6 +74,12 @@ func Select(roots []Requirement, src Source) ([]Selected, error) {
 		}
 		return Compare(out[i].Version, out[j].Version) < 0
 	})
+	// A path is that of a built-in package or of a repository, and not of both.
+	for i := 1; i < len(out); i++ {
+		if a, b := out[i-1], out[i]; a.Path == b.Path && IsMajor(a.Version) != IsMajor(b.Version) {
+			return nil, fmt.Errorf("the program holds %s as a built-in package, at %s, and as a repository, at %s: a path is one or the other", a.Path, a.Version, b.Version)
+		}
+	}
 	folded := map[string]string{}
 	for _, s := range out {
 		if other, ok := folded[strings.ToLower(s.Path)]; ok && other != s.Path {

@@ -10,7 +10,58 @@ import (
 	"golang.org/x/mod/semver"
 )
 
-// CheckPath reports why s is not the path of a package: a host and one or more segments, as
+// BuiltinHash stands in a lock for the hash of a built-in package, which has no file tree
+// (packages.md section 12).
+const BuiltinHash = "builtin"
+
+// IsMajor reports whether s is the version of a built-in package: one number, in digits, with
+// no sign and no zero before another digit.
+func IsMajor(s string) bool {
+	return s != "" && (s == "0" || s[0] != '0') && strings.Trim(s, "0123456789") == ""
+}
+
+// IsBuiltinPath reports whether s is the path of a built-in package of ant: ant/ and one word, a
+// lower-case letter and then lower-case letters and digits, as ant/image. It is also the name
+// such a package takes in an ant.json and in an import.
+func IsBuiltinPath(s string) bool {
+	word, ok := strings.CutPrefix(s, "ant/")
+	if !ok || word == "" || word[0] < 'a' || word[0] > 'z' {
+		return false
+	}
+	for i := 1; i < len(word); i++ {
+		if c := word[i]; !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9') {
+			return false
+		}
+	}
+	return true
+}
+
+// CheckPackage reports why s is not the path of a package: that of a repository (CheckPath), or
+// ant/ and one word, the path of a built-in package.
+func CheckPackage(s string) error {
+	if IsBuiltinPath(s) {
+		return nil
+	}
+	if first, _, _ := strings.Cut(s, "/"); first == "ant" {
+		return fmt.Errorf("%q is not a package path: a built-in package is ant/ and one word, a lower-case letter and then lower-case letters and digits, as ant/image", s)
+	}
+	return CheckPath(s)
+}
+
+// CheckVersionOf reports why version is not a version of the package at path: one number for a
+// built-in package, which a path under ant/ always is, or three and an optional prerelease for
+// a repository.
+func CheckVersionOf(path, version string) error {
+	if IsMajor(version) {
+		return nil
+	}
+	if IsBuiltinPath(path) {
+		return fmt.Errorf("%q is not a version of %s: a built-in package has a version of one number, as %s@0", version, path, path)
+	}
+	return CheckVersion(version)
+}
+
+// CheckPath reports why s is not the path of a repository: a host and one or more segments, as
 // github.com/ant-src/yaml (packages.md section 1).
 func CheckPath(s string) error {
 	host, rest, ok := strings.Cut(s, "/")
@@ -95,6 +146,20 @@ func CheckName(s string) error {
 	return nil
 }
 
+// CheckDependencyName reports why s is not the name of a dependency: a name, but not ant, or
+// ant/ and one word, the name of a built-in package of that path (packages.md section 12).
+func CheckDependencyName(s string) error {
+	switch {
+	case IsBuiltinPath(s):
+		return nil
+	case s == "ant":
+		return fmt.Errorf("%q is not the name of a dependency: ant/ and one word, as ant/image, names a built-in package", s)
+	case strings.HasPrefix(s, "ant/"):
+		return fmt.Errorf("%q is not a name: the name of a built-in package is ant/ and one word, a lower-case letter and then lower-case letters and digits, as ant/image", s)
+	}
+	return CheckName(s)
+}
+
 // IsName reports whether s has the form of a name.
 func IsName(s string) bool {
 	if s == "" || !isLetter(s[0]) {
@@ -167,15 +232,33 @@ func CheckVersion(s string) error {
 	return nil
 }
 
-// Compare orders two versions as Semantic Versioning does: below zero when a is the lower.
-func Compare(a, b string) int { return semver.Compare("v"+a, "v"+b) }
+// Compare orders two versions as Semantic Versioning does: below zero when a is the lower. Two
+// versions of a built-in package, each one number, are ordered as numbers, and such a version
+// comes before any of three numbers.
+func Compare(a, b string) int {
+	ma, mb := IsMajor(a), IsMajor(b)
+	switch {
+	case ma && mb && len(a) != len(b):
+		return len(a) - len(b)
+	case ma && mb:
+		return strings.Compare(a, b)
+	case ma:
+		return -1
+	case mb:
+		return 1
+	}
+	return semver.Compare("v"+a, "v"+b)
+}
 
 // IsRelease reports whether a version has no prerelease.
 func IsRelease(v string) bool { return semver.Prerelease("v"+v) == "" }
 
 // LineOf is the line of a version: its major number, or 0. and its minor number below 1.0
-// (packages.md section 2).
+// (packages.md section 2). The line of a version of a built-in package is the version.
 func LineOf(v string) string {
+	if IsMajor(v) {
+		return v
+	}
 	if major := semver.Major("v" + v); major != "v0" {
 		return major[1:]
 	}
@@ -220,19 +303,27 @@ func (r Requirement) String() string { return r.Path + "@" + r.Version }
 // Line is the line the requirement asks in.
 func (r Requirement) Line() string { return LineOf(r.Version) }
 
+// Builtin reports whether the requirement is for a built-in package: its version is one number
+// (packages.md section 12).
+func (r Requirement) Builtin() bool { return IsMajor(r.Version) }
+
 // ParseRequirement reads path@version, as ant.json writes a dependency.
 func ParseRequirement(s string) (Requirement, error) {
 	path, version, ok := strings.Cut(s, "@")
 	if !ok {
-		if err := CheckPath(s); err != nil {
+		if err := CheckPackage(s); err != nil {
 			return Requirement{}, err
 		}
-		return Requirement{}, fmt.Errorf("%q names no version: a dependency is written path@version, as %s@1.2.0", s, s)
+		example := "1.2.0"
+		if IsBuiltinPath(s) {
+			example = "0"
+		}
+		return Requirement{}, fmt.Errorf("%q names no version: a dependency is written path@version, as %s@%s", s, s, example)
 	}
-	if err := CheckPath(path); err != nil {
+	if err := CheckPackage(path); err != nil {
 		return Requirement{}, err
 	}
-	if err := CheckVersion(version); err != nil {
+	if err := CheckVersionOf(path, version); err != nil {
 		return Requirement{}, err
 	}
 	return Requirement{Path: path, Version: version}, nil
@@ -281,13 +372,42 @@ func Unescape(s string) (string, bool) {
 	return sb.String(), true
 }
 
-// A Package is a package at a version, as a tree of the store holds it.
+// A Package is a package at a version, as a tree of the store holds it, or a built-in package,
+// which has no tree.
 type Package struct {
 	Path, Version string
-	// Hash is the hash of the tree.
+	// Hash is the hash of the tree, or BuiltinHash.
 	Hash string
-	// Dir is the tree's directory in the store, with the links of its path resolved.
+	// Dir is the tree's directory in the store, with the links of its path resolved. For a
+	// built-in package it is no directory, and only tells the package from every other.
 	Dir string
+}
+
+// NewBuiltin is the built-in package of a path at a version.
+func NewBuiltin(path, version string) *Package {
+	return &Package{Path: path, Version: version, Hash: BuiltinHash, Dir: "ant:/" + path + "@" + version}
+}
+
+// Builtin reports whether the package is a built-in one.
+func (p *Package) Builtin() bool { return p.Hash == BuiltinHash }
+
+// BuiltinFile is the path that names the declaration file of a built-in package, which no disk
+// holds: ant:/ant/image@0.d.ant. The language server serves the file under it, as it serves the
+// prelude.
+func BuiltinFile(path, version string) string { return "ant:/" + path + "@" + version + ".d.ant" }
+
+// BuiltinOfFile is the package that a path of BuiltinFile names, and false for any other path.
+func BuiltinOfFile(file string) (path, version string, ok bool) {
+	rest, ok := strings.CutPrefix(file, "ant:/")
+	if !ok {
+		return "", "", false
+	}
+	rest, ok = strings.CutSuffix(rest, ".d.ant")
+	i := strings.LastIndexByte(rest, '@')
+	if !ok || i < 0 || !IsMajor(rest[i+1:]) || CheckPackage(rest[:i]) != nil {
+		return "", "", false
+	}
+	return rest[:i], rest[i+1:], true
 }
 
 // String names the package as a message does.

@@ -23,10 +23,14 @@ const (
 	lockRequires = "# requires "
 )
 
-// Locked is one package line of a lock: a path, a version, and the hash of its file tree.
+// Locked is one package line of a lock: a path, a version, and the hash of its file tree, or
+// BuiltinHash for a built-in package, which has none.
 type Locked struct {
 	Path, Version, Hash string
 }
+
+// Builtin reports whether the line is that of a built-in package.
+func (l Locked) Builtin() bool { return l.Hash == BuiltinHash }
 
 // Line is the line of the version.
 func (l Locked) Line() string { return LineOf(l.Version) }
@@ -82,14 +86,23 @@ func ParseLock(data []byte) (*Lock, error) {
 		if len(fields) != 3 || strings.HasPrefix(line, "#") {
 			return nil, malformed("a package line is a path, a version and a hash, with one space between them")
 		}
-		if err := CheckPath(fields[0]); err != nil {
+		if err := CheckPackage(fields[0]); err != nil {
 			return nil, malformed(err.Error())
 		}
-		if err := CheckVersion(fields[1]); err != nil {
+		if err := CheckVersionOf(fields[0], fields[1]); err != nil {
 			return nil, malformed(err.Error())
 		}
-		if _, err := HashHex(fields[2]); err != nil {
-			return nil, malformed(err.Error())
+		// A built-in package has a version of one number and the word builtin, and a repository
+		// a version of three and a hash (packages.md section 12).
+		switch builtin := IsMajor(fields[1]); {
+		case builtin && fields[2] != BuiltinHash:
+			return nil, malformed(fmt.Sprintf("%s %s is a built-in package, whose line has the word %s in place of a hash", fields[0], fields[1], BuiltinHash))
+		case !builtin && fields[2] == BuiltinHash:
+			return nil, malformed(fmt.Sprintf("the word %s is for a built-in package, whose version is one number, and %s is not one", BuiltinHash, fields[1]))
+		case !builtin:
+			if _, err := HashHex(fields[2]); err != nil {
+				return nil, malformed(err.Error())
+			}
 		}
 		l.Lines = append(l.Lines, Locked{fields[0], fields[1], fields[2]})
 	}

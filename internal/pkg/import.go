@@ -23,6 +23,13 @@ type Import struct {
 	File string
 }
 
+// Builtin reports whether the path can only name a built-in package: the name ant/ and one
+// word, or a pin at a version of one number (packages.md section 12). A plain name may stand
+// for one too, which its ant.json tells.
+func (i Import) Builtin() bool {
+	return i.Form == Named && IsBuiltinPath(i.Name) || i.Form == Pinned && IsMajor(i.Version)
+}
+
 // Pin is the requirement a pinned import writes.
 func (i Import) Pin() Requirement { return Requirement{Path: i.Path, Version: i.Version} }
 
@@ -48,6 +55,8 @@ func ParseImport(s string) (Import, error) {
 			"cannot import %q: a file is imported by a path relative to the importing file, from ./ or ../, and not by an absolute one", s)}
 	case strings.ContainsAny(s, `\:`):
 		return Import{}, &FormError{Msg: fmt.Sprintf("cannot import %q: an import path has / between its segments, and no \\ or :", s)}
+	case first == "ant":
+		return parseBuiltin(s)
 	case IsName(first):
 		if more {
 			if err := CheckFile(rest); err != nil {
@@ -78,6 +87,13 @@ func ParseImport(s string) (Import, error) {
 	if err := CheckPath(path); err != nil {
 		return Import{}, &FormError{Msg: fmt.Sprintf("cannot import %q: %s", s, err)}
 	}
+	if IsMajor(version) {
+		// a built-in package of the host that runs the program
+		if hasFile {
+			return Import{}, oneModule(s, path+"@"+version)
+		}
+		return Import{Form: Pinned, Path: path, Version: version}, nil
+	}
 	if err := CheckVersion(version); err != nil {
 		return Import{}, &FormError{Msg: fmt.Sprintf("cannot import %q: %s", s, err)}
 	}
@@ -91,4 +107,35 @@ func ParseImport(s string) (Import, error) {
 		}
 	}
 	return Import{Form: Pinned, Path: path, Version: version, File: file}, nil
+}
+
+// parseBuiltin reads an import path whose first segment is ant, which is not the name of a
+// dependency: ant/ and one word names a built-in package, and @ and a version of one number
+// pin it. No file follows either.
+func parseBuiltin(s string) (Import, error) {
+	path, after, pinned := strings.Cut(s, "@")
+	if !IsBuiltinPath(path) {
+		if segs := strings.Split(path, "/"); len(segs) > 2 && IsBuiltinPath("ant/"+segs[1]) {
+			return Import{}, oneModule(s, "ant/"+segs[1])
+		}
+		return Import{}, &FormError{Msg: fmt.Sprintf(
+			"cannot import %q: ant is not the name of a dependency: a built-in package is imported as ant/ and one word in lower case, as %q", s, "ant/image")}
+	}
+	if !pinned {
+		return Import{Form: Named, Name: path}, nil
+	}
+	version, _, hasFile := strings.Cut(after, "/")
+	if !IsMajor(version) {
+		return Import{}, &FormError{Msg: fmt.Sprintf(
+			"cannot import %q: a built-in package is pinned at a version of one number, as %q", s, path+"@0")}
+	}
+	if hasFile {
+		return Import{}, oneModule(s, path+"@"+version)
+	}
+	return Import{Form: Pinned, Path: path, Version: version}, nil
+}
+
+// oneModule is the error of an import that names a file of a built-in package.
+func oneModule(s, pkg string) *FormError {
+	return &FormError{Msg: fmt.Sprintf("cannot import %q: %s is a built-in package, which is one module: no file follows it", s, pkg)}
 }
