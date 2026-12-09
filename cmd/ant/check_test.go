@@ -191,6 +191,10 @@ func TestCheckEveryError(t *testing.T) {
 		"broken.ant":  "let x = (1 +\nexport func f(): int { 1 }\n",
 		"hidden.ant":  "import \"./broken.ant\" B\nimport \"./broken.ant\" { x }\nprintln(B.x + x)\nlet q: int = \"s\"\n",
 		"line.ant":    "export func f( {\n",
+		"receiver.ant": "interface Sized { size(): int }\ninterface Named { name(n: int): string }\n" +
+			"type B = { n: int }\nfunc B.size(b: B): int { b.n }\nfunc B.name(b: B): string { \"b\" }\n" +
+			"func f[T: Sized](t: T): int { t.size() }\nlet s: Sized = B{ n: 1 }\nlet n: Named = B{ n: 1 }\n" +
+			"println(s.size() + f(B{ n: 2 }) + n.name().length())\n",
 	})
 	status, _, errOut := checkRun(dir)
 	if status != 2 {
@@ -213,6 +217,8 @@ func TestCheckEveryError(t *testing.T) {
 		"multi.ant:3:5: 'match' cannot be a variable name [syntax]",
 		"multi.ant:4:17: cannot use int where string is expected [type-mismatch]",
 		"private.ant:1:32: ratio is not exported by ./temp.ant [not-exported]",
+		"receiver.ant:1:19: size needs a first parameter of the type Self, the satisfying type [syntax]",
+		"receiver.ant:2:24: the first parameter of name must have the type Self, the satisfying type [syntax]",
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Errorf("got\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))

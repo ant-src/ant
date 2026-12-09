@@ -813,6 +813,14 @@ func (c *Checker) resolveInterfaces(mi *moduleInfo) {
 				fn.Params = append(fn.Params, c.resolveType(p.Type, sc))
 				fn.Names = append(fn.Names, p.Name)
 			}
+			// The receiver is Self whatever was written: the parser reports a missing one or one
+			// of another type, and every call and satisfaction check below reads Params[0].
+			self := types.Param{Decl: decl.Self}
+			if len(fn.Params) == 0 {
+				fn.Params, fn.Names, fn.Required = []types.Type{self}, []string{"self"}, 1
+			} else {
+				fn.Params[0] = self
+			}
 			fn.Return = c.resolveType(f.Return, sc)
 			decl.Funcs[f.Name] = fn
 			decl.Order = append(decl.Order, f.Name)
