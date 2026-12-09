@@ -773,6 +773,10 @@ func TestResize(t *testing.T) {
 			}
 		}
 	}
+	// A pixel that comes out with alpha 0 has no color, with the filter that copies pixels too.
+	if out := l.pic(l.call("resize", l.image(pic{1, 1, []byte{9, 8, 7, 0}}), int64(2), int64(2), "Nearest")); !bytes.Equal(out.pix, make([]byte, 16)) {
+		t.Errorf("a transparent pixel scaled: %v", out.pix)
+	}
 	// To or from no pixel.
 	for _, size := range [][2]int64{{0, 0}, {0, 5}, {5, 0}} {
 		if out := l.pic(l.call("resize", l.image(src), size[0], size[1], "Bilinear")); out.w != int(size[0]) || out.h != int(size[1]) {
@@ -813,6 +817,18 @@ func TestDraw(t *testing.T) {
 	if [4]byte(dst.pix[0:]) != [4]byte{10, 20, 30, 255} || [4]byte(dst.pix[8:]) != [4]byte{1, 2, 3, 255} ||
 		!bytes.Equal(dst.pix[4:8], before[4:8]) || !bytes.Equal(dst.pix[12:], before[12:]) {
 		t.Errorf("draw: %v, was %v", dst.pix, before)
+	}
+	// Go blends in premultiplied alpha and rounds back, also under a transparent pixel of src:
+	// a pixel of dst that is not opaque may move by one, and one of alpha 0 loses its color.
+	low := pic{2, 1, []byte{100, 200, 50, 1, 50, 60, 70, 0}}
+	l.call("draw", l.image(low), l.image(pic{2, 1, make([]byte, 8)}), int64(0), int64(0))
+	for ch, was := range []byte{100, 200, 50} {
+		if d := int(low.pix[ch]) - int(was); d < -1 || d > 1 {
+			t.Errorf("a pixel of alpha 1 under a transparent one: %v", low.pix[:4])
+		}
+	}
+	if low.pix[3] != 1 || [4]byte(low.pix[4:]) != [4]byte{} {
+		t.Errorf("draw of a transparent image: %v", low.pix)
 	}
 	// A place far outside, which no int of Go holds on every machine.
 	l.call("draw", l.image(dst), l.image(src), int64(1<<62), int64(-1<<62))
