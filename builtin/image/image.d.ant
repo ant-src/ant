@@ -1,0 +1,72 @@
+//! Decodes and encodes raster images in PNG, JPEG, and GIF, and resizes, crops, and draws them.
+
+// Image is a picture of width × height pixels. pixels holds four bytes for each pixel, red, green,
+// blue, and alpha, row by row from the top left with no gaps between rows, so the pixel at x, y
+// starts at byte (y * width + x) * 4. The colors are not premultiplied by alpha: a pixel with alpha
+// 0 may hold any color, and is invisible.
+type Image = { width: int, height: int, pixels: Bytes }
+
+// Color is one pixel, each channel from 0 to 255, not premultiplied. Color{ r: 255, g: 0, b: 0 } is
+// opaque red.
+type Color = { r: int, g: int, b: int, a: int = 255 }
+
+// Info is what the header of an encoded image says: its format, "png", "jpeg", or "gif", and its
+// size in pixels.
+type Info = { format: string, width: int, height: int }
+
+// Nearest takes the nearest source pixel: fast, and blocky when it enlarges.
+type Nearest = {}
+
+// Bilinear weighs the source pixels around each point by their distance: smoother than Nearest,
+// and faster than CatmullRom.
+type Bilinear = {}
+
+// CatmullRom uses the Catmull-Rom cubic: the slowest, and the sharpest when an image shrinks.
+type CatmullRom = {}
+
+// Filter is the way Image.resize computes a pixel.
+type Filter = Nearest | Bilinear | CatmullRom
+
+// Image.new returns an image of width × height pixels, each fill, transparent by default. It panics
+// if width or height is negative, if the pixels would be more than 2^31 − 1 bytes, or if a channel
+// of fill is outside 0 to 255.
+func Image.new(width: int, height: int, fill: Color = Color{ r: 0, g: 0, b: 0, a: 0 }): Image
+
+// Image.decode decodes a PNG, a JPEG, or a GIF, telling them apart by their first bytes. Of a GIF
+// with several frames it returns the first.
+func Image.decode(bytes: Bytes): Result[Image, Error]
+
+// Image.info reads only the header of a PNG, a JPEG, or a GIF. Call it first on bytes from outside
+// the program: a file of a few bytes can declare an image that takes gigabytes to decode.
+func Image.info(bytes: Bytes): Result[Info, Error]
+
+// Image.toPng encodes img as a PNG, without the alpha channel when every pixel is opaque.
+func Image.toPng(img: Image): Result[Bytes, Error]
+
+// Image.toJpeg encodes img as a baseline JPEG with 4:2:0 chroma, at quality 1 to 100. A quality
+// outside that range is taken as the nearest end. JPEG has no alpha: a pixel's color is
+// premultiplied by its alpha first, so a transparent pixel is black.
+func Image.toJpeg(img: Image, quality: int = 75): Result[Bytes, Error]
+
+// Image.toGif encodes img as a GIF of one frame, in the 256 colors of the Plan 9 palette with
+// Floyd-Steinberg dithering. A pixel's color is premultiplied by its alpha first.
+func Image.toGif(img: Image): Result[Bytes, Error]
+
+// Image.at returns the pixel at x, y. It panics if x or y is outside the image.
+func Image.at(img: Image, x: int, y: int): Color
+
+// Image.set changes the pixel at x, y to c. It panics if x or y is outside the image, or if a
+// channel of c is outside 0 to 255.
+func Image.set(img: Image, x: int, y: int, c: Color): void
+
+// Image.crop returns a copy of the width × height pixels of img from x, y. It panics unless that
+// rectangle lies inside img.
+func Image.crop(img: Image, x: int, y: int, width: int, height: int): Image
+
+// Image.resize returns img scaled to width × height pixels by filter. It panics if width or height
+// is negative, or if the pixels would be more than 2^31 − 1 bytes.
+func Image.resize(img: Image, width: int, height: int, filter: Filter = CatmullRom{}): Image
+
+// Image.draw draws src over dst with its top left at x, y, blending by src's alpha. The parts of
+// src that fall outside dst are left out, so x and y may be negative.
+func Image.draw(dst: Image, src: Image, x: int, y: int): void
