@@ -124,7 +124,21 @@ func (c *Command) Vendor() error {
 
 	attributes := filepath.Join(dir, ".gitattributes")
 	if len(lines) > 0 {
-		if have, err := os.ReadFile(attributes); err != nil || string(have) != vendorAttributes {
+		// Only a regular file is read. Anything else at the name, as a link to a file of
+		// another project or a FIFO, is removed and not followed: a file that was there is
+		// replaced (packages.md section 10).
+		info, err := os.Lstat(attributes)
+		same := false
+		if err == nil && info.Mode().IsRegular() && info.Size() == int64(len(vendorAttributes)) {
+			have, err := os.ReadFile(attributes)
+			same = err == nil && string(have) == vendorAttributes
+		}
+		if !same {
+			if err == nil && !info.Mode().IsRegular() {
+				if err := removeAll(attributes); err != nil {
+					return fmt.Errorf("cannot remove %s: %s", c.show(attributes), reason(err))
+				}
+			}
 			if err := os.WriteFile(attributes, []byte(vendorAttributes), 0o666); err != nil {
 				return fmt.Errorf("cannot write %s: %s", c.show(attributes), reason(err))
 			}

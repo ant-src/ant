@@ -184,3 +184,27 @@ func TestVendorLinked(t *testing.T) {
 		t.Errorf("the link is gone: %v", err)
 	}
 }
+
+// TestVendorAttributesLink: an ant.vendor/.gitattributes that is a link is replaced by a file,
+// and what it links to is not written.
+func TestVendorAttributesLink(t *testing.T) {
+	_, _ = packagesWorld(t, map[string]string{"main.ant": "import \"yaml\" Yaml\n\nprintln(Yaml.version())\n"})
+	victim := filepath.Join(t.TempDir(), "victim")
+	os.WriteFile(victim, []byte("keep\n"), 0o644)
+	os.Mkdir(pkg.VendorName, 0o777)
+	attributes := filepath.Join(pkg.VendorName, ".gitattributes")
+	if err := os.Symlink(victim, attributes); err != nil {
+		t.Skip(err)
+	}
+	antLine(t, 0, "add", "example.test/yaml@1.2.0")
+	antLine(t, 0, "vendor")
+	if got := read(t, victim); got != "keep\n" {
+		t.Errorf("the link's target was written: %q", got)
+	}
+	if info, err := os.Lstat(attributes); err != nil || !info.Mode().IsRegular() {
+		t.Errorf(".gitattributes is not a regular file: %v", err)
+	}
+	if got := read(t, attributes); got != "* -text -filter -ident -working-tree-encoding\n" {
+		t.Errorf(".gitattributes holds %q", got)
+	}
+}
