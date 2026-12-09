@@ -72,7 +72,14 @@ type Func struct {
 	Scope  *ast.FuncScope
 	Env    *Env
 	Lambda bool
+	// Native stands for the body of a function of a built-in package, which has none: the Go
+	// function the host gave for it (packages.md section 12). It receives one argument for
+	// each parameter, in their order.
+	Native Native
 }
+
+// Native is a function of a built-in package, implemented in Go.
+type Native func(g *Goroutine, args []value.Value) value.Value
 
 // FuncName returns the function's name, "func" for anonymous functions and lambdas.
 func (f *Func) FuncName() string {

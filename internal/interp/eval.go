@@ -666,6 +666,9 @@ func (g *Goroutine) callValue(fn value.Value, args []value.Value, names []string
 	g.check()
 	switch f := fn.(type) {
 	case *Func:
+		if f.Native != nil {
+			return g.callNative(f, args, names, pos)
+		}
 		return g.callFunc(f, args, names, pos)
 	case *Builtin:
 		return g.callBuiltin(f, args, names, pos)
@@ -775,6 +778,48 @@ func (g *Goroutine) callFunc(f *Func, args []value.Value, names []string, pos as
 	}
 	v, _ := g.evalBlock(f.Body, env)
 	return v
+}
+
+// callNative calls a function of a built-in package (packages.md section 12). Its arguments are
+// matched and its defaults evaluated as callFunc does for a declared function, so a caller
+// cannot tell the two apart, and the Go function then runs as a builtin does: with no frame of
+// its own, so that its panic is reported at the call.
+func (g *Goroutine) callNative(f *Func, args []value.Value, names []string, pos ast.Pos) value.Value {
+	if names != nil || len(args) != len(f.Params) {
+		slots, filled := g.matchParams(f, args, names, pos)
+		env := newEnv(&f.Scope.BlockScope, f.Env)
+		ordered := make([]value.Value, len(f.Params))
+		for i, a := range args {
+			ordered[slots[i]] = a
+			env.set(f.Params[slots[i]].Slot, a)
+		}
+		for i := range f.Params {
+			if filled[i] {
+				continue
+			}
+			p := &f.Params[i]
+			v, c := g.eval(p.Default, env)
+			if c == ctlReturn {
+				return v // a try in the default returned the Err from the callee
+			}
+			env.set(p.Slot, v)
+			ordered[i] = v
+		}
+		args = ordered
+	}
+	if d := g.d; d != nil {
+		if n := len(g.stack); n > 0 && !g.stack[n-1].atStop {
+			d.mu.Lock()
+			g.stack[n-1].at = pos
+			d.mu.Unlock()
+		}
+		g.leaveAnt()
+		defer g.enterAnt()
+	}
+	savedPos, savedNative := g.pos, g.native
+	g.pos, g.native = pos, f.Env.mod
+	defer func() { g.pos, g.native = savedPos, savedNative }()
+	return f.Native(g, args)
 }
 
 // matchParams matches a call's arguments to f's parameters, the positional ones first and then

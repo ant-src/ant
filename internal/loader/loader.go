@@ -111,6 +111,18 @@ type Config struct {
 	// AtImports reports a failure of a step of loading a program with packages at each import it
 	// leaves unresolved, instead of once about the file it concerns, for a language server.
 	AtImports bool
+	// Builtins are the built-in packages of the host that runs the program, which an import
+	// binds from here and never from a store (packages.md section 12).
+	Builtins []Builtin
+}
+
+// A Builtin is a built-in package of a host: its path, its version, one number, and its
+// declaration file, which is the source of its one module.
+type Builtin struct {
+	Path, Version string
+	Src           string
+	// Funcs names the functions that the host implements, as Image.new or as a name alone.
+	Funcs map[string]bool
 }
 
 // Module is one loaded module.
@@ -129,6 +141,10 @@ type Module struct {
 	// file of the program's own from the directory of the project file, is named internal
 	// (section 10, Packages).
 	Internal bool
+	// Builtin marks the module of a built-in package: its File is the package's declaration
+	// file, read as a module whose every declaration is exported, and its functions have no
+	// body, since the host implements them (packages.md section 12).
+	Builtin bool
 	// Src, Layout, and Resolve are the module's source, layout, and the resolver's findings,
 	// kept when loading with Recover.
 	Src     string
@@ -643,7 +659,12 @@ func (l *loader) visit(key, display, raw, written string, at Diagnostic, root bo
 			continue
 		}
 		childDisplay := t.display
-		child := l.visit(t.key, t.display, t.raw, imp.Path, Diagnostic{Path: display, Pos: imp.Pos}, false, t.pkg)
+		var child *Module
+		if t.builtin != nil {
+			child = l.builtin(t)
+		} else {
+			child = l.visit(t.key, t.display, t.raw, imp.Path, Diagnostic{Path: display, Pos: imp.Pos}, false, t.pkg)
+		}
 		if child == nil {
 			imp.Module = -1
 		}
@@ -677,6 +698,95 @@ func (l *loader) visit(key, display, raw, written string, at Diagnostic, root bo
 	l.modules = append(l.modules, m)
 	l.index[key] = m
 	return m
+}
+
+// builtin loads the module of a built-in package, once (packages.md section 12): its declaration
+// file, parsed as one and then read as a module, in which every declaration is exported. What
+// the file may not hold is reported in the file, as a syntax error of it is: both are mistakes
+// of the host, and no program that imports the package loads.
+func (l *loader) builtin(t target) *Module {
+	switch l.state[t.key] {
+	case 2:
+		return l.index[t.key]
+	case 3:
+		return nil
+	}
+	b, display := t.builtin, t.display
+	bad := func(pos ast.Pos, format string, args ...any) {
+		l.diags = append(l.diags, Diagnostic{Path: display, Pos: pos, Msg: fmt.Sprintf(format, args...), Code: codes.Misplaced})
+	}
+	var f *ast.File
+	var layout *parser.Layout
+	if l.cfg.Recover {
+		var errs []*parser.Error
+		f, layout, errs = parser.ParseRecover(display, b.Src)
+		for _, pe := range errs {
+			l.diags = append(l.diags, Diagnostic{Path: display, Pos: pe.Pos, End: pe.End, Msg: pe.Msg, Code: codes.Syntax, Help: pe.Help})
+		}
+	} else {
+		var err error
+		if f, err = parser.Parse(display, b.Src, parser.Declarations); err != nil {
+			pe := err.(*parser.Error)
+			l.diags = append(l.diags, Diagnostic{Path: display, Pos: pe.Pos, End: pe.End, Msg: pe.Msg, Code: codes.Syntax, Help: pe.Help})
+			l.state[t.key] = 3
+			return nil
+		}
+	}
+	declared := map[string]bool{}
+	for _, d := range f.Decls {
+		switch d := d.(type) {
+		case *ast.FuncDecl:
+			name := d.Name
+			if d.Owner != "" {
+				name = d.Owner + "." + d.Name
+			}
+			declared[name] = true
+			if !b.Funcs[name] {
+				bad(d.Pos, "the host has no function for %s: a built-in package implements every func it declares", name)
+			}
+			d.Export = true
+		case *ast.TypeDecl:
+			switch {
+			case d.Owner != "":
+				bad(d.Pos, "type %s.%s: a built-in package declares its types unqualified, as a module does", d.Owner, d.Name)
+			case d.Body == nil:
+				bad(d.Pos, "type %s has no body: a built-in package declares no opaque type", d.Name)
+			}
+			d.Export = true
+		case *ast.VarDecl:
+			bad(d.Pos, "a built-in package declares no constant: declare a function that returns the value")
+		}
+	}
+	for _, name := range sortedKeys(b.Funcs) {
+		if !declared[name] {
+			bad(ast.Pos{}, "the host has a function for %s, which the file does not declare", name)
+		}
+	}
+	// From here the file is a module: its names are resolved, since a default is an expression
+	// that the program evaluates, and the checker reads its declarations as exports.
+	f.Declarations = false
+	opts := resolve.Options{Extra: l.cfg.Extra, Info: resolve.NewInfo()}
+	for _, e := range resolve.Resolve(f, opts) {
+		l.diags = append(l.diags, Diagnostic{Path: display, Pos: e.Pos, Msg: e.Msg, Code: e.Code, Help: e.Help})
+	}
+	m := &Module{Path: t.key, File: f, Resolve: opts.Info, Pkg: t.pkg, Builtin: true}
+	if l.cfg.Recover {
+		m.Src, m.Layout = b.Src, layout
+	}
+	l.state[t.key] = 2
+	m.Index = len(l.modules)
+	l.modules = append(l.modules, m)
+	l.index[t.key] = m
+	return m
+}
+
+func sortedKeys(m map[string]bool) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
 }
 
 // Settle drops the diagnostics that only follow from a syntax error that recovery read past, as

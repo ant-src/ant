@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"ant-lang.org/ast"
+	"ant-lang.org/internal/builtin"
 	"ant-lang.org/internal/check"
 	"ant-lang.org/internal/interp"
 	"ant-lang.org/internal/lib"
@@ -52,7 +53,8 @@ type Runtime interface {
 	// the program's namespaces declares, as "Db.Row", or one of the standard library's, as
 	// "Cmd.Output". A record takes part in is and in field access only under the tag the
 	// program holds, so one made with value.NewTag is of no type the program knows. It is false
-	// for a name that is not a record type.
+	// for a name that is not a record type. In a function of a built-in package (Package), the
+	// name of a record type the package declares, as "Row", is that type.
 	Tag(name string) (*value.Tag, bool)
 }
 
@@ -90,6 +92,67 @@ type Namespace struct {
 // WithNamespace adds a host namespace to a program.
 func WithNamespace(ns Namespace) Option {
 	return func(c *config) { c.namespaces = append(c.namespaces, ns) }
+}
+
+// A Package is a built-in package: a package written in Go and compiled into the host, which a
+// program imports by its path at a version, as it imports any package (packages.md section 12).
+// Unlike a Namespace it is in no prelude. A program requires it in its ant.json, or pins it in
+// the import where it has no project file, and reads it as a module:
+//
+//	import "example.com/db@1" { Db }
+//
+// Nothing is fetched for it, and it needs no store: WithPackage alone lets a program import it.
+// A host has only the packages it was given, those of the ant command too, each of which is a
+// Go package under ant-lang.org/builtin that holds a Package:
+//
+//	ant.Load(path, ant.WithPackage(image.Package))
+type Package struct {
+	// Path is the package's path. A host's own has a host name the host owns and one or more
+	// segments, as example.com/db. Only a package of the ant command is ant/ and one word, as
+	// ant/image.
+	Path string
+	// Version is the version, one number: a program requires Path@Version. Two versions of a
+	// path are two packages, which a host may have side by side. From 1 on a version only
+	// grows, and a changed API is the next one; 0 makes no promise.
+	Version int
+	// Signatures is the package's declaration file (section 10, Declaration files), the source
+	// of its one module. Every declaration is an export, written as a module writes it and
+	// without a body, so the names are unqualified and a function is on a type of the file or
+	// on none:
+	//
+	//	type Row = { id: int, name: string }
+	//	type Db = { path: string }
+	//	func Db.open(path: string): Result[Db, Error]
+	//	func Db.query(db: Db, sql: string, limit: int = 100): Array[Row]
+	//
+	// A default of a field or of a parameter is evaluated by the program, as a module's is. The
+	// file declares no constant and no opaque type. ant check, ant doc and an editor read it.
+	Signatures string
+	// Funcs maps each function to its implementation, by the name it is declared under: Db.open
+	// for a function on a type, or the name alone. A function receives one argument for each
+	// parameter, a default among them. Inside it, Runtime.Tag finds a record type of the
+	// package by its name, as Tag("Row").
+	Funcs map[string]HostFunc
+}
+
+// WithPackage gives a program a built-in package to import. A package of a path and a version
+// given twice is the later one. Load, Check and NewSession report a path that is not one, and a
+// load reports, in the declaration file, a function with no implementation or the reverse.
+func WithPackage(p Package) Option {
+	lowered, err := builtin.Of(p.Path, p.Version, p.Signatures, p.Funcs)
+	return func(c *config) {
+		if err != nil {
+			c.builtinErr = err
+			return
+		}
+		kept := make([]builtin.Package, 0, len(c.builtins)+1)
+		for _, b := range c.builtins {
+			if b.Path != lowered.Path || b.Version != lowered.Version {
+				kept = append(kept, b)
+			}
+		}
+		c.builtins = append(kept, lowered)
+	}
 }
 
 // WithoutNamespaces removes prelude namespaces from a program, such as File or Http, so a
@@ -177,8 +240,12 @@ func hostBuiltin(impl HostFunc) func(*interp.Goroutine, []value.Value) value.Val
 }
 
 // prelude builds the table of prelude names for a program: the standard library, less the
-// removed namespaces, plus the host namespaces.
+// removed namespaces, plus the host namespaces. It reports what is wrong with what the host
+// gave: a namespace, or a built-in package.
 func (c config) prelude() (map[string]value.Value, []string, []check.HostNamespace, error) {
+	if c.builtinErr != nil {
+		return nil, nil, nil, c.builtinErr
+	}
 	table := make(map[string]value.Value, len(lib.Prelude())+len(c.namespaces))
 	for k, v := range lib.Prelude() {
 		table[k] = v

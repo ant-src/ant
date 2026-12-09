@@ -6,6 +6,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"ant-lang.org/ast"
@@ -86,10 +87,68 @@ type ImportError struct {
 func (e *ImportError) Error() string { return e.Msg }
 
 // target is the module an import names: its key, the path messages show, the path its own
-// relative imports are joined to, and its package, nil for a file of the program's own.
+// relative imports are joined to, and its package, nil for a file of the program's own. For a
+// built-in package it has the host's package, and its key names no file.
 type target struct {
 	key, display, raw string
 	pkg               *pkg.Package
+	builtin           *Builtin
+}
+
+// hostBuiltin is the built-in package of the host at a path and a version, or nil, and the
+// versions of the path that the host has, lowest first.
+func (l *loader) hostBuiltin(path, version string) (found *Builtin, versions []string) {
+	for i := range l.cfg.Builtins {
+		b := &l.cfg.Builtins[i]
+		if b.Path != path {
+			continue
+		}
+		versions = append(versions, b.Version)
+		if b.Version == version {
+			found = b
+		}
+	}
+	sort.Slice(versions, func(i, j int) bool { return pkg.Compare(versions[i], versions[j]) < 0 })
+	return found, versions
+}
+
+// builtinTarget is the module of a built-in package that an import reached, bound from the host
+// that runs the program (packages.md section 12). A host that has no such package at that
+// version is a missing module, reported at the import with the versions it has.
+func (l *loader) builtinTarget(imp *ast.Import, p *pkg.Package, fail func(codes.Code, string, string) (target, bool)) (target, bool) {
+	b, versions := l.hostBuiltin(p.Path, p.Version)
+	if b == nil {
+		has := ""
+		for i, v := range versions {
+			sep := "; it has "
+			if i > 0 {
+				sep = " and "
+			}
+			has += sep + p.Path + "@" + v
+		}
+		return fail(codes.MissingModule, fmt.Sprintf(
+			"cannot import %q: the host that runs the program has no built-in package %s@%s%s", imp.Path, p.Path, p.Version, has), "")
+	}
+	if have, ok := l.pkgs[p.Dir]; ok {
+		p = have
+	} else {
+		l.pkgs[p.Dir] = p
+	}
+	file := pkg.BuiltinFile(p.Path, p.Version)
+	return target{key: file, display: file, raw: file, pkg: p, builtin: b}, true
+}
+
+// pinHelp offers the pin of a built-in package to an import that names it where no project file
+// gives the name a version: the highest version the host has.
+func (l *loader) pinHelp(form pkg.Import) string {
+	if form.Form != pkg.Named || !form.Builtin() {
+		return ""
+	}
+	_, versions := l.hostBuiltin(form.Name, "")
+	if len(versions) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("write %q, which pins the built-in package in a program with no project file", form.Name+"@"+versions[len(versions)-1])
 }
 
 // place notes the first root of the load: the program whose project the loader opens.
@@ -270,8 +329,12 @@ func (l *loader) target(m *Module, imp *ast.Import, raw, display string, kept bo
 		return target{}, false
 	}
 	if kept {
+		// A session keeps a built-in package by the path that names its module.
+		if path, version, ok := pkg.BuiltinOfFile(imp.Path); ok {
+			return l.builtinTarget(imp, pkg.NewBuiltin(path, version), fail)
+		}
 		key, disp := l.canonical(imp.Path, "")
-		return target{key, disp, imp.Path, l.locate(key)}, true
+		return target{key: key, display: disp, raw: imp.Path, pkg: l.locate(key)}, true
 	}
 	form, err := pkg.ParseImport(imp.Path)
 	if err != nil {
@@ -292,11 +355,15 @@ func (l *loader) target(m *Module, imp *ast.Import, raw, display string, kept bo
 				"cannot import %q: the path leaves the package %s, and a file of a package imports the files of its package and, by name, its dependencies",
 				imp.Path, p.Path), "")
 		}
-		return target{key, disp, l.join(imp.Path, raw), p}, true
+		return target{key: key, display: disp, raw: l.join(imp.Path, raw), pkg: p}, true
 	}
 	if l.cfg.Packages == nil {
+		// With no store and no project file to read, a pin of a built-in package still binds.
+		if form.Form == pkg.Pinned && form.Builtin() {
+			return l.builtinTarget(imp, pkg.NewBuiltin(form.Path, form.Version), fail)
+		}
 		return fail(codes.MissingModule, fmt.Sprintf(
-			"cannot import %q: packages cannot be loaded here: the host that runs the program gives it no store of packages", imp.Path), "")
+			"cannot import %q: packages cannot be loaded here: the host that runs the program gives it no store of packages", imp.Path), l.pinHelp(form))
 	}
 	proj := l.open()
 	if proj == nil {
@@ -312,6 +379,9 @@ func (l *loader) target(m *Module, imp *ast.Import, raw, display string, kept bo
 		return target{}, false
 	case *ImportError:
 		help := err.Help
+		if help == "" && err.Code == codes.MissingModule && m.Pkg == nil {
+			help = l.pinHelp(form)
+		}
 		if help == "" && err.Code == codes.MissingModule && m.Pkg == nil && l.names("./"+imp.Path, raw) {
 			help = fmt.Sprintf("write %q for the file beside this one", "./"+imp.Path)
 		}
@@ -355,8 +425,11 @@ func (l *loader) target(m *Module, imp *ast.Import, raw, display string, kept bo
 				imp.Path, p.Path, was, now), "")
 		}
 	}
+	if p.Builtin() {
+		return l.builtinTarget(imp, p, fail)
+	}
 	key, disp := l.canonical(file, "")
-	return target{key, disp, file, p}, true
+	return target{key: key, display: disp, raw: file, pkg: p}, true
 }
 
 // A Scanner reads the imports of files without parsing them whole, each file once, to tell

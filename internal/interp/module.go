@@ -121,14 +121,32 @@ func (in *Instance) linkModule(m *module, lookup func(int) *module) {
 			continue
 		}
 		fn := &Func{Name: fd.Name, Params: fd.Params, Body: fd.Body, Scope: fd.Scope, Env: m.root}
+		if fd.Owner != "" {
+			fn.Name = fd.Owner + "." + fd.Name
+		}
+		if fd.Body == nil {
+			fn.Native = in.native(f.Path, fn.Name)
+		}
 		if fd.Owner == "" {
 			m.rec.SetField(fd.Name, fn)
 			continue
 		}
-		fn.Name = fd.Owner + "." + fd.Name
 		if tag := m.tags[fd.Owner]; tag != nil { // nil only for a session type never bound
 			tag.SetFunc(fd.Name, fn)
 		}
+	}
+}
+
+// native is the Go function for a function without a body, which only the module of a built-in
+// package declares (packages.md section 12). The loader refuses a package whose host has no
+// function for one, so the panic here is for a host that runs a program it did not load so.
+func (in *Instance) native(path, name string) Native {
+	if fn := in.cfg.Natives[path][name]; fn != nil {
+		return fn
+	}
+	return func(g *Goroutine, args []value.Value) value.Value {
+		g.Panic("%s is declared in %s, and the host that runs the program does not implement it", name, path)
+		return nil
 	}
 }
 

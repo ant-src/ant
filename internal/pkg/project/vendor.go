@@ -47,7 +47,12 @@ func (c *Command) Vendor() error {
 		if err := lock.InDate(pkg.Digest(reqs)); err != nil {
 			return fmt.Errorf("%s: the lock is out of date: %s; run ant lock, which selects again", c.show(lockFile), err)
 		}
-		lines = lock.Lines
+		// A built-in package has no tree: nothing is copied for its line (section 12).
+		for _, l := range lock.Lines {
+			if !l.Builtin() {
+				lines = append(lines, l)
+			}
+		}
 	}
 
 	dir := filepath.Join(filepath.Dir(file), pkg.VendorName)

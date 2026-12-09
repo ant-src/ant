@@ -65,7 +65,16 @@ func (in *Instance) Close() {
 }
 
 // Tag returns the tag of the record type a prelude name names, as the running program has it.
-func (g *Goroutine) Tag(name string) (*value.Tag, bool) { return RecordTag(g.in.cfg.Prelude, name) }
+// Inside a function of a built-in package, a name of a record type that the package declares is
+// that type, which is in no prelude.
+func (g *Goroutine) Tag(name string) (*value.Tag, bool) {
+	if m := g.native; m != nil {
+		if tag := m.tags[name]; tag != nil && tag.Kind == value.RecordTag {
+			return tag, true
+		}
+	}
+	return RecordTag(g.in.cfg.Prelude, name)
+}
 
 // RecordTag finds the tag of a record type in a prelude table by its name, Name or Owner.Name,
 // where the owner is a namespace or a type. It is false for a name that is not a record type: an

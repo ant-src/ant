@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"ant-lang.org/ast"
+	"ant-lang.org/internal/builtin"
 	"ant-lang.org/internal/check"
 	"ant-lang.org/internal/codes"
 	"ant-lang.org/internal/interp"
@@ -97,7 +98,7 @@ func (s *Session) evalAt(path, src string) (value.Value, error) {
 	prog, diags := loader.Load(path, loader.Config{
 		FS: s.cfg.fsys, Sources: withSource(s.cfg.sources, path, src),
 		Mode: parser.Session, Extra: s.extra, Session: s.s.Fields, Imports: s.importDecls,
-		Packages: s.cfg.loading(), Loaded: s.loaded,
+		Packages: s.cfg.loading(), Loaded: s.loaded, Builtins: builtin.Loader(s.cfg.builtins),
 	})
 	if len(diags) > 0 {
 		return nil, &LoadError{Diagnostics: convert(diags)}
@@ -479,7 +480,7 @@ func (s *Session) transcript(src string) (string, int) {
 func (s *Session) analysisConfig() loader.Config {
 	return loader.Config{FS: s.cfg.fsys, Sources: s.cfg.sources, Extra: s.extra,
 		Session: &ast.ModuleScope{Index: map[string]int{}}, Imports: s.importDecls,
-		Packages: s.cfg.analyzing(), Loaded: s.loaded}
+		Packages: s.cfg.analyzing(), Loaded: s.loaded, Builtins: builtin.Loader(s.cfg.builtins)}
 }
 
 // typeVar is the variable TypeOf gives the expression to, so that any expression, markup too,

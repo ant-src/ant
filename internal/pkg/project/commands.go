@@ -18,6 +18,9 @@ import (
 // are written only after everything was selected and fetched.
 type Command struct {
 	Packages *Packages
+	// Builtins lists the built-in packages of this ant, each a path and a version, which ant
+	// add writes (packages.md section 12).
+	Builtins []pkg.Requirement
 	// Dir is the current directory, whose project file the command works on.
 	Dir string
 	// Stdout takes what changed in the lock, and Stderr a warning.
@@ -120,19 +123,22 @@ func (c *Command) Add(args []string, dev bool) error {
 		var e entry
 		rest := arg
 		if name, after, ok := strings.Cut(arg, ":"); ok {
-			if err := pkg.CheckName(name); err != nil {
+			if err := pkg.CheckDependencyName(name); err != nil {
 				return usage("%s: %s", arg, err)
 			}
 			e.name, rest = name, after
 		}
 		path, version, pinned := strings.Cut(rest, "@")
-		if err := pkg.CheckPath(path); err != nil {
+		if err := pkg.CheckPackage(path); err != nil {
 			return usage("%s: %s", arg, err)
 		}
 		if pinned {
-			if err := pkg.CheckVersion(version); err != nil {
+			if err := pkg.CheckVersionOf(path, version); err != nil {
 				return usage("%s: %s", arg, err)
 			}
+		}
+		if pkg.IsBuiltinPath(e.name) && e.name != path {
+			return usage("%s: the name %s stands only for the built-in package of that path, and not for %s", arg, e.name, path)
 		}
 		e.path, e.version = path, version
 		entries = append(entries, e)
@@ -153,6 +159,16 @@ func (c *Command) Add(args []string, dev bool) error {
 		name, err := entryFor(m, e.name, e.path, e.version)
 		if err != nil {
 			return err
+		}
+		if pkg.IsBuiltinPath(e.path) || pkg.IsMajor(e.version) {
+			version, err := c.builtin(m, name, e.path, e.version)
+			if err != nil {
+				return err
+			}
+			if err := setEntry(m, name, pkg.Requirement{Path: e.path, Version: version}, dev); err != nil {
+				return err
+			}
+			continue
 		}
 		versions, err := s.Versions(e.path)
 		if err != nil {
@@ -183,28 +199,71 @@ func (c *Command) Add(args []string, dev bool) error {
 				version = highest
 			}
 		}
-		for _, other := range m.Names() {
-			if req, _ := m.Lookup(other); other != name && req.Path == e.path && req.Line() == pkg.LineOf(version) {
-				return fmt.Errorf("%s already names %s in line %s, and a package has one name for each line: to rename the entry, remove it and add it again",
-					other, e.path, req.Line())
-			}
-		}
-		delete(m.Dependencies, name)
-		delete(m.DevDependencies, name)
-		req := pkg.Requirement{Path: e.path, Version: version}
-		if dev {
-			if m.DevDependencies == nil {
-				m.DevDependencies = map[string]pkg.Requirement{}
-			}
-			m.DevDependencies[name] = req
-		} else {
-			if m.Dependencies == nil {
-				m.Dependencies = map[string]pkg.Requirement{}
-			}
-			m.Dependencies[name] = req
+		if err := setEntry(m, name, pkg.Requirement{Path: e.path, Version: version}, dev); err != nil {
+			return err
 		}
 	}
 	return c.writeProject(file, m)
+}
+
+// setEntry writes the entry of a name in one of the two sections of a project file.
+func setEntry(m *pkg.Manifest, name string, req pkg.Requirement, dev bool) error {
+	for _, other := range m.Names() {
+		if have, _ := m.Lookup(other); other != name && have.Path == req.Path && have.Line() == req.Line() {
+			return fmt.Errorf("%s already names %s in line %s, and a package has one name for each line: to rename the entry, remove it and add it again",
+				other, req.Path, have.Line())
+		}
+	}
+	delete(m.Dependencies, name)
+	delete(m.DevDependencies, name)
+	if dev {
+		if m.DevDependencies == nil {
+			m.DevDependencies = map[string]pkg.Requirement{}
+		}
+		m.DevDependencies[name] = req
+	} else {
+		if m.Dependencies == nil {
+			m.Dependencies = map[string]pkg.Requirement{}
+		}
+		m.Dependencies[name] = req
+	}
+	return nil
+}
+
+// builtin is the version that ant add writes for a built-in package (packages.md section 12):
+// the one that is written, which this ant has to have, or the one the entry has already, or
+// the highest that this ant has. Only a package of ant itself is added, since a host's own is
+// in no ant command.
+func (c *Command) builtin(m *pkg.Manifest, name, path, version string) (string, error) {
+	var have []string
+	for _, b := range c.Builtins {
+		if b.Path == path {
+			have = append(have, b.Version)
+		}
+	}
+	sort.Slice(have, func(i, j int) bool { return pkg.Compare(have[i], have[j]) < 0 })
+	has := ""
+	if len(have) > 0 {
+		list := make([]string, len(have))
+		for i, v := range have {
+			list[i] = path + "@" + v
+		}
+		has = "; it has " + strings.Join(list, " and ")
+	}
+	switch {
+	case !pkg.IsBuiltinPath(path):
+		return "", fmt.Errorf("%s@%s is a built-in package of another host, which this ant does not have: a version of a repository is three numbers, as %s@1.2.0", path, version, path)
+	case len(have) == 0:
+		return "", fmt.Errorf("this ant has no built-in package %s", path)
+	case version != "" && !contains(have, version):
+		return "", fmt.Errorf("this ant has no built-in package %s@%s%s", path, version, has)
+	case version != "":
+		return version, nil
+	}
+	if was, _ := m.Lookup(name); m.Has(name) && was.Path == path {
+		return was.Version, nil // an entry keeps its version, which is its line
+	}
+	return have[len(have)-1], nil
 }
 
 // entryFor finds the name of the entry that ant add changes or adds for a path.
@@ -233,8 +292,15 @@ func entryFor(m *pkg.Manifest, name, path, version string) (string, error) {
 	case len(with) > 1:
 		return "", fmt.Errorf("%s is in the project file as %s: say which is meant, as %s:%s", path, strings.Join(with, " and "), with[0], path)
 	}
+	if pkg.IsBuiltinPath(path) {
+		// A built-in package of ant is named by its path (packages.md section 12).
+		if req, _ := m.Lookup(path); m.Has(path) {
+			return "", fmt.Errorf("the name %s is taken by %s: give the dependency another, as name:%s", path, req, path)
+		}
+		return path, nil
+	}
 	name = path[strings.LastIndex(path, "/")+1:]
-	if err := pkg.CheckName(name); err != nil {
+	if err := pkg.CheckName(name); err != nil || name == "ant" {
 		return "", fmt.Errorf("the last segment of %s is not a name: give the dependency one, as name:%s", path, path)
 	}
 	if req, _ := m.Lookup(name); m.Has(name) {
@@ -249,7 +315,7 @@ func (c *Command) Remove(names []string) error {
 		return usage("ant remove takes the name of a dependency")
 	}
 	for _, name := range names {
-		if err := pkg.CheckName(name); err != nil {
+		if err := pkg.CheckDependencyName(name); err != nil {
 			return usage("%s", err)
 		}
 	}
@@ -275,7 +341,7 @@ func (c *Command) Remove(names []string) error {
 // a line.
 func (c *Command) Update(names []string) error {
 	for _, name := range names {
-		if err := pkg.CheckName(name); err != nil {
+		if err := pkg.CheckDependencyName(name); err != nil {
 			return usage("%s", err)
 		}
 	}
@@ -294,6 +360,9 @@ func (c *Command) Update(names []string) error {
 			return fmt.Errorf("%s is not a dependency: %s has none of that name", name, c.show(file))
 		}
 		req, dev := m.Lookup(name)
+		if req.Builtin() {
+			continue // its version is its line, and no server is asked about it
+		}
 		versions, err := c.Packages.Store.Versions(req.Path)
 		if err != nil {
 			return err
@@ -417,7 +486,7 @@ func (c *Command) vendorLacks(vendor *vendorDir, lines []pkg.Locked) {
 		return
 	}
 	for _, l := range lines {
-		if !vendor.has(l.Path, l.Version, l.Hash) {
+		if !l.Builtin() && !vendor.has(l.Path, l.Version, l.Hash) {
 			fmt.Fprintf(c.Stderr, "ant: %s lacks %s %s: run ant vendor\n", pkg.VendorName, l.Path, l.Version)
 		}
 	}

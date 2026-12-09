@@ -503,11 +503,6 @@ func (ps *Packages) openPackage(p *pkg.Package) (*project, *loader.Fault) {
 // of its own files, and its lock is the file beside the script, when there is one. With none it
 // selects, reading the store and fetching what the store lacks.
 func (ps *Packages) openScript(o loader.Opening) (*project, *loader.Fault) {
-	if _, onDisk := ps.files.(disk); !onDisk {
-		return nil, &loader.Fault{Msg: fmt.Sprintf(
-			"packages cannot be loaded here: a program that a host gives as files reads its packages from the %s beside its %s, and it has no %s",
-			pkg.VendorName, pkg.ManifestName, pkg.ManifestName)}
-	}
 	pr := &project{lockCommand: "ant lock"}
 	if o.Pins != nil {
 		pr.pins = o.Pins()
@@ -517,11 +512,26 @@ func (ps *Packages) openScript(o loader.Opening) (*project, *loader.Fault) {
 	}
 	var reqs []pkg.Requirement
 	seen := map[pkg.Requirement]bool{}
+	fetched := false // a pin of a repository, which a store holds
 	for _, pin := range pr.pins {
 		if !seen[pin.Req] {
 			seen[pin.Req] = true
 			reqs = append(reqs, pin.Req)
+			fetched = fetched || !pin.Req.Builtin()
 		}
+	}
+	if _, onDisk := ps.files.(disk); !onDisk {
+		// A program that a host gives as files has no store, and reads no lock beside a script:
+		// it may pin built-in packages, which the host has, and nothing else (section 12).
+		if fetched || len(reqs) == 0 {
+			return nil, &loader.Fault{Msg: fmt.Sprintf(
+				"packages cannot be loaded here: a program that a host gives as files reads its packages from the %s beside its %s, and it has no %s",
+				pkg.VendorName, pkg.ManifestName, pkg.ManifestName)}
+		}
+		if fault := ps.selectFor(pr, reqs, "", false); fault != nil {
+			return nil, fault
+		}
+		return pr, nil
 	}
 	if len(reqs) == 0 {
 		return pr, nil
@@ -584,7 +594,8 @@ func missing(format string, args ...any) error {
 // Resolve finds the file that an import path names, in three lookups: a name gives a path and a
 // line, through the ant.json of the importing file's project or package; the path and the line
 // give a version, through the lock or the selection; and the version gives a directory of the
-// store, which is fetched when the store lacks it.
+// store, which is fetched when the store lacks it. A built-in package has no directory: it comes
+// back with no file (packages.md section 12).
 func (r *resolver) Resolve(from *pkg.Package, path string, test bool) (string, *pkg.Package, error) {
 	pr := r.project
 	imp, err := pkg.ParseImport(path)
@@ -637,6 +648,9 @@ func (r *resolver) Resolve(from *pkg.Package, path string, test bool) (string, *
 			req, dev = m.DevDependencies[imp.Name]
 		}
 		if !ok && !dev {
+			if help != "" && pkg.IsBuiltinPath(imp.Name) {
+				help = fmt.Sprintf("run `ant add %s`, which adds the built-in package to the project file", imp.Name)
+			}
 			return "", nil, &loader.ImportError{Code: codes.MissingModule, Help: help,
 				Msg: fmt.Sprintf("cannot import %q: %s has no dependency named %s", path, where, imp.Name)}
 		}
@@ -650,6 +664,13 @@ func (r *resolver) Resolve(from *pkg.Package, path string, test bool) (string, *
 	p, err := r.version(req, pinned, path)
 	if err != nil {
 		return "", nil, err
+	}
+	if p.Builtin() {
+		// One module, which the host that runs the program has: the loader binds it.
+		if imp.File != "" {
+			return "", nil, importError("cannot import %q: %s@%s is a built-in package, which is one module: no file follows its name", path, p.Path, p.Version)
+		}
+		return "", p, nil
 	}
 	m, err := r.ps.manifest(p)
 	if err != nil {
@@ -699,8 +720,14 @@ func (r *resolver) version(req pkg.Requirement, pinned bool, path string) (*pkg.
 			return nil, outOfDate(pr.lockFile, fmt.Sprintf("it has no line for %s in line %s", req.Path, req.Line()), pr.lockCommand)
 		case pinned && line.Version != req.Version:
 			return nil, outOfDate(pr.lockFile, fmt.Sprintf("it has %s %s, and an import pins %s", req.Path, line.Version, req.Version), pr.lockCommand)
+		case line.Builtin() != req.Builtin():
+			return nil, outOfDate(pr.lockFile, fmt.Sprintf("its line for %s %s does not fit the %s that is required", req.Path, line.Version, req.Version), pr.lockCommand)
 		case pkg.Compare(line.Version, req.Version) < 0:
 			return nil, outOfDate(pr.lockFile, fmt.Sprintf("it has %s %s, below the %s that is required", req.Path, line.Version, req.Version), pr.lockCommand)
+		}
+		if line.Builtin() {
+			// never fetched, and in no store and no ant.vendor
+			return pkg.NewBuiltin(line.Path, line.Version), nil
 		}
 		s := r.ps.Store
 		if fault, ok := r.failed[line.Path+"@"+line.Version]; ok {
@@ -788,7 +815,8 @@ type trees struct {
 }
 
 // tree is the tree of a version. For a version that a lock names and whose fetch brought another
-// tree, it is a *store.Mismatch, each time it is asked.
+// tree, it is a *store.Mismatch, each time it is asked. A built-in package has no tree, and is
+// neither read nor fetched.
 func (t *trees) tree(path, version string) (*pkg.Package, error) {
 	req := pkg.Requirement{Path: path, Version: version}
 	if p, ok := t.got[req]; ok {
@@ -796,6 +824,9 @@ func (t *trees) tree(path, version string) (*pkg.Package, error) {
 	}
 	if mismatch, ok := t.mismatched[req]; ok {
 		return nil, mismatch
+	}
+	if req.Builtin() {
+		return pkg.NewBuiltin(path, version), nil
 	}
 	s := t.ps.Store
 	var p *pkg.Package

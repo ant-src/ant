@@ -45,6 +45,9 @@ type Config struct {
 	Foreground func() func(os.Signal) bool
 	// Debugger, when set, stops the run at its breakpoints and steps.
 	Debugger *Debugger
+	// Natives are the functions of the host's built-in packages, by the path of the package's
+	// module and then by name, Image.new or a name alone (packages.md section 12).
+	Natives map[string]map[string]Native
 }
 
 // Frame is one entry of a panic trace, innermost first.
@@ -653,6 +656,9 @@ type Goroutine struct {
 	startFunc string
 	outside   int
 	dActive   bool
+	// native is the module of the built-in package whose function is running, which Tag reads
+	// the package's own types from, or nil.
+	native *module
 }
 
 // frame is one call in progress. Under a debugger it has an ID and the environment and

@@ -14,7 +14,9 @@
 // A program imports its own files by relative path. It imports packages, by name through a
 // project file or pinned at a version, only when the host gives it a store of them with
 // WithStore: the library then reads the ant.json above the program and runs git to fetch what
-// the store lacks, which a host that runs programs it does not trust leaves out.
+// the store lacks, which a host that runs programs it does not trust leaves out. A built-in
+// package, written in Go and compiled into the host, is one the host gives with WithPackage: a
+// program imports it as it imports any package, and nothing is fetched for it.
 //
 // # Calling across the boundary
 //
@@ -75,6 +77,7 @@ import (
 	"sort"
 	"strings"
 
+	"ant-lang.org/internal/builtin"
 	"ant-lang.org/internal/check"
 	"ant-lang.org/internal/interp"
 	"ant-lang.org/internal/loader"
@@ -101,6 +104,10 @@ type config struct {
 	foreground func() func(os.Signal) bool
 	// packages finds the packages a program imports, when WithStore gave a store of them.
 	packages *packages
+	// builtins are the built-in packages that WithPackage gave, and builtinErr what is wrong
+	// with one of them.
+	builtins   []builtin.Package
+	builtinErr error
 }
 
 // packages is the store that WithStore gave, behind functions, so that a program which never
@@ -127,7 +134,7 @@ func (c config) run(prelude map[string]value.Value) interp.Config {
 	return interp.Config{
 		Prelude: prelude, Stdin: c.stdin, Stdout: c.stdout, Stderr: c.stderr,
 		Args: c.args, Program: c.program, Env: c.env, Environ: c.environ, Interrupts: c.interrupts,
-		Foreground: c.foreground,
+		Foreground: c.foreground, Natives: builtin.Natives(c.builtins),
 	}
 }
 
@@ -282,6 +289,7 @@ func Load(path string, opts ...Option) (*Program, error) {
 	}
 	prog, diags := loader.Load(path, loader.Config{
 		FS: cfg.fsys, Sources: cfg.sources, Mode: parser.Program, Extra: extra, Packages: cfg.loading(),
+		Builtins: builtin.Loader(cfg.builtins),
 	})
 	if len(diags) > 0 {
 		return nil, &LoadError{Diagnostics: convert(diags)}
@@ -392,7 +400,8 @@ func Check(paths []string, opts ...Option) (diags []Diagnostic, loaded bool) {
 	}
 	// Recovery keeps checking past a syntax error, so that every error of a file is reported in
 	// one run; a load error still makes the program one that cannot be loaded.
-	lcfg := loader.Config{FS: cfg.fsys, Sources: cfg.sources, Mode: parser.Program, Extra: extra, Recover: true, Packages: cfg.loading()}
+	lcfg := loader.Config{FS: cfg.fsys, Sources: cfg.sources, Mode: parser.Program, Extra: extra, Recover: true, Packages: cfg.loading(),
+		Builtins: builtin.Loader(cfg.builtins)}
 	// The roots are checked together, but for those with a host's declaration files beside
 	// them (section 10, Declaration files): their prelude is their own, so the roots of each
 	// such directory are a group, and a module two groups reach is checked in each. The roots
