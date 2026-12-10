@@ -222,31 +222,38 @@ func (d *db) prepareOne(who, sql string) (*sqlite3.Stmt, error) {
 	if s == nil {
 		return nil, errors.New("the SQL has no statement")
 	}
-	if more, err := d.hasStatement(tail); more || err != nil {
+	if hasStatement(tail) {
 		s.Close()
-		if err != nil {
-			return nil, err
-		}
 		return nil, fmt.Errorf("%s takes one statement, and the SQL has more", who)
 	}
 	return s, nil
 }
 
-// hasStatement reports whether the rest of some SQL holds a statement, not only space and
-// comments.
-func (d *db) hasStatement(tail string) (bool, error) {
-	if strings.TrimSpace(tail) == "" {
-		return false, nil
+// hasStatement reports whether the rest of some SQL holds more than space, comments, and
+// semicolons. It reads the text alone: preparing the rest would fail on a statement that needs
+// what the first creates.
+func hasStatement(tail string) bool {
+	for i := 0; i < len(tail); {
+		switch c := tail[i]; {
+		case c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == ';':
+			i++
+		case strings.HasPrefix(tail[i:], "--"):
+			end := strings.IndexByte(tail[i:], '\n')
+			if end < 0 {
+				return false
+			}
+			i += end + 1
+		case strings.HasPrefix(tail[i:], "/*"):
+			end := strings.Index(tail[i+2:], "*/")
+			if end < 0 {
+				return false // SQLite reads an unclosed comment to the end
+			}
+			i += 2 + end + 2
+		default:
+			return true
+		}
 	}
-	s, _, err := d.conn.Prepare(tail)
-	if err != nil {
-		return true, err
-	}
-	if s == nil {
-		return false, nil
-	}
-	s.Close()
-	return true, nil
+	return false
 }
 
 // dbArg is the Db at args[0].
@@ -475,12 +482,7 @@ func exec(g *interp.Goroutine, who string, a []value.Value) value.Value {
 				return nil // only space and comments are left
 			}
 			if first {
-				more, err := d.hasStatement(tail)
-				if err != nil {
-					s.Close()
-					return err
-				}
-				if !more {
+				if !hasStatement(tail) {
 					err := run(s, params)
 					d.keep(sql, s)
 					return err
@@ -717,4 +719,3 @@ func transaction(g *interp.Goroutine, who string, a []value.Value) value.Value {
 	}
 	return value.Ok(value.Void)
 }
-
