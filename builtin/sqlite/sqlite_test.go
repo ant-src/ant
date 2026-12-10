@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -94,7 +95,10 @@ func TestRead(t *testing.T) {
 		{"Instant", read("Time.Instant", "'2026-12-09T10:00:00Z'"), "Ok{ value: 2026-12-09T10:00:00Z }"},
 		{"PlainDate", read("Time.PlainDate", "date('2026-12-09T10:00:00Z')"), "Ok{ value: 2026-12-09 }"},
 		{"PlainDateTime", read("Time.PlainDateTime", "datetime('2026-12-09T10:00:00Z')"), "Ok{ value: 2026-12-09T10:00:00 }"},
-		{"Instant from datetime", read("Time.Instant", "datetime('2026-12-09T10:00:00Z')"), `Err{ error: Error{ message: "row 1, column datetime('2026-12-09T10:00:00Z'): want Time.Instant, got TEXT \"2026-12-09 10:00:00\"", kind: null } }`},
+		{"Instant from datetime", read("Time.Instant", "datetime('2026-12-09T10:00:00Z')"), "Ok{ value: 2026-12-09T10:00:00Z }"},
+		{"Instant with a fraction", read("Time.Instant", "strftime('%Y-%m-%d %H:%M:%f', '2026-12-09T10:00:00.25Z')"), "Ok{ value: 2026-12-09T10:00:00.25Z }"},
+		{"Instant from a date", read("Time.Instant", "'2026-12-09'"), `Err{ error: Error{ message: "row 1, column '2026-12-09': want Time.Instant, got TEXT \"2026-12-09\"", kind: null } }`},
+		{"float32 out of range", read("float32", "1e300"), `Err{ error: Error{ message: "row 1, column 1e300: want float32, got REAL 1e+300", kind: null } }`},
 		{"Duration", read("Time.Duration", "'PT1H'"), "Ok{ value: PT1H }"},
 		{"bad UTF-8", `println((try db.get(type(string), "select cast(x'41ff42' as text)")) == "A\u{FFFD}B")`, "true"},
 	})
@@ -105,6 +109,7 @@ func TestNoForm(t *testing.T) {
 	runAll(t, []script{
 		{"array field", "type U = { tags: Array[string] }\n" + `db.query(type(U), "select 1 as tags")`, "panic: Db.query: U.tags: Array[string] has no SQLite form"},
 		{"int | bool", `db.query(type(int | bool), "select 1")`, "panic: Db.query: int | bool: int and bool are both read from INTEGER"},
+		{"record in a union", "type U = { a: int }\n" + `db.query(type(U | null), "select 1 as a")`, "panic: Db.query: U | null: U is a record, which reads a whole row and is no member of a union"},
 		{"anonymous record", `db.query(type({ a: int }), "select 1 as a")`, "panic: Db.query: { a: int } has no SQLite form"},
 		{"map of int", `db.query(type(Map[int, Value]), "select 1")`, "panic: Db.query: Map[int, Value] has no SQLite form: a column's name is a string, and int is not"},
 		{"nested array", `db.query(type(Array[Array[int]]), "select 1")`, "panic: Db.query: Array[int] has no SQLite form"},
@@ -116,7 +121,11 @@ func TestNoForm(t *testing.T) {
 func TestRows(t *testing.T) {
 	runAll(t, []script{
 		{"record", "type R = { i: int, t: string }\n" + `println(db.query(type(R), "select * from v"))`, `Ok{ value: [R{ i: 42, t: "Ada" }] }`},
-		{"default", "type R = { i: int, label: string = \"none\" }\n" + `println(db.query(type(R), "select i from v"))`, `Ok{ value: [R{ i: 42, label: "none" }] }`},
+		{"default", "type R = { i: int, label: string = \"none\" }\n" + `println(db.query(type(R), "select i from v"))`, `Err{ error: Error{ message: "no column for the field label of R", kind: null } }`},
+		{"snake_case", "type R = { userId: int, createdAt: string, at2: int }\n" + `println(db.get(type(R), "select 1 as user_id, 'x' as created_at, 2 as at2"))`, `Ok{ value: R{ userId: 1, createdAt: "x", at2: 2 } }`},
+		{"exact name first", "type R = { userId: int }\n" + `println(db.get(type(R), "select 1 as user_id, 2 as userId"))`, `Ok{ value: R{ userId: 2 } }`},
+		{"two snake_case columns", "type R = { userId: int }\n" + `println(db.get(type(R), "select 1 as user_id, 2 as user_id"))`, `Err{ error: Error{ message: "two columns are read by the field userId of R: user_id and user_id", kind: null } }`},
+		{"no fallback the other way", "type R = { user_id: int }\n" + `println(db.get(type(R), "select 1 as userId"))`, `Err{ error: Error{ message: "no column for the field user_id of R", kind: null } }`},
 		{"default with a column", "type R = { i: int, t: string = \"none\" }\n" + `println(db.query(type(R), "select i, t from v"))`, `Ok{ value: [R{ i: 42, t: "Ada" }] }`},
 		{"missing column", "type R = { i: int, x: int }\n" + `println(db.query(type(R), "select i from v"))`, `Err{ error: Error{ message: "no column for the field x of R", kind: null } }`},
 		{"two columns", "type R = { i: int }\n" + `println(db.query(type(R), "select i, i from v"))`, `Err{ error: Error{ message: "two columns are named i", kind: null } }`},
@@ -156,6 +165,15 @@ func TestParams(t *testing.T) {
 		{"map", `println(db.get(type(Array[Value]), "select :a, @b, $c, :a", Map{ a: 1, b: "x", c: null, d: 9 }))`, `Ok{ value: [1, "x", null, 1] }`},
 		{"map missing", `println(db.get(type(int), "select :a", Map{ b: 1 }))`, `Err{ error: Error{ message: "no value for the parameter :a", kind: null } }`},
 		{"map unnamed", `println(db.get(type(int), "select ?", Map{ a: 1 }))`, `Err{ error: Error{ message: "the parameter ?1 has no name, and a map gives values by name", kind: null } }`},
+		{"map numbered", `println(db.get(type(int), "select ?1", Map{ a: 1 }))`, `Err{ error: Error{ message: "the parameter ?1 has no name, and a map gives values by name", kind: null } }`},
+		{"Instant written", "type P = { early: Time.Instant, at: Time.Instant }\n" + `let p = P{ early: try Time.parseInstant("2026-12-09T10:00:00Z"), at: try Time.parseInstant("2026-12-09T10:00:00.5Z") }
+println(db.get(type(string), "select :at", p))
+println(db.get(type(Time.Instant), "select :at", p))
+println(db.get(type(bool), "select :early < :at", p))
+println(db.get(type(bool), "select :early > datetime('2026-12-09T09:59:59Z')", p))`, `Ok{ value: "2026-12-09 10:00:00.500000000" }
+Ok{ value: 2026-12-09T10:00:00.5Z }
+Ok{ value: true }
+Ok{ value: true }`},
 		{"record", "type P = { a: int, b: string, unused: bool }\n" + `println(db.get(type(Array[Value]), "select :a, :b", P{ a: 1, b: "x", unused: true }))`, `Ok{ value: [1, "x"] }`},
 		{"record field types", "type Id = int\ntype P = { id: Id, small: int8, at: Time.PlainDate, big: uint64 }\n" + `println(db.get(type(Array[Value]), "select :id, :small, :at, :big", P{ id: Id(3), small: int8(4), at: Time.plainDate(2026, 12, 9), big: uint64(5) }))`, `Ok{ value: [3, 4, "2026-12-09", 5] }`},
 		{"uint64 too big", "type P = { big: uint64 }\n" + `println(db.get(type(int), "select :big", P{ big: uint64(9223372036854775807) + uint64(1) }))`, `Err{ error: Error{ message: "the field big of P is 9223372036854775808, above the largest INTEGER, 2^63 − 1", kind: null } }`},
@@ -266,6 +284,30 @@ println(db.get(type(Array[Value]), "select i, r, t from v"))`, "Err{ error: Erro
 }))
 println(db.get(type(int), "select i from v"))
 println(db.transaction({ Result.ok(void) }))`, "Err{ error: Error{ message: \"the transaction ended inside its function\", kind: null } }\nOk{ value: 1 }\nOk{ value: void }"},
+		{"by hand", `println(db.exec("begin"))
+println(db.exec("insert into v (i) values (1); savepoint s"))
+println(db.get(type(int), "select count(*) from v"))
+println(db.transaction({ Result.ok(void) }))`, `Err{ error: Error{ message: "a transaction begun by hand is rolled back: begin one with Db.transaction", kind: null } }
+Err{ error: Error{ message: "a transaction begun by hand is rolled back: begin one with Db.transaction", kind: null } }
+Ok{ value: 2 }
+Ok{ value: void }`},
+		{"context inside", `let slow = "with recursive c(x) as (select 1 union all select x + 1 from c) select count(*) from c"
+println(db.transaction({
+  try db.get(type(int), slow)
+  Result.ok(void)
+}, ctx: Context.new(timeout: 50ms)))
+println(db.transaction({
+  try db.transaction({
+    let r = db.get(type(int), slow, ctx: Context.new(timeout: 10s))
+    println(r)
+    Result.ok(void)
+  })
+  Result.ok(void)
+}, ctx: Context.new(timeout: 50ms)))
+println(db.get(type(int), "select 1"))`, `Err{ error: Error{ message: "timeout", kind: null } }
+Err{ error: Error{ message: "timeout", kind: null } }
+Err{ error: Error{ message: "timeout", kind: null } }
+Ok{ value: 1 }`},
 		{"close inside", `println(db.transaction({ db.close() }))`, `Err{ error: Error{ message: "Db.close inside a transaction or a Db.rows loop of the same Db", kind: null } }`},
 	})
 }
@@ -315,6 +357,33 @@ Ok{ value: void }
 true
 Err{ error: Error{ message: "open : no such file or directory", kind: Error.NotExist{} } }
 Err{ error: Error{ message: "file is not a database", kind: null } }
+`
+	if got != want {
+		t.Errorf("got\n%s\nwant\n%s", got, want)
+	}
+}
+
+// TestOpenRefused reports a file the system refuses as File.open does.
+func TestOpenRefused(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Getuid() == 0 {
+		t.Skip("no file modes, or root reads every file")
+	}
+	dir := t.TempDir()
+	locked := filepath.Join(dir, "locked.db")
+	if err := os.WriteFile(locked, nil, 0); err != nil {
+		t.Fatal(err)
+	}
+	wd, _ := os.Getwd()
+	if err := os.Chdir(dir); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chdir(wd)
+	os.Mkdir("adir", 0o755)
+	got := run(t, dir, `println(Db.open("locked.db"))
+println(Db.open("adir"))
+`)
+	want := `Err{ error: Error{ message: "open locked.db: permission denied", kind: Error.Permission{} } }
+Err{ error: Error{ message: "open adir: is a directory", kind: null } }
 `
 	if got != want {
 		t.Errorf("got\n%s\nwant\n%s", got, want)

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"strconv"
+	"strings"
 	"sync"
 
 	"github.com/ncruces/go-sqlite3"
@@ -73,7 +74,7 @@ type column struct {
 type rowOp uint8
 
 const (
-	rowRecord rowOp = iota // tag, fields in the tag's order, required
+	rowRecord rowOp = iota // tag, fields in the tag's order
 	rowMap                 // elem reads every column
 	rowArray               // elem reads every column
 	rowOne                 // elem reads the one column
@@ -81,12 +82,11 @@ const (
 
 // row is how a row is read at a type.
 type row struct {
-	op       rowOp
-	name     string
-	tag      *value.Tag
-	fields   []*column
-	required []bool
-	elem     *column
+	op     rowOp
+	name   string
+	tag    *value.Tag
+	fields []*column
+	elem   *column
 }
 
 // fault is why a type has no SQLite form, as analyze panics with it.
@@ -182,9 +182,7 @@ func rowForm(t types.Type) *row {
 			r := &row{op: rowRecord, name: name, tag: tag}
 			fields := x.FieldsOf()
 			r.fields = make([]*column, len(tag.Fields))
-			r.required = make([]bool, len(tag.Fields))
 			for i, fname := range tag.Fields {
-				r.required[i] = !interp.HasDefault(tag, i)
 				for _, fd := range fields {
 					if fd.Name == fname {
 						r.fields[i] = columnForm(fd.Type, x.Decl.Name+"."+fname)
@@ -287,6 +285,9 @@ func unionColumn(u types.Union, name, at string) *column {
 	var owner [classes]types.Type
 	var floats []*column
 	for _, m := range u.Members {
+		if n, ok := types.Expand(m).(types.Named); ok && n.Decl.Kind == types.RecordDecl {
+			fail(where, fmt.Sprintf("%s is a record, which reads a whole row and is no member of a union", types.String(m)))
+		}
 		c := columnForm(m, at)
 		if c.op == colUnion {
 			// A union inside a union is flattened by the checker; one that is not is read whole.
@@ -317,13 +318,31 @@ func unionColumn(u types.Union, name, at string) *column {
 
 // timeParsers reads each time type from its string, as its parse function does.
 var timeParsers = map[string]func(string) (value.Value, error){
-	"Time.Instant":       timeParser(temporal.ParseInstant),
+	"Time.Instant":       readInstant,
 	"Time.ZonedDateTime": timeParser(func(s string) (temporal.ZonedDateTime, error) { return temporal.ParseZoned(s, temporal.Compatible) }),
 	"Time.PlainDate":     timeParser(temporal.ParsePlainDate),
 	"Time.PlainTime":     timeParser(temporal.ParsePlainTime),
 	"Time.PlainDateTime": timeParser(temporal.ParsePlainDateTime),
 	"Time.Duration":      timeParser(temporal.ParseDuration),
 	"Time.Zone":          timeParser(temporal.LoadZone),
+}
+
+// readInstant reads an instant in its own form, 2026-12-09T10:00:00Z, or in SQLite's, a date and
+// a time with no offset, which SQLite's date functions take as UTC: 2026-12-09 10:00:00, as
+// current_timestamp writes, and the form an instant is written in.
+func readInstant(s string) (value.Value, error) {
+	i, err := temporal.ParseInstant(s)
+	if err == nil {
+		return i, nil
+	}
+	if _, perr := temporal.ParsePlainDateTime(s); perr != nil {
+		return nil, err
+	}
+	i, err = temporal.ParseInstant(strings.Replace(s, " ", "T", 1) + "Z")
+	if err != nil {
+		return nil, err
+	}
+	return i, nil
 }
 
 func timeParser[T value.Time](parse func(string) (T, error)) func(string) (value.Value, error) {
@@ -387,7 +406,10 @@ func (c *column) readAs(s *sqlite3.Stmt, i int, k class) (value.Value, string) {
 			return nil, got(s, i, k)
 		}
 		if c.kind == value.KindFloat32 {
-			return float32(f), ""
+			if f32 := float32(f); !math.IsInf(float64(f32), 0) || math.IsInf(f, 0) {
+				return f32, ""
+			}
+			return nil, got(s, i, k)
 		}
 		return f, ""
 	case colString:
@@ -464,29 +486,41 @@ type layout struct {
 	prepared int // how often SQLite had prepared the statement when the columns were matched
 }
 
-// layoutOf matches the columns of a prepared statement to the form, before any row is read.
+// layoutOf matches the columns of a prepared statement to the form, before any row is read. A
+// record's field reads the column of its name, or, with none, the one column whose name in
+// snake_case is the field's in lowerCamel: created_at for createdAt. Every field needs one.
 func (r *row) layoutOf(s *sqlite3.Stmt) (layout, error) {
 	n := s.ColumnCount()
 	switch r.op {
 	case rowRecord:
-		cols := make([]int, len(r.tag.Fields))
-		for i := range cols {
-			cols[i] = -1
+		names := make([]string, n)
+		for j := range names {
+			names[j] = s.ColumnName(j)
 		}
-		for j := 0; j < n; j++ {
-			name := s.ColumnName(j)
-			for i, f := range r.tag.Fields {
-				if f == name {
+		cols := make([]int, len(r.tag.Fields))
+		for i, f := range r.tag.Fields {
+			cols[i] = -1
+			for j, name := range names {
+				if name == f {
 					if cols[i] >= 0 {
 						return layout{}, fmt.Errorf("two columns are named %s", name)
 					}
 					cols[i] = j
 				}
 			}
-		}
-		for i, c := range cols {
-			if c < 0 && r.required[i] {
-				return layout{}, fmt.Errorf("no column for the field %s of %s", r.tag.Fields[i], r.name)
+			if cols[i] >= 0 {
+				continue
+			}
+			for j, name := range names {
+				if name != f && lowerCamel(name) == f {
+					if cols[i] >= 0 {
+						return layout{}, fmt.Errorf("two columns are read by the field %s of %s: %s and %s", f, r.name, names[cols[i]], name)
+					}
+					cols[i] = j
+				}
+			}
+			if cols[i] < 0 {
+				return layout{}, fmt.Errorf("no column for the field %s of %s", f, r.name)
 			}
 		}
 		return layout{cols: cols}, nil
@@ -509,9 +543,28 @@ func (r *row) layoutOf(s *sqlite3.Stmt) (layout, error) {
 	return layout{}, nil
 }
 
-// read reads the statement's current row, the nth, at the form. A record's fields with no
-// column are nil, for the caller to fill with their defaults outside the library's calls.
-func (r *row) read(s *sqlite3.Stmt, l layout, nth int) (value.Value, []value.Value, error) {
+// lowerCamel is a snake_case name in lowerCamel: each underscore after the first character that
+// comes before a lower-case ASCII letter is dropped, and the letter is upper-cased.
+func lowerCamel(name string) string {
+	if !strings.Contains(name, "_") {
+		return name
+	}
+	b := []byte(name)
+	out := make([]byte, 0, len(b))
+	for k := 0; k < len(b); k++ {
+		if b[k] == '_' && k > 0 && k+1 < len(b) && b[k+1] >= 'a' && b[k+1] <= 'z' {
+			out = append(out, b[k+1]-'a'+'A')
+			k++
+			continue
+		}
+		out = append(out, b[k])
+	}
+	return string(out)
+}
+
+// read reads the statement's current row, the nth, at the form. It makes no call into the
+// program, so a panic inside it is the library's.
+func (r *row) read(s *sqlite3.Stmt, l layout, nth int) (value.Value, error) {
 	at := func(j int, c *column) (value.Value, error) {
 		v, bad := c.read(s, j)
 		if bad != "" {
@@ -523,50 +576,34 @@ func (r *row) read(s *sqlite3.Stmt, l layout, nth int) (value.Value, []value.Val
 	case rowRecord:
 		vals := make([]value.Value, len(r.fields))
 		for i, j := range l.cols {
-			if j < 0 {
-				continue
-			}
 			v, err := at(j, r.fields[i])
 			if err != nil {
-				return nil, nil, err
+				return nil, err
 			}
 			vals[i] = v
 		}
-		return nil, vals, nil
+		return value.NewRecord(r.tag, vals), nil
 	case rowMap:
 		m := value.NewMap()
 		for j, name := range l.names {
 			v, err := at(j, r.elem)
 			if err != nil {
-				return nil, nil, err
+				return nil, err
 			}
 			m.Set(name, v)
 		}
-		return m, nil, nil
+		return m, nil
 	case rowArray:
 		n := s.ColumnCount()
 		vals := make([]value.Value, n)
 		for j := range vals {
 			v, err := at(j, r.elem)
 			if err != nil {
-				return nil, nil, err
+				return nil, err
 			}
 			vals[j] = v
 		}
-		return value.NewArray(vals), nil, nil
+		return value.NewArray(vals), nil
 	}
-	v, err := at(0, r.elem)
-	return v, nil, err
-}
-
-// build makes the record of a row whose fields read returned, filling the defaults, which may
-// run the program's code.
-func (r *row) build(g *interp.Goroutine, vals []value.Value) value.Value {
-	for _, v := range vals {
-		if v == nil {
-			g.FillDefaults(r.tag, vals)
-			break
-		}
-	}
-	return value.NewRecord(r.tag, vals)
+	return at(0, r.elem)
 }

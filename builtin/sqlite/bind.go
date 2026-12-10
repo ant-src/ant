@@ -6,6 +6,7 @@ import (
 
 	"github.com/ncruces/go-sqlite3"
 
+	"ant-lang.org/internal/temporal"
 	"ant-lang.org/value"
 )
 
@@ -52,7 +53,7 @@ func bind(s *sqlite3.Stmt, params value.Value) error {
 func bindNamed(s *sqlite3.Stmt, n int, what string, get func(string) (value.Value, bool), where func(string) string) error {
 	for i := 1; i <= n; i++ {
 		name := s.BindName(i)
-		if name == "" {
+		if name == "" || name[0] == '?' {
 			return fmt.Errorf("the parameter ?%d has no name, and %s gives values by name", i, what)
 		}
 		v, ok := get(name[1:])
@@ -107,6 +108,8 @@ func bindValue(s *sqlite3.Stmt, i int, v value.Value, where func() string) error
 		return s.BindText(i, x)
 	case *value.Bytes:
 		return s.BindBlob(i, x.View())
+	case temporal.Instant:
+		return s.BindText(i, instantText(x))
 	case value.Time:
 		return s.BindText(i, x.String())
 	}
@@ -114,6 +117,17 @@ func bindValue(s *sqlite3.Stmt, i int, v value.Value, where func() string) error
 		return s.BindNull(i)
 	}
 	return &noForm{fmt.Sprintf("%s is %s, which has no SQLite form", where(), value.Describe(v))}
+}
+
+// instantText is an instant as SQLite writes a time, in UTC with no offset, and with nine digits
+// of a second's fraction so that the text sorts as the time: 2026-12-09 10:00:00.000000000. A
+// year outside 0 to 9999, which SQLite's date functions do not read, keeps the instant's own form.
+func instantText(i temporal.Instant) string {
+	t := i.GoTime()
+	if t.Year() < 0 || t.Year() > 9999 {
+		return i.String()
+	}
+	return t.Format("2006-01-02 15:04:05.000000000")
 }
 
 func plural(n int, word string) string {

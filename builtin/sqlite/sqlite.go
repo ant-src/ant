@@ -75,9 +75,12 @@ type db struct {
 	readOnly bool
 	closed   bool
 	tx       int // transactions and savepoints open
-	loops    int // Db.rows loops running
-	lru      *list.List
-	cache    map[string]*list.Element
+	// txCtx is the context of the innermost transaction open, which a call inside it takes when
+	// it gives none. Written by the holder, under mu.
+	txCtx context.Context
+	loops int // Db.rows loops running
+	lru   *list.List
+	cache map[string]*list.Element
 }
 
 func newDb(conn *sqlite3.Conn, readOnly bool) *db {
@@ -288,16 +291,55 @@ func boolArg(g *interp.Goroutine, who string, v value.Value) bool {
 	return b
 }
 
-// ctxArg is the context a call takes: the one given, or the run's.
-func ctxArg(g *interp.Goroutine, who string, v value.Value) context.Context {
-	if v == value.Null || v == nil {
-		return g.Context()
+// callCtx is the context a call on d takes: the one given, or the run's. Inside a transaction of
+// the goroutine that holds d, the transaction's context holds too, and a context given narrows
+// it. done releases what joining the two took.
+func (d *db) callCtx(g *interp.Goroutine, who string, v value.Value) (ctx context.Context, done func()) {
+	var own context.Context
+	if v != value.Null && v != nil {
+		c, ok := v.(*value.Context)
+		if !ok {
+			g.Panic("%s needs a Context, got %s", who, value.Describe(v))
+		}
+		own = c.Ctx
 	}
-	c, ok := v.(*value.Context)
-	if !ok {
-		g.Panic("%s needs a Context, got %s", who, value.Describe(v))
+	d.mu.Lock()
+	var tx context.Context
+	if d.owner == g {
+		tx = d.txCtx
 	}
-	return c.Ctx
+	d.mu.Unlock()
+	switch {
+	case tx == nil && own == nil:
+		return g.Context(), func() {}
+	case tx == nil:
+		return own, func() {}
+	case own == nil:
+		return tx, func() {}
+	}
+	joined, cancel := context.WithCancelCause(tx)
+	stop := context.AfterFunc(own, func() { cancel(context.Cause(own)) })
+	return joined, func() {
+		stop()
+		cancel(nil)
+	}
+}
+
+// errByHand is a statement outside Db.transaction that left a transaction open.
+var errByHand = errors.New("a transaction begun by hand is rolled back: begin one with Db.transaction")
+
+// byHand rolls back a transaction that a statement outside Db.transaction began, with begin or
+// savepoint: other goroutines' statements would run inside it, since the connection is held only
+// for each call.
+// It runs inside the call's guard, after the call's statements, whatever their error.
+func (d *db) byHand(err error) error {
+	if d.closed || d.tx > 0 || d.conn.GetAutocommit() {
+		return err
+	}
+	old := d.conn.SetInterrupt(context.Background())
+	d.conn.Exec("rollback")
+	d.conn.SetInterrupt(old)
+	return errByHand
 }
 
 // failed is the Err of a call that failed: the context's reason when it ended the call, a panic
@@ -390,6 +432,11 @@ func open(g *interp.Goroutine, who string, a []value.Value) value.Value {
 		if conn != nil {
 			conn.Close()
 		}
+		var pe *fs.PathError
+		if errors.As(err, &pe) {
+			// The system refused the file: say so as File.open does, by the path given.
+			return errValue(&fs.PathError{Op: "open", Path: path, Err: pe.Err})
+		}
 		return value.Err(value.ErrorOf(trimmed{err}))
 	}
 	tag, ok := g.Tag("Db")
@@ -445,76 +492,80 @@ func exec(g *interp.Goroutine, who string, a []value.Value) value.Value {
 	defer runtime.KeepAlive(o)
 	sql := stringArg(g, who, a[1])
 	params := a[2]
-	ctx := ctxArg(g, who, a[3])
+	ctx, done := d.callCtx(g, who, a[3])
+	defer done()
 	if !d.acquire(g, ctx) {
 		return gaveUp(ctx)
 	}
 	defer d.release()
 	var rows, lastId int64
-	err := d.guard(ctx, func() error {
-		conn := d.conn
-		saved := conn.LastInsertRowID()
-		conn.SetLastInsertRowID(0)
-		defer func() {
-			if d.closed {
-				return
-			}
-			lastId = conn.LastInsertRowID()
-			if lastId == 0 {
-				conn.SetLastInsertRowID(saved)
-			}
-		}()
-		run := func(s *sqlite3.Stmt, p value.Value) error {
-			if err := bind(s, p); err != nil {
-				return err
-			}
-			before := conn.TotalChanges()
-			if err := s.Exec(); err != nil {
-				return err
-			}
-			if conn.TotalChanges() != before {
-				rows += conn.Changes()
-			}
-			return nil
-		}
-		if s := d.take(sql); s != nil {
-			err := run(s, params)
-			d.keep(sql, s)
-			return err
-		}
-		rest := sql
-		for first := true; ; first = false {
-			s, tail, err := conn.Prepare(rest)
-			if err != nil {
-				return err
-			}
-			if s == nil {
-				return nil // only space and comments are left
-			}
-			if first {
-				if !hasStatement(tail) {
-					err := run(s, params)
-					d.keep(sql, s)
-					return err
-				}
-				if given(params) {
-					s.Close()
-					return errors.New("Db.exec with parameters takes one statement, and the SQL has more")
-				}
-			}
-			err = run(s, params)
-			s.Close()
-			if err != nil {
-				return err
-			}
-			rest = tail
-		}
-	})
+	err := d.guard(ctx, func() error { return d.byHand(d.execute(sql, params, &rows, &lastId)) })
 	if err != nil {
 		return failed(g, who, ctx, err)
 	}
 	tag, _ := g.Tag("Changes")
 	return value.Ok(value.NewRecord(tag, []value.Value{rows, lastId}))
+}
+
+// execute runs the statements of sql, counting the rows they change and the last rowid inserted.
+func (d *db) execute(sql string, params value.Value, rows, lastId *int64) error {
+	conn := d.conn
+	saved := conn.LastInsertRowID()
+	conn.SetLastInsertRowID(0)
+	defer func() {
+		if d.closed {
+			return
+		}
+		*lastId = conn.LastInsertRowID()
+		if *lastId == 0 {
+			conn.SetLastInsertRowID(saved)
+		}
+	}()
+	run := func(s *sqlite3.Stmt, p value.Value) error {
+		if err := bind(s, p); err != nil {
+			return err
+		}
+		before := conn.TotalChanges()
+		if err := s.Exec(); err != nil {
+			return err
+		}
+		if conn.TotalChanges() != before {
+			*rows += conn.Changes()
+		}
+		return nil
+	}
+	if s := d.take(sql); s != nil {
+		err := run(s, params)
+		d.keep(sql, s)
+		return err
+	}
+	rest := sql
+	for first := true; ; first = false {
+		s, tail, err := conn.Prepare(rest)
+		if err != nil {
+			return err
+		}
+		if s == nil {
+			return nil // only space and comments are left
+		}
+		if first {
+			if !hasStatement(tail) {
+				err := run(s, params)
+				d.keep(sql, s)
+				return err
+			}
+			if given(params) {
+				s.Close()
+				return errors.New("Db.exec with parameters takes one statement, and the SQL has more")
+			}
+		}
+		err = run(s, params)
+		s.Close()
+		if err != nil {
+			return err
+		}
+		rest = tail
+	}
 }
 
 // statement prepares sql with its parameters and matches its columns to the form.
@@ -553,77 +604,61 @@ func (l *layout) step(s *sqlite3.Stmt, form *row) (bool, error) {
 	return true, nil
 }
 
-// pending is a row read before the program's defaults fill it: a value, or a record's fields.
-type pending struct {
-	v    value.Value
-	vals []value.Value
-}
-
-func (p pending) value(g *interp.Goroutine, form *row) value.Value {
-	if p.vals != nil {
-		return form.build(g, p.vals)
-	}
-	return p.v
-}
-
 // collect runs a statement of one statement and reads up to limit rows, every row for -1.
-func collect(g *interp.Goroutine, who string, a []value.Value, limit int) ([]pending, *row, value.Value) {
+func collect(g *interp.Goroutine, who string, a []value.Value, limit int) ([]value.Value, value.Value) {
 	o, d := dbArg(g, who, a[0])
 	defer runtime.KeepAlive(o)
 	form := rowOf(g, who, a[1])
 	sql := stringArg(g, who, a[2])
 	params := a[3]
-	ctx := ctxArg(g, who, a[4])
+	ctx, done := d.callCtx(g, who, a[4])
+	defer done()
 	if !d.acquire(g, ctx) {
-		return nil, nil, gaveUp(ctx)
+		return nil, gaveUp(ctx)
 	}
 	defer d.release()
-	var out []pending
+	var out []value.Value
 	err := d.guard(ctx, func() error {
 		s, l, err := d.statement(who, sql, params, form)
 		if err != nil {
-			return err
+			return d.byHand(err)
 		}
 		defer d.keep(sql, s)
 		for n := 1; limit < 0 || n <= limit; n++ {
 			if more, err := l.step(s, form); !more {
-				return err
+				return d.byHand(err)
 			}
-			v, vals, err := form.read(s, l, n)
+			v, err := form.read(s, l, n)
 			if err != nil {
 				return err
 			}
-			out = append(out, pending{v, vals})
+			out = append(out, v)
 		}
 		return nil
 	})
 	if err != nil {
-		return nil, nil, failed(g, who, ctx, err)
+		return nil, failed(g, who, ctx, err)
 	}
-	return out, form, nil
+	return out, nil
 }
 
 func query(g *interp.Goroutine, who string, a []value.Value) value.Value {
-	out, form, bad := collect(g, who, a, -1)
+	out, bad := collect(g, who, a, -1)
 	if bad != nil {
 		return bad
 	}
-	vals := make([]value.Value, len(out))
-	for i, p := range out {
-		vals[i] = p.value(g, form)
-	}
-	return value.Ok(value.NewArray(vals))
+	return value.Ok(value.NewArray(out))
 }
 
 func get(g *interp.Goroutine, who string, a []value.Value) value.Value {
-	out, form, bad := collect(g, who, a, 1)
+	out, bad := collect(g, who, a, 1)
 	if bad != nil {
 		return bad
 	}
 	if len(out) == 0 {
 		return value.Ok(value.Null)
 	}
-	return value.Ok(out[0].value(g, form))
+	return value.Ok(out[0])
 }
 
 func rows(g *interp.Goroutine, who string, a []value.Value) value.Value {
@@ -631,10 +666,12 @@ func rows(g *interp.Goroutine, who string, a []value.Value) value.Value {
 	form := rowOf(g, who, a[1])
 	sql := stringArg(g, who, a[2])
 	params := a[3]
-	ctx := ctxArg(g, who, a[4])
+	ctxV := a[4]
 	return &interp.Builtin{Name: who, Params: []string{"yield"}, Fn: func(g *interp.Goroutine, y []value.Value) value.Value {
 		defer runtime.KeepAlive(o)
 		d := o.Data.(*db)
+		ctx, done := d.callCtx(g, who, ctxV)
+		defer done()
 		push := func(v value.Value) bool {
 			b, _ := g.Call(y[0], v).(bool)
 			return b
@@ -663,20 +700,20 @@ func rows(g *interp.Goroutine, who string, a []value.Value) value.Value {
 			})
 		}()
 		for n := 1; ; n++ {
-			var p pending
+			var v value.Value
 			more := false
 			err := d.guard(ctx, func() (err error) {
 				if more, err = l.step(s, form); !more {
-					return err
+					return d.byHand(err)
 				}
-				p.v, p.vals, err = form.read(s, l, n)
+				v, err = form.read(s, l, n)
 				return err
 			})
 			if err != nil {
 				push(failed(g, who, ctx, err))
 				return value.Void
 			}
-			if !more || !push(value.Ok(p.value(g, form))) {
+			if !more || !push(value.Ok(v)) {
 				return value.Void
 			}
 		}
@@ -687,7 +724,8 @@ func transaction(g *interp.Goroutine, who string, a []value.Value) value.Value {
 	o, d := dbArg(g, who, a[0])
 	defer runtime.KeepAlive(o)
 	f := a[1]
-	ctx := ctxArg(g, who, a[2])
+	ctx, done := d.callCtx(g, who, a[2])
+	defer done()
 	if !d.acquire(g, ctx) {
 		return gaveUp(ctx)
 	}
@@ -706,6 +744,10 @@ func transaction(g *interp.Goroutine, who string, a []value.Value) value.Value {
 		return failed(g, who, ctx, err)
 	}
 	d.tx++
+	d.mu.Lock()
+	outer := d.txCtx
+	d.txCtx = ctx
+	d.mu.Unlock()
 	undo := func() error {
 		return d.guard(context.Background(), func() error {
 			if d.conn.GetAutocommit() {
@@ -716,6 +758,9 @@ func transaction(g *interp.Goroutine, who string, a []value.Value) value.Value {
 	}
 	finished := false
 	defer func() {
+		d.mu.Lock()
+		d.txCtx = outer
+		d.mu.Unlock()
 		d.tx--
 		if !finished { // f panicked, and the panic goes on
 			undo()
@@ -740,9 +785,9 @@ func transaction(g *interp.Goroutine, who string, a []value.Value) value.Value {
 	if d.conn.GetAutocommit() {
 		return errValue(errors.New("the transaction ended inside its function"))
 	}
-	if err := d.guard(g.Context(), func() error { return d.conn.Exec(commit) }); err != nil {
+	if err := d.guard(ctx, func() error { return d.conn.Exec(commit) }); err != nil {
 		undo()
-		return failed(g, who, g.Context(), err)
+		return failed(g, who, ctx, err)
 	}
 	return value.Ok(value.Void)
 }
