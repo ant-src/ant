@@ -9,13 +9,17 @@ type Db
 // Value is what a column holds: SQLite's NULL, INTEGER, REAL, TEXT, and BLOB.
 type Value = null | int | float64 | string | Bytes
 
+// Param is a value a parameter takes. A bool is written as 0 or 1, an instant as SQLite writes a
+// time, in UTC, and another time value as its string.
+type Param = Value | bool | Time.Point | Time.Duration | Time.Zone
+
 // Params gives the parameters of a statement their values.
 //
 // An array gives them in order, for ? and ?2. A map gives them by name, for :name, @name, and
-// $name, and so does a record, by its fields. A bool is written as 0 or 1.
+// $name, and so does a record, by its fields.
 //
 // An array or a map of another element type is converted where it is passed: ids.map({ x }).
-type Params = Array[Value | bool] | Map[string, Value | bool] | {}
+type Params = Array[Param] | Map[string, Param] | {}
 
 // Changes is what a call of Db.exec changed: the rows it inserted, updated, or deleted, and the
 // rowid of the last row it inserted, 0 when it inserted none.

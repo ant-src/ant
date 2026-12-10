@@ -176,6 +176,10 @@ Ok{ value: true }
 Ok{ value: true }`},
 		{"record", "type P = { a: int, b: string, unused: bool }\n" + `println(db.get(type(Array[Value]), "select :a, :b", P{ a: 1, b: "x", unused: true }))`, `Ok{ value: [1, "x"] }`},
 		{"record field types", "type Id = int\ntype P = { id: Id, small: int8, at: Time.PlainDate, big: uint64 }\n" + `println(db.get(type(Array[Value]), "select :id, :small, :at, :big", P{ id: Id(3), small: int8(4), at: Time.plainDate(2026, 12, 9), big: uint64(5) }))`, `Ok{ value: [3, 4, "2026-12-09", 5] }`},
+		{"time values in an array and a map", `let at = try Time.parseInstant("2026-12-09T10:00:00.5Z")
+println(db.get(type(Array[Value]), "select ?, ?, ?, ?", [at, Time.plainDate(2026, 12, 9), 1h, try Time.zone("UTC")]))
+println(db.get(type(bool), "select :at > datetime('2026-12-09T09:59:59Z')", Map{ at: at }))`, `Ok{ value: ["2026-12-09 10:00:00.500000000", "2026-12-09", "PT1H", "UTC"] }
+Ok{ value: true }`},
 		{"uint64 too big", "type P = { big: uint64 }\n" + `println(db.get(type(int), "select :big", P{ big: uint64(9223372036854775807) + uint64(1) }))`, `Err{ error: Error{ message: "the field big of P is 9223372036854775808, above the largest INTEGER, 2^63 − 1", kind: null } }`},
 		{"bool", `println(db.get(type(Array[Value]), "select ?, ?", [true, false]))`, `Ok{ value: [1, 0] }`},
 		{"NaN", `println(db.get(type(Value), "select ?", [Math.NaN]))`, `Ok{ value: null }`},

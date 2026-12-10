@@ -73,12 +73,13 @@ playground and the online editor, does not have it.
 
 ## Types
 
-| Type      | Is                                                                                               |
-| --------- | ------------------------------------------------------------------------------------------------ |
-| `Db`      | An open connection to one database                                                               |
-| `Value`   | What a column holds: `null \| int \| float64 \| string \| Bytes`                                 |
-| `Params`  | The parameters of a statement: `Array[Value \| bool]`, `Map[string, Value \| bool]`, or a record |
-| `Changes` | What `exec` changed: `{ rows: int, lastId: int }`                                                |
+| Type      | Is                                                                               |
+| --------- | -------------------------------------------------------------------------------- |
+| `Db`      | An open connection to one database                                               |
+| `Value`   | What a column holds: `null \| int \| float64 \| string \| Bytes`                 |
+| `Param`   | A value a parameter takes: a `Value`, a `bool`, or a time value                  |
+| `Params`  | The parameters of a statement: `Array[Param]`, `Map[string, Param]`, or a record |
+| `Changes` | What `exec` changed: `{ rows: int, lastId: int }`                                |
 
 ## Functions
 
@@ -286,9 +287,9 @@ println(try db.get(type(int), "select ? + ?", [true, true]))
 
 ### Lists the program builds
 
-The elements of an array of parameters have the type `Value | bool`. An array literal takes that
-type where it is passed, but an `Array[int]` in a variable is not an `Array[Value | bool]`: arrays
-are invariant. It is converted where it is passed, with `ids.map({ x })`:
+The elements of an array of parameters have the type `Param`. An array literal takes that type where
+it is passed, but an `Array[int]` in a variable is not an `Array[Param]`: arrays are invariant. It
+is converted where it is passed, with `ids.map({ x })`:
 
 ```ant
 import "ant/sqlite@1" { Db }
@@ -527,7 +528,7 @@ let db = try Db.open(":memory:")
 try db.exec("create table events (at text not null, note text not null)")
 
 let at = try Time.parseInstant("2026-12-09T10:00:00.5Z")
-try db.exec("insert into events values (:at, :note)", Event{ at, note: "deployed" })
+try db.exec("insert into events values (?, ?)", [at, "deployed"])
 try db.exec("insert into events values (?, ?)", ["2026-12-08 09:30:00", "tagged"])
 
 println(try db.query(type(string), "select at from events"))
@@ -545,8 +546,8 @@ println(try db.query(type(Day), days))
 
 An instant reads SQLite's form, with a fraction or without, and its own, `2026-12-09T10:00:00.5Z`.
 
-An instant goes in as a field of a record. An array cannot hold one, and its string is not the form
-it is stored in.
+An instant goes in as itself, in an array, a map, or a record, and is written in SQLite's form. Its
+string is not that form.
 
 ### Transactions
 
@@ -1000,15 +1001,13 @@ An instant's string is not the form it is stored in. A space sorts before `T`, s
 ```ant
 import "ant/sqlite@1" { Db }
 
-type Since = { since: Time.Instant }
-
 let db = try Db.open(":memory:")
 try db.exec("create table events (at text not null)")
 try db.exec("insert into events values ('2026-12-09 10:00:00')")
 
 let since = try Time.parseInstant("2026-12-09T00:00:00Z")
 println(try db.query(type(string), "select at from events where at >= ?", ["${since}"]))
-println(try db.query(type(string), "select at from events where at >= :since", Since{ since }))
+println(try db.query(type(string), "select at from events where at >= ?", [since]))
 ```
 
 ```text
@@ -1016,7 +1015,7 @@ println(try db.query(type(string), "select at from events where at >= :since", S
 ["2026-12-09 10:00:00"]
 ```
 
-Pass an instant as a field of a record, which writes it as stored.
+Pass the instant itself, `[since]`, which writes it as stored.
 
 ### A transaction begun by hand
 
