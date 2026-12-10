@@ -1,5 +1,4 @@
-<!-- status: draft -->
-<!-- brief: How-to: keep a program's data between runs in a SQLite file with ant/sqlite: open, create the schema once, insert with parameters, read rows as records, change rows in a transaction, close. One task, a complete tested program, steps in the imperative; links ../../pkg/sqlite/index.md for the reference instead of repeating it. -->
+<!-- status: reviewed -->
 
 # Keep data in SQLite
 
@@ -132,11 +131,22 @@ A value written into the SQL with `${}` becomes SQL. The quote in the title ends
 and a title written for it could run SQL of its own.
 
 Pass every value as a parameter instead. A `?` takes the next value of an array, and `:title` takes
-the field `title` of a record or the key `title` of a map. The reference lists the rules under
+the field `title` of a record or the key `title` of a map. An array or a map holds `int`s,
+`float64`s, strings, `Bytes`, `bool`s, `null`, and time values. Convert another number type where
+you pass it, as `[int(n)]`. A record's fields may hold any integer type. Pass an instant as itself,
+as `[since]`. Its string, `"${since}"`, is not the form SQLite stores, and compares wrongly with
+stored times. The reference lists the rules under
 [Parameters](../../pkg/sqlite/index.md#parameters).
 
 The name of a table cannot be a parameter. When the program chooses a table, write its name with
 `${}`, and take it from names the program holds, never from input.
+
+An array the program holds, such as `args`, is not an array of parameters:
+`cannot use Array[string] where Params is expected`. Convert it where you pass it, as
+`args.map({ x })`. To match a list with `in`, pass it as one JSON parameter:
+`where id in (select value from json_each(?))` with `[Json.stringify(ids)]`.
+[Lists the program builds](../../pkg/sqlite/index.md#lists-the-program-builds) in the reference
+shows both.
 
 ## Read rows at your type
 
@@ -152,7 +162,7 @@ try db.exec("insert into tasks (title, done) values ('Water the plants', 1), ('P
 type Counts = { total: int, openTasks: int }
 
 let counts = try db.get(type(Counts), "
-  select count(*) as total, sum(done = 0) as open_tasks from tasks
+  select count(*) as total, count(*) filter (where done = 0) as open_tasks from tasks
 ")
 println(counts)
 println(try db.get(type(string), "select title from tasks where id = ?", [2]))
@@ -168,9 +178,9 @@ null
 - `db.get` reads the first row, and gives `null` when there is none.
 - A field such as `openTasks` reads the column of its name, or else the column `open_tasks`. Name a
   computed column with `as`.
-- Every field needs its column. A column that may hold NULL needs `null` in the field's type, as
-  `note: string | null`.
-- A type that is not a record, such as `string`, reads a row of one column.
+- Every field needs its column, even a field with a default such as `done: bool = false`. A column
+  that may hold NULL needs `null` in the field's type, as `note: string | null`.
+- A type that is not a record, a map, or an array, such as `string`, reads a row of one column.
 
 [Rows at a type](../../pkg/sqlite/index.md#rows-at-a-type) in the reference has the rest.
 
@@ -279,13 +289,18 @@ each one.
 
 ## Things to know
 
+- A duplicate key, an insert or update that repeats a primary key or a `unique` value, is an `Err`
+  with the kind [Error.Exist](../../lib/Error/types/Exist.md). Every other error of SQLite has the
+  kind `null`. Test the kind, not the message: the messages are SQLite's and change with it.
 - A program that ends without closing its `Db` leaves the file safe, as a crash does.
 - When another connection holds a lock on the file, in this program or another, a call waits up to
   five seconds, the default of `busyTimeout`. Then it returns an `Err` with `database is locked`.
+  Wait longer with `Db.open("tasks.db", busyTimeout: 30s)`.
 - Goroutines can share one `Db`. A call waits while another goroutine's call, transaction, or `rows`
   loop holds it, so the statements of a transaction never mix with others.
-- For long reads side by side, give each reader a connection of its own, and switch the file to WAL
-  mode once with `pragma journal_mode = wal`. The file keeps the mode.
+- For long reads side by side, give each reader a connection of its own,
+  `Db.open("tasks.db", readOnly: true)`, and switch the file to WAL mode once with
+  `pragma journal_mode = wal`. The file keeps the mode.
 - To test code without a file, open `":memory:"`: a new database that is gone when its connection
   closes.
 - The WebAssembly build of `ant`, which runs the playground on this site, does not have the package.

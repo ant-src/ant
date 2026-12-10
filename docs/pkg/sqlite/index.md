@@ -1,4 +1,4 @@
-<!-- status: draft -->
+<!-- status: reviewed -->
 
 # ant/sqlite
 
@@ -98,13 +98,11 @@ playground and the online editor, does not have it.
 
 ## Details
 
-- Every function is declared on `Db`, so an import of `{ Db }` brings all seven. `db.exec(sql)` is
-  `Db.exec(db, sql)`.
+- Every function is declared on `Db`, so an import of `{ Db }` brings all seven.
 - A `Db` comes only from `Db.open`. It prints as `Db`, two of them are equal only when they are the
   same connection, and it has no JSON form.
-- Every function returns a [`Result`](../../lib/Result/index.md), and `rows` a sequence of them. The
-  message of an `Err` from SQLite is SQLite's own. Its kind is `Error.Exist` for a duplicate key and
-  `null` otherwise.
+- The message of an `Err` from SQLite is SQLite's own. Its kind is `Error.Exist` for a duplicate key
+  and `null` otherwise.
 - `query`, `get`, and `rows` take one statement. `exec` takes several, but only one when it has
   parameters.
 - A string in `"..."` interpolates, so `${}` writes a value into the SQL. Values go in through
@@ -122,7 +120,7 @@ Open a database in memory, make a table, and add a row:
 import "ant/sqlite@1" { Db }
 
 let db = try Db.open(":memory:")
-try db.exec("create table users (id integer primary key, name text not null)")
+try Db.exec(db, "create table users (id integer primary key, name text not null)")
 
 let added = try Db.exec(db, "insert into users (name) values (?)", ["Ada"])
 println(added)
@@ -232,6 +230,26 @@ println(id)
 1
 ```
 
+`get` reads only the first row, but a statement that changes data with `returning` has made every
+change by then: `get` on `update users set name = upper(name) returning name` updates every row:
+
+```ant
+import "ant/sqlite@1" { Db }
+
+let db = try Db.open(":memory:")
+try db.exec("
+  create table users (id integer primary key, name text not null);
+  insert into users (name) values ('Ada'), ('Linus')
+")
+println(try db.get(type(string), "update users set name = upper(name) returning name"))
+println(try db.query(type(string), "select name from users"))
+```
+
+```text
+ADA
+["ADA", "LINUS"]
+```
+
 ### Parameters
 
 An array gives the values of `?` in order. `?2` takes the second value:
@@ -284,6 +302,27 @@ println(try db.get(type(int), "select ? + ?", [true, true]))
 
 ```text
 2
+```
+
+A field of a record is written by the value it holds, so it may be another integer type, such as
+`int32`. An element of an array is a `Param`, so such a value is converted first, `int(count)`:
+
+```ant
+import "ant/sqlite@1" { Db }
+
+type Stock = { sku: string, count: int32 }
+
+let db = try Db.open(":memory:")
+try db.exec("create table stock (sku text primary key, count integer not null)")
+
+try db.exec("insert into stock values (:sku, :count)", Stock{ sku: "pen", count: int32(12) })
+let count: int32 = 3
+try db.exec("insert into stock values (?, ?)", ["ink", int(count)])
+println(try db.query(type(Stock), "select * from stock order by sku"))
+```
+
+```text
+[Stock{ sku: "ink", count: 3 }, Stock{ sku: "pen", count: 12 }]
 ```
 
 ### Lists the program builds
@@ -449,7 +488,7 @@ Each type reads and writes the SQLite storage classes in its own way:
 | `string`                      | TEXT                                           | TEXT                       |
 | `Bytes`                       | BLOB                                           | BLOB                       |
 | a named primitive type        | what its base reads                            | as its base                |
-| `Time.Instant`                | TEXT                                           | TEXT in SQLite's form, UTC |
+| `Time.Instant`                | TEXT in its own form or SQLite's               | TEXT in SQLite's form, UTC |
 | another time type             | TEXT in the type's string form                 | TEXT, that string          |
 | a union                       | by the storage class, the member that reads it | as the value it holds      |
 
@@ -529,7 +568,7 @@ let db = try Db.open(":memory:")
 try db.exec("create table events (at text not null, note text not null)")
 
 let at = try Time.parseInstant("2026-12-09T10:00:00.5Z")
-try db.exec("insert into events values (?, ?)", [at, "deployed"])
+try db.exec("insert into events values (:at, :note)", Map{ at: at, note: "deployed" })
 try db.exec("insert into events values (?, ?)", ["2026-12-08 09:30:00", "tagged"])
 
 println(try db.query(type(string), "select at from events"))
@@ -537,12 +576,16 @@ println(try db.query(type(Event), "select * from events order by at"))
 
 let days = "select date(at) as day, count(*) as events from events group by day order by day"
 println(try db.query(type(Day), days))
+
+let day = Time.plainDate(2026, 12, 8)
+println(try db.query(type(string), "select note from events where date(at) = ?", [day]))
 ```
 
 ```text
 ["2026-12-09 10:00:00.500000000", "2026-12-08 09:30:00"]
 [Event{ at: 2026-12-08T09:30:00Z, note: "tagged" }, Event{ at: 2026-12-09T10:00:00.5Z, note: "deployed" }]
 [Day{ day: 2026-12-08, events: 1 }, Day{ day: 2026-12-09, events: 1 }]
+["tagged"]
 ```
 
 An instant reads SQLite's form, with a fraction or without, and its own, `2026-12-09T10:00:00.5Z`.
@@ -564,7 +607,7 @@ func transfer(db: Db, from: int, to: int, amount: int): Result[void, Error] {
     try db.exec("update accounts set balance = balance + ? where id = ?", [amount, to])
     let left = try db.get(type(int), "select balance from accounts where id = ?", [from])
     if left == null || left < 0 {
-      return Result.err(Error{ message: "insufficient funds" })
+      return Result.fail("insufficient funds")
     }
     Result.ok(void)
   })
@@ -607,7 +650,7 @@ let caught = Panic.catch({
     panic("out of order")
   })
 })
-println(Result.isOk(caught))
+println(caught.isOk())
 println(try db.get(type(int), "select n from hits"))
 ```
 
@@ -661,7 +704,7 @@ let outer = db.transaction({
   try db.exec("insert into names values ('Grace')")
   let inner = db.transaction({
     try db.exec("insert into names values ('Alan')")
-    Result.err(Error{ message: "not Alan" })
+    Result.fail("not Alan")
   })
   println(inner)
   Result.ok(void)
@@ -750,6 +793,7 @@ try db.exec("create table books (title text not null); insert into books values 
 try db.close()
 
 let reader = try Db.open("books.db", readOnly: true)
+defer { reader.close() }
 println(try reader.query(type(string), "select title from books"))
 println(reader.exec("insert into books values ('Emma')"))
 
@@ -769,8 +813,10 @@ another, 5 seconds by default. Then the call is an `Err`:
 import "ant/sqlite@1" { Db }
 
 let a = try Db.open("shared.db")
+defer { a.close() }
 try a.exec("create table log (line text not null)")
 let b = try Db.open("shared.db", busyTimeout: 100ms)
+defer { b.close() }
 
 try a.transaction({
   try a.exec("insert into log values ('from a')")
@@ -940,13 +986,45 @@ try db.exec("create table users (id integer primary key, name text not null)")
 println(db.query(type(User), "select id from users"))
 println(db.exec("insert into users (name) values (:name)", Map{ nmae: "Ada" }))
 println(db.exec("insert into users (name) values (?)"))
+println(db.get(type(int), "select * from users"))
 ```
 
 ```text
 Err{ error: Error{ message: "no column for the field name of User", kind: null } }
 Err{ error: Error{ message: "no value for the parameter :name", kind: null } }
 Err{ error: Error{ message: "the statement has 1 parameter, and the array has 0", kind: null } }
+Err{ error: Error{ message: "want one column for int, got 2", kind: null } }
 ```
+
+A type other than a record, a map, or an array reads exactly one column, so `select *` at `int` is
+an `Err` when the table has more.
+
+### No row or a NULL
+
+`get` returns `null` when there is no row. At a type that has `null`, a NULL in the first row is
+`null` too, and the two cannot be told apart:
+
+```ant
+import "ant/sqlite@1" { Db }
+
+let db = try Db.open(":memory:")
+try db.exec("
+  create table users (id integer primary key, name text not null, email text);
+  insert into users (name) values ('Ada'), ('Linus')
+")
+
+println(try db.get(type(string | null), "select email from users where id = ?", [1]))
+println(try db.get(type(string | null), "select email from users where id = ?", [9]))
+println(try db.query(type(string | null), "select email from users where id = ?", [9]))
+```
+
+```text
+null
+null
+[]
+```
+
+When the two cases differ, use `query` and check the length of the array.
 
 ### Columns of one name
 
@@ -1039,7 +1117,7 @@ Err{ error: Error{ message: "a transaction begun by hand is rolled back: begin o
 Err{ error: Error{ message: "the transaction ended inside its function", kind: null } }
 ```
 
-### Waiting for a connection you hold
+### Waiting while holding a `Db`
 
 A goroutine that holds a `Db`, inside a transaction or a `rows` loop, and waits for another
 goroutine that needs the same `Db`, waits until a context ends one of them. Nothing detects it, as
@@ -1100,4 +1178,4 @@ Err{ error: Error{ message: "ada@example.com is taken", kind: null } }
 [`Result`](../../lib/Result/index.md), [`Context`](../../lib/Context/index.md),
 [`Parallel.map`](../../lib/Parallel/map.md), [`Time.Instant`](../../lib/Time/types/Instant.md),
 [`Json.decode`](../../lib/Json/decode.md), [`ant add`](../../tools/add.md),
-[`ant doc`](../../tools/doc.md)
+[`ant doc`](../../tools/doc.md), [Keep data in SQLite](../../howto/data/sqlite.md)
