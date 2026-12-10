@@ -170,7 +170,7 @@ func TestParams(t *testing.T) {
 println(db.get(type(string), "select :at", p))
 println(db.get(type(Time.Instant), "select :at", p))
 println(db.get(type(bool), "select :early < :at", p))
-println(db.get(type(bool), "select :early > datetime('2026-12-09T09:59:59Z')", p))`, `Ok{ value: "2026-12-09 10:00:00.500000000" }
+println(db.get(type(bool), "select :early > datetime('2026-12-09T09:59:59Z')", p))`, `Ok{ value: "2026-12-09 10:00:00.5" }
 Ok{ value: 2026-12-09T10:00:00.5Z }
 Ok{ value: true }
 Ok{ value: true }`},
@@ -178,7 +178,7 @@ Ok{ value: true }`},
 		{"record field types", "type Id = int\ntype P = { id: Id, small: int8, at: Time.PlainDate, big: uint64 }\n" + `println(db.get(type(Array[Value]), "select :id, :small, :at, :big", P{ id: Id(3), small: int8(4), at: Time.plainDate(2026, 12, 9), big: uint64(5) }))`, `Ok{ value: [3, 4, "2026-12-09", 5] }`},
 		{"time values in an array and a map", `let at = try Time.parseInstant("2026-12-09T10:00:00.5Z")
 println(db.get(type(Array[Value]), "select ?, ?, ?, ?", [at, Time.plainDate(2026, 12, 9), 1h, try Time.zone("UTC")]))
-println(db.get(type(bool), "select :at > datetime('2026-12-09T09:59:59Z')", Map{ at: at }))`, `Ok{ value: ["2026-12-09 10:00:00.500000000", "2026-12-09", "PT1H", "UTC"] }
+println(db.get(type(bool), "select :at > datetime('2026-12-09T09:59:59Z')", Map{ at: at }))`, `Ok{ value: ["2026-12-09 10:00:00.5", "2026-12-09", "PT1H", "UTC"] }
 Ok{ value: true }`},
 		{"uint64 too big", "type P = { big: uint64 }\n" + `println(db.get(type(int), "select :big", P{ big: uint64(9223372036854775807) + uint64(1) }))`, `Err{ error: Error{ message: "the field big of P is 9223372036854775808, above the largest INTEGER, 2^63 − 1", kind: null } }`},
 		{"bool", `println(db.get(type(Array[Value]), "select ?, ?", [true, false]))`, `Ok{ value: [1, 0] }`},
@@ -215,6 +215,32 @@ println(db.get(type(int), "select last_insert_rowid()"))`, "Ok{ value: 2 }"},
 		{"foreign keys on", `try db.exec("create table a (id integer primary key); create table b (a integer references a(id))")
 println(db.exec("insert into b values (1)"))`, `Err{ error: Error{ message: "constraint failed: FOREIGN KEY constraint failed", kind: null } }`},
 		{"double-quoted string", `println(db.exec("select \"nope\""))`, `Err{ error: Error{ message: "SQL logic error: no such column: \"nope\" - should this be a string literal in single-quotes?", kind: null } }`},
+	})
+}
+
+// TestStale reads a cached select * again after a change of the schema gave it other columns.
+func TestStale(t *testing.T) {
+	runAll(t, []script{
+		{"a column added", `type B = { i: int, extra: string | null }
+println(db.query(type(B), "select * from v").isOk())
+try db.exec("alter table v add column extra text")
+println(db.query(type(B), "select * from v"))`, "false\nOk{ value: [B{ i: 42, extra: null }] }"},
+		{"a column dropped", `println(db.get(type(int), "select * from v").isOk())
+try db.exec("alter table v drop column r; alter table v drop column t; alter table v drop column b; alter table v drop column n")
+println(db.get(type(int), "select * from v"))`, "false\nOk{ value: 42 }"},
+	})
+}
+
+// TestWholeSecond writes an instant at a whole second as datetime() does, so the two are equal.
+func TestWholeSecond(t *testing.T) {
+	runAll(t, []script{
+		{"equal to datetime", `let at = try Time.parseInstant("2026-12-09T10:00:00Z")
+try db.exec("create table e (at text)")
+try db.exec("insert into e values (?), (?)", [at, try Time.parseInstant("2026-12-09T10:00:00.25Z")])
+println(db.query(type(string), "select at from e order by at"))
+println(db.get(type(int), "select count(*) from e where at = datetime('2026-12-09T10:00:00')"))
+println(db.get(type(int), "select count(*) from e where at <= '2026-12-09 10:00:00'"))`,
+			"Ok{ value: [\"2026-12-09 10:00:00\", \"2026-12-09 10:00:00.25\"] }\nOk{ value: 1 }\nOk{ value: 1 }"},
 	})
 }
 

@@ -119,15 +119,16 @@ func bindValue(s *sqlite3.Stmt, i int, v value.Value, where func() string) error
 	return &noForm{fmt.Sprintf("%s is %s, which has no SQLite form", where(), value.Describe(v))}
 }
 
-// instantText is an instant as SQLite writes a time, in UTC with no offset, and with nine digits
-// of a second's fraction so that the text sorts as the time: 2026-12-09 10:00:00.000000000. A
+// instantText is an instant as SQLite writes a time, in UTC with no offset, with the digits of a
+// second's fraction up to the last that is not 0, so that the text sorts as the time and a whole
+// second is the text of datetime(): 2026-12-09 10:00:00.5, 2026-12-09 10:00:00. A
 // year outside 0 to 9999, which SQLite's date functions do not read, keeps the instant's own form.
 func instantText(i temporal.Instant) string {
 	t := i.GoTime()
 	if t.Year() < 0 || t.Year() > 9999 {
 		return i.String()
 	}
-	return t.Format("2006-01-02 15:04:05.000000000")
+	return t.Format("2006-01-02 15:04:05.999999999")
 }
 
 func plural(n int, word string) string {

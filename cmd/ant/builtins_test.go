@@ -60,7 +60,7 @@ func TestBuiltinProject(t *testing.T) {
 	}
 	// What this ant does not have is a failure that names what it has.
 	for args, want := range map[string]string{
-		"add ant/image@2":      "ant add: this ant has no built-in package ant/image@2; it has ant/image@1\n",
+		"add ant/image@2":     "ant add: this ant has no built-in package ant/image@2; it has ant/image@1\n",
 		"add ant/redis":       "ant add: this ant has no built-in package ant/redis\n",
 		"add ant/redis@2":     "ant add: this ant has no built-in package ant/redis\n",
 		"add img:ant/redis@2": "ant add: this ant has no built-in package ant/redis\n",
@@ -164,8 +164,8 @@ func TestBuiltinDoc(t *testing.T) {
 	for args, want := range map[string]string{
 		"doc ant/image Image.rezise": "ant doc: no declaration Image.rezise in ant/image@1; did you mean Image.resize?\n",
 		"doc ant/image@3":            "ant doc: this ant has no built-in package ant/image@3; it has ant/image@1\n",
-		"doc ant/redis":             "ant doc: this ant has no built-in package ant/redis\n",
-		"doc ant/redis Db.open":     "ant doc: this ant has no built-in package ant/redis\n",
+		"doc ant/redis":              "ant doc: this ant has no built-in package ant/redis\n",
+		"doc ant/redis Db.open":      "ant doc: this ant has no built-in package ant/redis\n",
 	} {
 		if _, errOut := antLine(t, 1, strings.Fields(args)...); errOut != want {
 			t.Errorf("ant %s: %q, want %q", args, errOut, want)

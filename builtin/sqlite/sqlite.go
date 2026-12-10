@@ -108,6 +108,10 @@ func (d *db) acquire(g *interp.Goroutine, ctx context.Context) bool {
 	default:
 		select {
 		case <-d.token:
+			if g.Context().Err() != nil {
+				// AfterWait panics, and nothing would release the token taken.
+				d.token <- struct{}{}
+			}
 		case <-ctx.Done():
 			g.AfterWait()
 			return false
@@ -575,22 +579,30 @@ func (d *db) execute(sql string, params value.Value, rows, lastId *int64) error 
 }
 
 // statement prepares sql with its parameters and matches its columns to the form.
+// A statement from the cache may have the columns of an older schema, since SQLite prepares it
+// again only as it steps, so columns that do not match are matched again on a fresh statement.
 func (d *db) statement(who, sql string, params value.Value, form *row) (*sqlite3.Stmt, layout, error) {
-	s, err := d.prepareOne(who, sql)
-	if err != nil {
-		return nil, layout{}, err
+	for again := false; ; again = true {
+		s, err := d.prepareOne(who, sql)
+		if err != nil {
+			return nil, layout{}, err
+		}
+		if err := bind(s, params); err != nil {
+			d.keep(sql, s)
+			return nil, layout{}, err
+		}
+		l, err := form.layoutOf(s)
+		if err != nil {
+			if !again {
+				s.Close()
+				continue
+			}
+			d.keep(sql, s)
+			return nil, layout{}, err
+		}
+		l.prepared = s.Status(sqlite3.STMTSTATUS_REPREPARE, false)
+		return s, l, nil
 	}
-	if err := bind(s, params); err != nil {
-		d.keep(sql, s)
-		return nil, layout{}, err
-	}
-	l, err := form.layoutOf(s)
-	if err != nil {
-		d.keep(sql, s)
-		return nil, layout{}, err
-	}
-	l.prepared = s.Status(sqlite3.STMTSTATUS_REPREPARE, false)
-	return s, l, nil
 }
 
 // step steps s to its next row, and when SQLite prepared it again on the way, after a change of

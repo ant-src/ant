@@ -552,8 +552,9 @@ println(try db.query(type(Value), sql))
 ### Time values
 
 A [`Time.Instant`](../../lib/Time/types/Instant.md) is written as SQLite writes a time: UTC, with no
-offset and nine digits of a second's fraction. Text order is then time order, and SQLite's date
-functions read it.
+offset, and with a second's fraction only as far as its last digit that is not 0. A whole second has
+no fraction, as `datetime()` and `current_timestamp` write it, so the two are equal. Text order is
+then time order, and SQLite's date functions read it.
 
 Other time values are written as their strings, such as `2026-12-09` for a
 [`Time.PlainDate`](../../lib/Time/types/PlainDate.md):
@@ -582,7 +583,7 @@ println(try db.query(type(string), "select note from events where date(at) = ?",
 ```
 
 ```text
-["2026-12-09 10:00:00.500000000", "2026-12-08 09:30:00"]
+["2026-12-09 10:00:00.5", "2026-12-08 09:30:00"]
 [Event{ at: 2026-12-08T09:30:00Z, note: "tagged" }, Event{ at: 2026-12-09T10:00:00.5Z, note: "deployed" }]
 [Day{ day: 2026-12-08, events: 1 }, Day{ day: 2026-12-09, events: 1 }]
 ["tagged"]
