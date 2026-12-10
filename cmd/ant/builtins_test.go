@@ -61,9 +61,9 @@ func TestBuiltinProject(t *testing.T) {
 	// What this ant does not have is a failure that names what it has.
 	for args, want := range map[string]string{
 		"add ant/image@2":      "ant add: this ant has no built-in package ant/image@2; it has ant/image@1\n",
-		"add ant/sqlite":       "ant add: this ant has no built-in package ant/sqlite\n",
-		"add ant/sqlite@2":     "ant add: this ant has no built-in package ant/sqlite\n",
-		"add img:ant/sqlite@2": "ant add: this ant has no built-in package ant/sqlite\n",
+		"add ant/redis":       "ant add: this ant has no built-in package ant/redis\n",
+		"add ant/redis@2":     "ant add: this ant has no built-in package ant/redis\n",
+		"add img:ant/redis@2": "ant add: this ant has no built-in package ant/redis\n",
 	} {
 		if _, errOut := antLine(t, 1, strings.Fields(args)...); errOut != want {
 			t.Errorf("ant %s: %q, want %q", args, errOut, want)
@@ -127,7 +127,7 @@ func TestBuiltinRun(t *testing.T) {
 	builtinWorld(t, map[string]string{"ant/tool": "println(\"a file\")\n"})
 	for _, args := range [][]string{
 		{"run", "ant/image@1"}, {"run", "ant/image"}, {"ant/image@1"}, {"ant/image"},
-		{"run", "ant/image@latest"}, {"run", "ant/sqlite@1"}, {"run", "ant/tool@0"},
+		{"run", "ant/image@latest"}, {"run", "ant/redis@1"}, {"run", "ant/tool@0"},
 	} {
 		arg := args[len(args)-1]
 		if _, errOut := antLine(t, 2, args...); errOut != "ant: "+arg+" is a built-in package, which has no command: a program imports it\n" {
@@ -164,8 +164,8 @@ func TestBuiltinDoc(t *testing.T) {
 	for args, want := range map[string]string{
 		"doc ant/image Image.rezise": "ant doc: no declaration Image.rezise in ant/image@1; did you mean Image.resize?\n",
 		"doc ant/image@3":            "ant doc: this ant has no built-in package ant/image@3; it has ant/image@1\n",
-		"doc ant/sqlite":             "ant doc: this ant has no built-in package ant/sqlite\n",
-		"doc ant/sqlite Db.open":     "ant doc: this ant has no built-in package ant/sqlite\n",
+		"doc ant/redis":             "ant doc: this ant has no built-in package ant/redis\n",
+		"doc ant/redis Db.open":     "ant doc: this ant has no built-in package ant/redis\n",
 	} {
 		if _, errOut := antLine(t, 1, strings.Fields(args)...); errOut != want {
 			t.Errorf("ant %s: %q, want %q", args, errOut, want)

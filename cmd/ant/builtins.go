@@ -9,6 +9,7 @@ import (
 
 	"ant-lang.org"
 	"ant-lang.org/builtin/image"
+	"ant-lang.org/builtin/sqlite"
 	"ant-lang.org/internal/builtin"
 	"ant-lang.org/internal/doc"
 	"ant-lang.org/internal/pkg"
@@ -17,7 +18,7 @@ import (
 
 // builtinPackages are the built-in packages of the ant command (spec/packages.md section 12):
 // what a program that ant runs imports with nothing fetched.
-var builtinPackages = []ant.Package{image.Package}
+var builtinPackages = []ant.Package{image.Package, sqlite.Package}
 
 // builtins is builtinPackages as the tools take them: ant add, ant doc, the language server and
 // the debugger.

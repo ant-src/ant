@@ -1,0 +1,59 @@
+//! SQLite databases: a file or a database in memory, SQL with parameters, and rows read as records.
+
+// Db is an open connection to one database.
+//
+// One goroutine uses a connection at a time. A call from another goroutine waits until the call,
+// the transaction, or the Db.rows loop that holds the connection ends.
+type Db
+
+// Value is what a column holds: SQLite's NULL, INTEGER, REAL, TEXT, and BLOB.
+type Value = null | int | float64 | string | Bytes
+
+// Params gives the parameters of a statement their values.
+//
+// An array gives them in order, for ? and ?2. A map gives them by name, for :name, @name, and
+// $name, and so does a record, by its fields. A bool is written as 0 or 1.
+type Params = Array[Value | bool] | Map[string, Value | bool] | {}
+
+// Changes is what a call of Db.exec changed: the rows it inserted, updated, or deleted, and the
+// rowid of the last row it inserted, 0 when it inserted none.
+type Changes = { rows: int, lastId: int }
+
+// Db.open opens the database in the file at path, or a new database in memory when path is
+// ":memory:".
+//
+// A file that does not exist is created, unless create is false or readOnly is true.
+//
+// busyTimeout is how long a call waits for a lock that another connection holds.
+func Db.open(path: string, readOnly: bool = false, create: bool = true, busyTimeout: Time.Duration = 5s): Result[Db, Error]
+
+// Db.close closes the connection. Closing a closed Db is Ok, and every other call on it is an Err.
+func Db.close(db: Db): Result[void, Error]
+
+// Db.exec runs the statements of sql, in order, and discards the rows they return.
+//
+// With params, sql holds one statement.
+func Db.exec(db: Db, sql: string, params: Params = [], ctx: Context | null = null): Result[Changes, Error]
+
+// Db.query runs one statement and returns its rows, each read at t.
+//
+// A record type reads a row by the names of its columns, a Map[string, V] every column by name,
+// and an Array[V] every column in order. Any other type reads a row of one column.
+//
+// It panics on a type with no SQLite form.
+func Db.query[T](db: Db, t: Reflect.Type[T], sql: string, params: Params = [], ctx: Context | null = null): Result[Array[T], Error]
+
+// Db.get is Db.query for the first row only: null when the statement returns no row.
+func Db.get[T](db: Db, t: Reflect.Type[T], sql: string, params: Params = [], ctx: Context | null = null): Result[T | null, Error]
+
+// Db.rows is Db.query one row at a time: the statement runs as the loop turns, so the rows are
+// never all in memory.
+//
+// A failure is the last element of the sequence.
+func Db.rows[T](db: Db, t: Reflect.Type[T], sql: string, params: Params = [], ctx: Context | null = null): Seq[Result[T, Error]]
+
+// Db.transaction calls f inside a transaction, which is committed when f returns Ok and rolled
+// back when f returns Err or panics.
+//
+// Inside f, a transaction on the same Db is a savepoint: its Err undoes only what it did.
+func Db.transaction(db: Db, f: func(): Result[void, Error], ctx: Context | null = null): Result[void, Error]
