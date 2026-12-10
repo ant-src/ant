@@ -98,6 +98,8 @@ are not in the prelude.
 
 - [`ant/image`](../pkg/image/index.md): decoding and encoding PNG, JPEG, and GIF, and resizing,
   cropping, and drawing images.
+- [`ant/sqlite`](../pkg/sqlite/index.md): SQLite databases, in a file or in memory, with rows read
+  as records.
 
 ## Topic guides
 
