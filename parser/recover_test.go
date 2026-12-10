@@ -212,10 +212,11 @@ func TestRecoverCases(t *testing.T) {
 		// ends the file unfinished only follows from the first error.
 		{"regular expression on two lines", "var p = /one\ntwo/\n", []string{"unterminated regular expression"},
 			"(file (var p (bad)) (/ two (bad)))"},
-		// func before ( is a function literal, and if after a comma an item: neither ends the
-		// list as a statement on a line of its own would.
-		{"expression keywords in a list", "var xs = g(\n  1,\n  func(n: int) { n },\n  if c { 1 } else { 2 },\n)", nil,
-			"(file (var xs (call g 1 (func(n:int) { n }) (if c { 1 } { 2 }))))"},
+		// func before ( is a function literal, type before ( a type expression, and if after a
+		// comma an item: none ends the list as a statement on a line of its own would.
+		{"expression keywords in a list", "var xs = g(\n  1,\n  func(n: int) { n },\n  type(int),\n  if c { 1 } else { 2 },\n)", nil,
+			"(file (var xs (call g 1 (func(n:int) { n }) (type-expr int) (if c { 1 } { 2 }))))"},
+		{"type expression first in a list", "var xs = [\n  type(int),\n]", nil, "(file (var xs [(type-expr int)]))"},
 		// A Bad token is the lexer's error alone; for the parser it ends the statement.
 		{"bad token", "var x = 1 @ 2\nvar y = 3", []string{"unexpected character '@'"},
 			"(file (var x 1) (var y 3) 2)"},
