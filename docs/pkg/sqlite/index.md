@@ -103,7 +103,8 @@ playground and the online editor, does not have it.
 - A `Db` comes only from `Db.open`. It prints as `Db`, two of them are equal only when they are the
   same connection, and it has no JSON form.
 - Every function returns a [`Result`](../../lib/Result/index.md), and `rows` a sequence of them. The
-  message of an `Err` from SQLite is SQLite's own, and its kind is `null`.
+  message of an `Err` from SQLite is SQLite's own. Its kind is `Error.Exist` for a duplicate key and
+  `null` otherwise.
 - `query`, `get`, and `rows` take one statement. `exec` takes several, but only one when it has
   parameters.
 - A string in `"..."` interpolates, so `${}` writes a value into the SQL. Values go in through
@@ -1049,7 +1050,10 @@ a transaction hangs.
 
 An error of SQLite is an `Err` with SQLite's message, such as
 `constraint failed: UNIQUE constraint failed: users.id`. The messages are SQLite's, and change with
-it.
+it, so a program tests the kind instead. A duplicate key, a broken `UNIQUE` or `PRIMARY KEY`
+constraint, is [`Error.Exist`](../../lib/Error/types/Exist.md), as a file that is there already is.
+Every other error of SQLite, a broken `NOT NULL`, `CHECK`, or foreign key constraint among them, has
+the kind `null`.
 
 ```ant
 import "ant/sqlite@1" { Db }
@@ -1062,8 +1066,32 @@ println(db.exec("select * from user"))
 ```
 
 ```text
-Err{ error: Error{ message: "constraint failed: UNIQUE constraint failed: users.id", kind: null } }
+Err{ error: Error{ message: "constraint failed: UNIQUE constraint failed: users.id", kind: Error.Exist{} } }
 Err{ error: Error{ message: "SQL logic error: no such table: user", kind: null } }
+```
+
+Answer a taken email in the program's own words, and pass every other failure on:
+
+```ant
+import "ant/sqlite@1" { Db }
+
+func signUp(db: Db, email: string): Result[int, Error] {
+  let added = db.exec("insert into users (email) values (?)", [email])
+  if added is Err && added.error.kind is Error.Exist {
+    return Result.fail("${email} is taken")
+  }
+  Result.ok((try added).lastId)
+}
+
+let db = try Db.open(":memory:")
+try db.exec("create table users (id integer primary key, email text not null unique)")
+println(signUp(db, "ada@example.com"))
+println(signUp(db, "ada@example.com"))
+```
+
+```text
+Ok{ value: 1 }
+Err{ error: Error{ message: "ada@example.com is taken", kind: null } }
 ```
 
 ## See also

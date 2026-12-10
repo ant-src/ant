@@ -8,7 +8,8 @@ type Error.Exist = {}
 ```
 
 Error.Exist is the kind of an error for a path that something is at already, as a write with
-replace: false finds, and for a directory that is not empty.
+replace: false finds, for a directory that is not empty, and in ant/sqlite for a row with a key that
+another row has.
 
 <!-- end generated -->
 
@@ -19,6 +20,8 @@ replace: false finds, and for a directory that is not empty.
   [File.copyAll](../../File/copyAll.md) that refuses what is at its destination.
 - It is also the kind of a directory that is not empty, so [File.remove](../../File/remove.md) of a
   directory with entries gives it.
+- In [`ant/sqlite`](../../../pkg/sqlite/index.md) it is the kind of a duplicate key: an insert or an
+  update that breaks a `UNIQUE` or `PRIMARY KEY` constraint.
 - With `replace: false`, anything at the path counts: a file, a directory, a link, even one that
   leads nowhere.
 - `Error.Exist` is an empty record, so the value is `Error.Exist{}`.

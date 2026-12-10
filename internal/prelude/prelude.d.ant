@@ -32,7 +32,8 @@ type Result[T, E] = Ok[T] | Err[E]
 //     if r is Err && r.error.kind is Error.NotExist { println("no config, using the defaults") }
 type Error = { message: string, kind: Error.Kind | null = null }
 
-// Error.Kind is what failed, for the failures of the OS that Go tells apart on every platform.
+// Error.Kind is what failed, for the failures of the OS that Go tells apart on every platform, and
+// for a duplicate key in ant/sqlite.
 // Test it with is, on the result of the call it is about: a kind survives [Error.wrap].
 type Error.Kind = Error.NotExist | Error.Exist | Error.Permission
 
@@ -40,7 +41,8 @@ type Error.Kind = Error.NotExist | Error.Exist | Error.Permission
 type Error.NotExist = {}
 
 // Error.Exist is the kind of an error for a path that something is at already, as a write with
-// replace: false finds, and for a directory that is not empty.
+// replace: false finds, for a directory that is not empty, and in ant/sqlite for a row with a key
+// that another row has.
 type Error.Exist = {}
 
 // Error.Permission is the kind of an error for an operation the OS denied.

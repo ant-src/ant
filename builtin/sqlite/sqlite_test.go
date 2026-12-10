@@ -218,6 +218,41 @@ println(db.exec("insert into b values (1)"))`, `Err{ error: Error{ message: "con
 	})
 }
 
+// TestExist gives a duplicate key the kind Error.Exist, and every other broken constraint none.
+func TestExist(t *testing.T) {
+	const table = `try db.exec("create table u (id integer primary key, email text unique not null, age int check (age > 0))")
+try db.exec("insert into u (id, email, age) values (1, 'a', 1)")
+`
+	runAll(t, []script{
+		{"unique", table + `println(db.exec("insert into u (email) values ('a')"))`,
+			`Err{ error: Error{ message: "constraint failed: UNIQUE constraint failed: u.email", kind: Error.Exist{} } }`},
+		{"integer primary key", table + `println(db.exec("insert into u (id, email) values (1, 'b')"))`,
+			`Err{ error: Error{ message: "constraint failed: UNIQUE constraint failed: u.id", kind: Error.Exist{} } }`},
+		{"primary key", `try db.exec("create table p (k text primary key)")
+try db.exec("insert into p values ('a')")
+println(db.exec("insert into p values ('a')"))`,
+			`Err{ error: Error{ message: "constraint failed: UNIQUE constraint failed: p.k", kind: Error.Exist{} } }`},
+		{"unique index", `try db.exec("create table w (a, b); create unique index wab on w (a, b)")
+try db.exec("insert into w values (1, 2)")
+println(db.exec("insert into w values (1, 2)"))`,
+			`Err{ error: Error{ message: "constraint failed: UNIQUE constraint failed: w.a, w.b", kind: Error.Exist{} } }`},
+		{"not null", table + `println(db.exec("insert into u (email) values (null)"))`,
+			`Err{ error: Error{ message: "constraint failed: NOT NULL constraint failed: u.email", kind: null } }`},
+		{"check", table + `println(db.exec("insert into u (email, age) values ('b', 0)"))`,
+			`Err{ error: Error{ message: "constraint failed: CHECK constraint failed: age > 0", kind: null } }`},
+		{"in a transaction, wrapped", table + `let r = db.transaction({
+  try db.exec("insert into u (email) values ('a')")
+  Result.ok(void)
+}) | Result.wrapErr("sign up")
+println(r is Err && r.error.kind is Error.Exist)
+println(r)`,
+			`true
+Err{ error: Error{ message: "sign up: constraint failed: UNIQUE constraint failed: u.email", kind: Error.Exist{} } }`},
+		{"query", table + `println(db.query(type(int), "insert into u (email) values ('a') returning id"))`,
+			`Err{ error: Error{ message: "constraint failed: UNIQUE constraint failed: u.email", kind: Error.Exist{} } }`},
+	})
+}
+
 // TestSeq runs a statement as the loop turns.
 func TestSeq(t *testing.T) {
 	runAll(t, []script{

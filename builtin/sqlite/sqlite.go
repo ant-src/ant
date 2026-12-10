@@ -367,6 +367,12 @@ type trimmed struct{ error }
 func (t trimmed) Error() string { return strings.TrimPrefix(t.error.Error(), "sqlite3: ") }
 func (t trimmed) Unwrap() error { return t.error }
 
+// Is makes a duplicate key fs.ErrExist, so that value.ErrorOf gives it the kind Error.Exist.
+func (t trimmed) Is(target error) bool {
+	return target == fs.ErrExist &&
+		(errors.Is(t.error, sqlite3.CONSTRAINT_UNIQUE) || errors.Is(t.error, sqlite3.CONSTRAINT_PRIMARYKEY))
+}
+
 func errValue(err error) value.Value { return value.Err(value.ErrorOf(err)) }
 
 func open(g *interp.Goroutine, who string, a []value.Value) value.Value {

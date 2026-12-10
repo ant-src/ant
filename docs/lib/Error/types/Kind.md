@@ -7,8 +7,9 @@
 type Error.Kind = Error.NotExist | Error.Exist | Error.Permission
 ```
 
-Error.Kind is what failed, for the failures of the OS that Go tells apart on every platform. Test it
-with is, on the result of the call it is about: a kind survives [`Error.wrap`](../wrap.md).
+Error.Kind is what failed, for the failures of the OS that Go tells apart on every platform, and for
+a duplicate key in ant/sqlite. Test it with is, on the result of the call it is about: a kind
+survives [`Error.wrap`](../wrap.md).
 
 <!-- end generated -->
 
@@ -16,8 +17,9 @@ with is, on the result of the call it is about: a kind survives [`Error.wrap`](.
 
 - `kind` is the second field of an [Error](../index.md). The library sets it where the failure of
   the operating system is one Go tells apart, and where a function reports one of those conditions
-  itself, as [File.copyAll](../../File/copyAll.md) onto something it refuses. Most other errors have
-  `kind: null`.
+  itself, as [File.copyAll](../../File/copyAll.md) onto something it refuses.
+  [`ant/sqlite`](../../../pkg/sqlite/index.md) sets `Error.Exist` for a duplicate key. Most other
+  errors have `kind: null`.
 - The three members are records with no fields, so a value is written with braces:
   `Error.NotExist{}`.
 - `r.error.kind` does not narrow. To cover every kind in one chain, bind the kind to a `let` first
