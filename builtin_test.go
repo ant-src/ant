@@ -368,6 +368,71 @@ func TestBuiltinSession(t *testing.T) {
 	}
 }
 
+// TestBuiltinOpaque runs a package that declares an opaque type: its values come from the
+// package, find its functions through their type, compare by identity, and print as the name.
+func TestBuiltinOpaque(t *testing.T) {
+	type counter struct{ n int64 }
+	p := ant.Package{
+		Path:    "example.com/count",
+		Version: 1,
+		Signatures: `// Counter counts.
+type Counter
+
+func Counter.new(): Counter
+func Counter.add(c: Counter, n: int): int
+`,
+		Funcs: map[string]ant.HostFunc{
+			"Counter.new": func(rt ant.Runtime, args []value.Value) (value.Value, error) {
+				tag, ok := rt.Tag("Counter")
+				if !ok {
+					return nil, errors.New("no tag")
+				}
+				return &value.Opaque{Tag: tag, Data: &counter{}}, nil
+			},
+			"Counter.add": func(rt ant.Runtime, args []value.Value) (value.Value, error) {
+				c := args[0].(*value.Opaque).Data.(*counter)
+				c.n += args[1].(int64)
+				return c.n, nil
+			},
+		},
+	}
+	src := `import "example.com/count@1" { Counter }
+let a = Counter.new()
+let b = Counter.new()
+a.add(2)
+println("${a.add(3)} ${b.add(1)} ${a == a} ${a == b} ${a}")
+func take(c: Counter | int): string {
+  if c is int { "int" } else { "counter" }
+}
+println("${take(a)} ${take(1)}")
+`
+	prog, err := ant.Load("main.ant", ant.WithSource("main.ant", src), ant.WithPackage(p))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if diags := prog.Check(); len(diags) > 0 {
+		t.Fatal(diags)
+	}
+	var out strings.Builder
+	if err := prog.Run(context.Background(), ant.WithStdout(&out)); err != nil || out.String() != "5 1 true false Counter\ncounter int\n" {
+		t.Errorf("out %q, err %v", out.String(), err)
+	}
+
+	// is cannot test it, as it cannot test a host's opaque type.
+	bad := `import "example.com/count@1" { Counter }
+let c: Counter | int = Counter.new()
+println(c is Counter)
+`
+	prog, err = ant.Load("main.ant", ant.WithSource("main.ant", bad), ant.WithPackage(p))
+	if err != nil {
+		t.Fatal(err)
+	}
+	diags := prog.Check()
+	if len(diags) != 1 || !strings.Contains(diags[0].Message, "is cannot test Counter") {
+		t.Errorf("diags = %v", diags)
+	}
+}
+
 // TestBuiltinDeclarations refuses a package whose declaration file holds what a module could
 // not export, or does not fit the functions the host gave.
 func TestBuiltinDeclarations(t *testing.T) {
@@ -377,7 +442,6 @@ func TestBuiltinDeclarations(t *testing.T) {
 		funcs map[string]ant.HostFunc
 		want  string
 	}{
-		{"type Handle\n", nil, "type Handle has no body: a built-in package declares no opaque type"},
 		{"type Db.Row = { id: int }\n", nil, "type Db.Row: a built-in package declares its types unqualified"},
 		{"let Db.LIMIT: int\n", nil, "a built-in package declares no constant"},
 		{"func open(): void\n", nil, "the host has no function for open"},

@@ -54,7 +54,8 @@ type Runtime interface {
 	// "Cmd.Output". A record takes part in is and in field access only under the tag the
 	// program holds, so one made with value.NewTag is of no type the program knows. It is false
 	// for a name that is not a record type. In a function of a built-in package (Package), the
-	// name of a record type the package declares, as "Row", is that type.
+	// name of a record type the package declares, as "Row", is that type, and so is the name of
+	// an opaque type it declares, whose values the package makes as value.Opaque.
 	Tag(name string) (*value.Tag, bool)
 }
 
@@ -126,7 +127,8 @@ type Package struct {
 	//	func Db.query(db: Db, sql: string, limit: int = 100): Array[Row]
 	//
 	// A default of a field or of a parameter is evaluated by the program, as a module's is. The
-	// file declares no constant and no opaque type. ant check, ant doc and an editor read it.
+	// file declares no constant. A type without a body, as `type Conn`, is opaque: its values
+	// are value.Opaque, which only the package makes. ant check, ant doc and an editor read it.
 	Signatures string
 	// Funcs maps each function to its implementation, by the name it is declared under: Db.open
 	// for a function on a type, or the name alone. A function receives one argument for each

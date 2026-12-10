@@ -604,6 +604,8 @@ func (g *Goroutine) namespaceOf(recv value.Value) value.Value {
 		return prelude["Regex"]
 	case value.Time:
 		return named(x.TimeType())
+	case *value.Opaque:
+		return x.Tag // an opaque type of a built-in package, whose tag holds its functions
 	case value.Sync:
 		name := x.SyncName()
 		if ns := named(name); ns != nil {

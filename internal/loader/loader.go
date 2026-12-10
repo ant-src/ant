@@ -746,11 +746,8 @@ func (l *loader) builtin(t target) *Module {
 			}
 			d.Export = true
 		case *ast.TypeDecl:
-			switch {
-			case d.Owner != "":
+			if d.Owner != "" {
 				bad(d.Pos, "type %s.%s: a built-in package declares its types unqualified, as a module does", d.Owner, d.Name)
-			case d.Body == nil:
-				bad(d.Pos, "type %s has no body: a built-in package declares no opaque type", d.Name)
 			}
 			d.Export = true
 		case *ast.VarDecl:

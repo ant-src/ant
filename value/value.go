@@ -494,6 +494,20 @@ type Sync interface {
 	SyncName() string
 }
 
+// Opaque is a value of an opaque type that a built-in package declares (packages.md section 12),
+// as `type Db` in its declaration file: Data is the package's own Go value, and Tag is the tag of
+// the type, through which a call such as db.exec(...) finds the package's functions. It is a
+// resource, as a sync object is: compared by identity, rendered as the type's name, with no JSON
+// form, and `is` cannot test it. A package makes one with the tag Runtime.Tag returns for the
+// type's name.
+type Opaque struct {
+	Tag  *Tag
+	Data any
+}
+
+// SyncName returns the type's name.
+func (o *Opaque) SyncName() string { return o.Tag.Name }
+
 // Time is implemented by the time values of stdlib.md's Time namespace: immutable, compared by
 // value, rendered as their RFC 9557 string or, for a zone, its identifier. Two time values are
 // equal when they have the same type and the same key, which names the fields == compares.

@@ -65,11 +65,11 @@ func (in *Instance) Close() {
 }
 
 // Tag returns the tag of the record type a prelude name names, as the running program has it.
-// Inside a function of a built-in package, a name of a record type that the package declares is
-// that type, which is in no prelude.
+// Inside a function of a built-in package, a name of a record type or an opaque type that the
+// package declares is that type, which is in no prelude.
 func (g *Goroutine) Tag(name string) (*value.Tag, bool) {
 	if m := g.native; m != nil {
-		if tag := m.tags[name]; tag != nil && tag.Kind == value.RecordTag {
+		if tag := m.tags[name]; tag != nil && (tag.Kind == value.RecordTag || tag.Kind == value.SyncTag) {
 			return tag, true
 		}
 	}
