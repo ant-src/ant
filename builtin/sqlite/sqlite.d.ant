@@ -13,6 +13,8 @@ type Value = null | int | float64 | string | Bytes
 //
 // An array gives them in order, for ? and ?2. A map gives them by name, for :name, @name, and
 // $name, and so does a record, by its fields. A bool is written as 0 or 1.
+//
+// An array or a map of another element type is converted where it is passed: ids.map({ x }).
 type Params = Array[Value | bool] | Map[string, Value | bool] | {}
 
 // Changes is what a call of Db.exec changed: the rows it inserted, updated, or deleted, and the
@@ -44,10 +46,12 @@ func Db.exec(db: Db, sql: string, params: Params = [], ctx: Context | null = nul
 func Db.query[T](db: Db, t: Reflect.Type[T], sql: string, params: Params = [], ctx: Context | null = null): Result[Array[T], Error]
 
 // Db.get is Db.query for the first row only: null when the statement returns no row.
+//
+// A statement that changes data with returning makes every change before the first row.
 func Db.get[T](db: Db, t: Reflect.Type[T], sql: string, params: Params = [], ctx: Context | null = null): Result[T | null, Error]
 
 // Db.rows is Db.query one row at a time: the statement runs as the loop turns, so the rows are
-// never all in memory.
+// never all in memory. Each loop over the sequence runs the statement again.
 //
 // A failure is the last element of the sequence.
 func Db.rows[T](db: Db, t: Reflect.Type[T], sql: string, params: Params = [], ctx: Context | null = null): Seq[Result[T, Error]]
@@ -55,5 +59,6 @@ func Db.rows[T](db: Db, t: Reflect.Type[T], sql: string, params: Params = [], ct
 // Db.transaction calls f inside a transaction, which is committed when f returns Ok and rolled
 // back when f returns Err or panics.
 //
-// Inside f, a transaction on the same Db is a savepoint: its Err undoes only what it did.
+// Inside f, a transaction on the same Db is a savepoint: its Err undoes only what it did. A call
+// inside f with no ctx takes the transaction's.
 func Db.transaction(db: Db, f: func(): Result[void, Error], ctx: Context | null = null): Result[void, Error]
