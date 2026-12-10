@@ -54,6 +54,10 @@ func fn(who string, body func(g *interp.Goroutine, who string, args []value.Valu
 	}
 }
 
+// maxExprDepth is the deepest expression SQLite parses: below the depth at which the library
+// panics, about 330 for (((1 + 1) + 1) ...).
+const maxExprDepth = 250
+
 // cacheSize is how many prepared statements a connection keeps, by their SQL.
 const cacheSize = 64
 
@@ -373,6 +377,12 @@ func open(g *interp.Goroutine, who string, a []value.Value) value.Value {
 		conn, err = sqlite3.OpenFlags(name, flags)
 		if err == nil {
 			err = conn.BusyTimeout(busy)
+		}
+		if err == nil {
+			// The library's SQLite runs out of stack on an expression nested about 330 levels
+			// deep and panics, which closes the connection. SQLite's own limit, 1000, is above
+			// that; below it, such SQL is an error of the statement.
+			conn.Limit(sqlite3.LIMIT_EXPR_DEPTH, maxExprDepth)
 		}
 		return err
 	}()

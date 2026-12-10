@@ -396,16 +396,35 @@ Err{ error: Error{ message: "database is locked", kind: null } }
 	}
 }
 
-// TestBroken closes a connection whose library panicked, here on deeply nested SQL.
+// TestDeep refuses SQL nested deeper than the library's stack allows, as an error of the
+// statement, and keeps the connection.
+func TestDeep(t *testing.T) {
+	got := run(t, t.TempDir(), `for n in [249, 400, 999, 1000] {
+  var sql = "1"
+  for i in Iter.range(0, n) { sql = "(${sql} + 1)" }
+  println(db.get(type(int), "select ${sql}"))
+}
+println(db.get(type(int), "select 1"))
+`)
+	want := `Ok{ value: 250 }
+Err{ error: Error{ message: "SQL logic error: Expression tree is too large (maximum depth 250)", kind: null } }
+Err{ error: Error{ message: "SQL logic error: Expression tree is too large (maximum depth 250)", kind: null } }
+Err{ error: Error{ message: "SQL logic error: Expression tree is too large (maximum depth 250)", kind: null } }
+Ok{ value: 1 }
+`
+	if got != want {
+		t.Errorf("got\n%s\nwant\n%s", got, want)
+	}
+}
+
+// TestBroken closes a connection whose library panicked, here out of memory.
 func TestBroken(t *testing.T) {
-	got := run(t, t.TempDir(), `var sql = "1"
-for i in Iter.range(0, 400) { sql = "(${sql} + 1)" }
-let r = db.get(type(int), "select ${sql}")
-println(r is Err && r.error.message.startsWith("the connection failed and is closed: "))
+	got := run(t, t.TempDir(), `let r = db.get(type(Bytes), "select zeroblob(300000000)")
+println(r)
 println(db.get(type(int), "select 1"))
 println(db.close())
 `)
-	want := "true\nErr{ error: Error{ message: \"database is closed\", kind: null } }\nOk{ value: void }\n"
+	want := "Err{ error: Error{ message: \"the connection failed and is closed: sqlite3: out of memory\", kind: null } }\nErr{ error: Error{ message: \"database is closed\", kind: null } }\nOk{ value: void }\n"
 	if got != want {
 		t.Errorf("got\n%s\nwant\n%s", got, want)
 	}
