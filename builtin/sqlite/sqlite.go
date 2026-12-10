@@ -532,7 +532,25 @@ func (d *db) statement(who, sql string, params value.Value, form *row) (*sqlite3
 		d.keep(sql, s)
 		return nil, layout{}, err
 	}
+	l.prepared = s.Status(sqlite3.STMTSTATUS_REPREPARE, false)
 	return s, l, nil
+}
+
+// step steps s to its next row, and when SQLite prepared it again on the way, after a change of
+// the schema, matches its columns to the form again: a select * may have other columns now.
+func (l *layout) step(s *sqlite3.Stmt, form *row) (bool, error) {
+	if !s.Step() {
+		return false, s.Err()
+	}
+	if n := s.Status(sqlite3.STMTSTATUS_REPREPARE, false); n != l.prepared {
+		fresh, err := form.layoutOf(s)
+		if err != nil {
+			return false, err
+		}
+		*l = fresh
+		l.prepared = n
+	}
+	return true, nil
 }
 
 // pending is a row read before the program's defaults fill it: a value, or a record's fields.
@@ -568,8 +586,8 @@ func collect(g *interp.Goroutine, who string, a []value.Value, limit int) ([]pen
 		}
 		defer d.keep(sql, s)
 		for n := 1; limit < 0 || n <= limit; n++ {
-			if !s.Step() {
-				return s.Err()
+			if more, err := l.step(s, form); !more {
+				return err
 			}
 			v, vals, err := form.read(s, l, n)
 			if err != nil {
@@ -648,10 +666,9 @@ func rows(g *interp.Goroutine, who string, a []value.Value) value.Value {
 			var p pending
 			more := false
 			err := d.guard(ctx, func() (err error) {
-				if !s.Step() {
-					return s.Err()
+				if more, err = l.step(s, form); !more {
+					return err
 				}
-				more = true
 				p.v, p.vals, err = form.read(s, l, n)
 				return err
 			})

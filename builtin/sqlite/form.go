@@ -459,8 +459,9 @@ func fitInt(n int64, k value.Kind) (value.Value, bool) {
 // layout is how the columns of a statement fill a row of a form: for a record, the column of
 // each field, -1 for none; for a map, the names of the columns.
 type layout struct {
-	cols  []int
-	names []string
+	cols     []int
+	names    []string
+	prepared int // how often SQLite had prepared the statement when the columns were matched
 }
 
 // layoutOf matches the columns of a prepared statement to the form, before any row is read.

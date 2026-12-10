@@ -127,6 +127,18 @@ func TestRows(t *testing.T) {
 		{"generic record", "type Pair[T] = { a: T, b: T }\n" + `println(db.get(type(Pair[int]), "select 1 as a, 2 as b"))`, `Ok{ value: Pair{ a: 1, b: 2 } }`},
 		{"later row misfits", `println(db.query(type(int), "select 1 union all select 'x'"))`, `Err{ error: Error{ message: "row 2, column 1: want int, got TEXT \"x\"", kind: null } }`},
 		{"get no row", `println(db.get(type(int), "select i from v where 0"))`, "Ok{ value: null }"},
+		{"schema changed", "type R = { a: string, b: string }\n" + `try db.exec("create table t (id integer primary key, a text, b text)")
+try db.exec("insert into t (a, b) values ('A', 'B')")
+println(db.get(type(R), "select * from t"))
+try db.exec("alter table t drop column a")
+try db.exec("alter table t add column a text default 'new'")
+println(db.get(type(R), "select * from t"))
+try db.exec("alter table t drop column b")
+println(db.get(type(R), "select * from t"))
+println(db.get(type(Map[string, Value]), "select * from t"))`, `Ok{ value: R{ a: "A", b: "B" } }
+Ok{ value: R{ a: "new", b: "B" } }
+Err{ error: Error{ message: "no column for the field b of R", kind: null } }
+Ok{ value: Map{ "id": 1, "a": "new" } }`},
 		{"returning", `try db.exec("create table k (id integer primary key, s text)")
 println(db.get(type(int), "insert into k (s) values ('a') returning id"))
 println(db.query(type(int), "insert into k (s) values ('b'), ('c') returning id"))`, "Ok{ value: 1 }\nOk{ value: [2, 3] }"},
