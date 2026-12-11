@@ -22,10 +22,13 @@ by calling a handler, a function from an [Http.Request](types/Request.md) to an
   context.
 - No redirect is followed. A 3xx comes back as it is, with its `Location` header.
 - A body is read whole, by the client and by the server, and is held once, as received, in `bytes`.
-  [Http.text](text.md) decodes it.
+  [Http.text](text.md) decodes it. The server reads at most `maxBody` bytes of a request, 1 MiB
+  unless given, and answers a longer one with status 413.
 - Headers hold one string per name, and a repeated header is joined with `, `. Two names that differ
   only in case name one header: the client is `Err` on them, and a reply with them panics in the
   handler's goroutine.
+- `Set-Cookie` is the one header that is not joined: each cookie is a string of `cookies`, in a
+  response and in a reply.
 - A client call without `timeout` or `ctx` has no deadline and waits as long as the server takes.
   [Http.serve](serve.md) runs until its `ctx` is done, so run it on a goroutine to talk to it from
   the same program.
@@ -282,15 +285,16 @@ Err{ error: Error{ message: "timeout", kind: null } }
 ### Server
 
 - [Http.serve](serve.md): answer every request on a listener with a handler, each on a goroutine of
-  its own
+  its own, with limits on the size of a body and on a slow client
 
 ### Types
 
-- [Http.Response](types/Response.md): what the client gets back: status, headers, and the body
+- [Http.Response](types/Response.md): what the client gets back: status, headers, the body, and
+  cookies
 - [Http.Request](types/Request.md): what a handler gets: method, path, query, headers, body, and the
   client's address
-- [Http.Reply](types/Reply.md): what a handler returns: status, headers, and a body of text or
-  `Bytes`
+- [Http.Reply](types/Reply.md): what a handler returns: status, headers, a body of text or `Bytes`,
+  and cookies
 
 ## Applications
 

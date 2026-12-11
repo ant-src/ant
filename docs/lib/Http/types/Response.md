@@ -4,13 +4,16 @@
 # Http.Response
 
 ```ant signature
-type Http.Response = { status: int, headers: Map[string, string], bytes: Bytes }
+type Http.Response = { status: int, headers: Map[string, string], bytes: Bytes, cookies: Array[string] = [] }
 ```
 
 Http.Response is the response to a client request. Its body is held once, as received, in bytes;
 [`Http.text`](../text.md) decodes it. The headers hold one string per name, a repeated header joined
 with ", ", in order of name, each name in canonical form, as Go's CanonicalHeaderKey gives it:
 "content-type" is read as headers\["Content-Type"\].
+
+cookies holds the value of each Set-Cookie line, in the order received, since two cookies joined
+with ", " could not be told apart again. headers has no Set-Cookie.
 
 <!-- end generated -->
 
@@ -22,6 +25,8 @@ with ", ", in order of name, each name in canonical form, as Go's CanonicalHeade
 - The whole body is read before the call returns.
 - `headers` is in order of name, and each name is in canonical form, as Go's `CanonicalHeaderKey`
   gives it: a header sent as `content-type` is read as `headers["Content-Type"]`.
+- `cookies` holds the value of each `Set-Cookie` header, one string each, in the order received.
+  `headers` has no `Set-Cookie`.
 - The body is held once, in `bytes`. [Http.text](../text.md) decodes it on every call, so a program
   that needs the text twice binds it once.
 
@@ -308,6 +313,30 @@ println(res.headers["Vary"])
 
 ```text
 Accept, Cookie
+```
+
+`Set-Cookie` is the one header that is not joined. A cookie's `Expires` date has a comma of its own,
+so two cookies in one string could not be told apart. Each is a string of `cookies`, and `headers`
+has no `Set-Cookie`:
+
+```ant
+func handle(req: Http.Request): Http.Reply {
+  let cookies = ["sid=abc123; Path=/; HttpOnly", "seen=1; Expires=Wed, 21 Oct 2026 07:28:00 GMT"]
+  Http.Reply{ status: 200, headers: Map{}, body: "", cookies }
+}
+
+let server = try Net.listen("127.0.0.1:0")
+go { _ = Http.serve(server, handle) }
+
+let res = try Http.get("http://${Net.address(server)}/")
+for cookie in res.cookies { println(cookie) }
+println(res.headers["Set-Cookie"])
+```
+
+```text
+sid=abc123; Path=/; HttpOnly
+seen=1; Expires=Wed, 21 Oct 2026 07:28:00 GMT
+null
 ```
 
 `Http.Response` is a record type, so a literal builds one, for example to test a function that takes

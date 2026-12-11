@@ -67,8 +67,8 @@ whatever case the server sent.
 - [Http.get](../Http/get.md): a GET request, and the whole response
 - [Http.post](../Http/post.md): a POST request with a body
 - [Http.request](../Http/request.md): a request with any method, body, and headers
-- [Http.Response](../Http/types/Response.md): what the client gets back: status, headers, and the
-  body as `bytes`
+- [Http.Response](../Http/types/Response.md): what the client gets back: status, headers, the body
+  as `bytes`, and cookies
 
 ### Serving HTTP
 
@@ -76,8 +76,8 @@ whatever case the server sent.
   goroutine of its own
 - [Http.Request](../Http/types/Request.md): what a handler gets: method, path, query, headers, body,
   and the client's address
-- [Http.Reply](../Http/types/Reply.md): what a handler returns: status, headers, and a body of text
-  or `Bytes`
+- [Http.Reply](../Http/types/Reply.md): what a handler returns: status, headers, a body of text or
+  `Bytes`, and cookies
 - [Json.encode](../Json/encode.md): the JSON text of a typed value, for a reply body
 
 ### Reading a body
@@ -127,6 +127,8 @@ whatever case the server sent.
 - [Context](../Context/index.md): a deadline or a cancel shared by several calls
 - [Os.interrupt](../Os/interrupt.md): a context done on Ctrl-C, to stop a server that runs on the
   main path
+- `maxBody:` and the timeouts of [Http.serve](../Http/serve.md): limits on how much one client may
+  send, and on how slowly it may send a request or take a reply
 
 ## See also
 

@@ -82,6 +82,16 @@ func (l *Listener) markClosed() {
 	l.closed = true
 }
 
+// close is Net.close: it stops the listener, once.
+func (l *Listener) close() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if !l.closed {
+		l.closed = true
+		l.l.Close()
+	}
+}
+
 // SyncName names the listener for rendering.
 func (l *Listener) SyncName() string { return "Net.Listener" }
 
@@ -156,13 +166,7 @@ func init() {
 				return value.Ok(connHandle(c))
 			}),
 			fn("Net.close", "l", func(g *interp.Goroutine, who string, a []value.Value) value.Value {
-				l := listenerArg(g, who, a[0])
-				l.mu.Lock()
-				defer l.mu.Unlock()
-				if !l.closed {
-					l.closed = true
-					l.l.Close()
-				}
+				listenerArg(g, who, a[0]).close()
 				return value.Void
 			}),
 			fn("Net.dial", "addr, ctx?", func(g *interp.Goroutine, who string, a []value.Value) value.Value {

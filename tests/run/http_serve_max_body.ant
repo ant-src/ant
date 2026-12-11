@@ -1,0 +1,70 @@
+// spec: stdlib Http; stdlib Net
+// maxBody is the most bytes of a request's body that Http.serve reads. A body of that length
+// reaches the handler; a longer one gets 413 with an empty body and no call of the handler, also
+// when only its Content-Length says so and none of it was sent, and when it comes in chunks with
+// no length. The connection is closed after a 413. A maxBody of 0 takes no body at all, and a
+// negative one is Err, with the listener closed as after any return.
+let calls: Atomic[int] = Atomic.new(0)
+
+func handle(req: Http.Request): Http.Reply {
+  calls.add(1)
+  Http.Reply{ status: 200, headers: Map{}, body: "${req.method} ${len(req.bytes)}" }
+}
+
+// reply sends raw on a new connection and gives the status line of the answer, and whether the
+// server then closed the connection.
+func reply(addr: string, raw: string): string {
+  let conn = Net.dial(addr).unwrap()
+  defer { conn.close() }
+  conn.writeText(raw).unwrap()
+  let line = conn.readLine(Context.new(5s))
+  if line is Err { return "no reply: ${line.error.message}" }
+  let closed = if conn.readAll(Context.new(5s)).isOk() { "closed" } else { "open" }
+  "${line.value ?? "nothing"}, ${closed}"
+}
+
+let l = Net.listen("127.0.0.1:0").unwrap()
+let addr = Net.address(l)
+let stop = Context.new()
+let served: Channel[Result[void, Error]] = Channel.new(1)
+go { served.send(Http.serve(l, handle, stop, maxBody: 8)) }
+
+let fits = Http.post("http://${addr}/", "12345678", timeout: 5s).unwrap()
+println("${fits.status} ${fits.text()}")
+let over = Http.post("http://${addr}/", "123456789", timeout: 5s).unwrap()
+println("${over.status} [${over.text()}] ${over.headers["Content-Length"]}")
+println(calls.load())
+println(reply(addr, "POST / HTTP/1.1\r\nHost: x\r\nContent-Length: 1000000000\r\n\r\n"))
+println(reply(addr, "POST / HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n9\r\n123456789\r\n0\r\n\r\n"))
+println(reply(addr, "POST / HTTP/1.1\r\nHost: x\r\nConnection: close\r\nTransfer-Encoding: chunked\r\n\r\n8\r\n12345678\r\n0\r\n\r\n"))
+println(calls.load())
+stop.cancel()
+println(served.receive())
+
+let none = Net.listen("127.0.0.1:0").unwrap()
+let noneStop = Context.new()
+go { served.send(Http.serve(none, handle, noneStop, maxBody: 0)) }
+let bare = Http.get("http://${Net.address(none)}/", timeout: 5s).unwrap()
+println("${bare.status} ${bare.text()}")
+println(Http.post("http://${Net.address(none)}/", "x", timeout: 5s).unwrap().status)
+noneStop.cancel()
+println(served.receive())
+
+let bad = Net.listen("127.0.0.1:0").unwrap()
+println(Http.serve(bad, handle, maxBody: -1))
+println(Net.accept(bad))
+
+// expect
+// out: 200 POST 8
+// out: 413 [] 0
+// out: 1
+// out: HTTP/1.1 413 Request Entity Too Large, closed
+// out: HTTP/1.1 413 Request Entity Too Large, closed
+// out: HTTP/1.1 200 OK, closed
+// out: 2
+// out: Ok{ value: void }
+// out: 200 GET 0
+// out: 413
+// out: Ok{ value: void }
+// out: Err{ error: Error{ message: "maxBody: the limit is negative", kind: null } }
+// out: Err{ error: Error{ message: "the listener is closed", kind: null } }

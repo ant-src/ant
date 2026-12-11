@@ -1,0 +1,59 @@
+// spec: stdlib Http; 4 Field defaults
+// A reply's cookies go out as one Set-Cookie line each, in order, after a Set-Cookie that its
+// headers give. A response holds the lines in cookies, one string each as received, a comma in
+// an Expires date and all, and has no Set-Cookie in its headers. cookies is an empty array in a
+// reply or a response that has none, and a literal may leave it out. What a client sends back is
+// one Cookie header of the request.
+func handle(req: Http.Request): Http.Reply {
+  if req.path == "/none" { return Http.Reply{ status: 200, headers: Map{}, body: req.headers["Cookie"] ?? "-" } }
+  if req.path == "/header" { return Http.Reply{ status: 200, headers: Map{ "Set-Cookie": "h=0" }, body: "" } }
+  Http.Reply{
+    status: 200,
+    headers: Map{ "Set-Cookie": "h=0", "X-A": "1" },
+    body: "",
+    cookies: ["sid=abc; Path=/; HttpOnly", "seen=1; Expires=Wed, 21 Oct 2026 07:28:00 GMT"],
+  }
+}
+
+let l = Net.listen("127.0.0.1:0").unwrap()
+let url = "http://${Net.address(l)}"
+let stop = Context.new()
+let served: Channel[Result[void, Error]] = Channel.new(1)
+go { served.send(Http.serve(l, handle, stop)) }
+
+let r = Http.get(url + "/", timeout: 5s).unwrap()
+for cookie in r.cookies { println(cookie) }
+println(r.headers.keys())
+println(r.headers["Set-Cookie"])
+println(Http.get(url + "/header", timeout: 5s).unwrap().cookies)
+let none = Http.get(url + "/none", headers: Map{ "Cookie": "sid=abc; seen=1" }, timeout: 5s).unwrap()
+println("${none.cookies} ${none.text()}")
+
+// on the wire each cookie is a line of its own
+let conn = Net.dial(Net.address(l)).unwrap()
+conn.writeText("GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n").unwrap()
+for line in conn.readAll(Context.new(5s)).unwrap().split("\r\n") {
+  if line.startsWith("Set-Cookie") { println(line) }
+}
+conn.close()
+stop.cancel()
+println(served.receive())
+
+println(Http.Reply{ status: 204, headers: Map{}, body: "" })
+let made = Http.Response{ status: 200, headers: Map{}, bytes: Bytes.new() }
+println(made.cookies)
+
+// expect
+// out: h=0
+// out: sid=abc; Path=/; HttpOnly
+// out: seen=1; Expires=Wed, 21 Oct 2026 07:28:00 GMT
+// out: ["Content-Length", "Date", "X-A"]
+// out: null
+// out: ["h=0"]
+// out: [] sid=abc; seen=1
+// out: Set-Cookie: h=0
+// out: Set-Cookie: sid=abc; Path=/; HttpOnly
+// out: Set-Cookie: seen=1; Expires=Wed, 21 Oct 2026 07:28:00 GMT
+// out: Ok{ value: void }
+// out: Http.Reply{ status: 204, headers: Map{}, body: "", cookies: [] }
+// out: []

@@ -8,6 +8,7 @@ import (
 	"maps"
 	"net"
 	"net/http"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -18,13 +19,22 @@ import (
 	"ant-lang.org/value"
 )
 
-// ResponseTag is Http.Response: { status: int, headers: Map[string, string], bytes: Bytes }, the
-// body held once, as received; Http.text decodes it.
-var ResponseTag = value.NewTag("Http.Response", value.RecordTag, []string{"status", "headers", "bytes"})
+// ResponseTag is Http.Response: { status: int, headers: Map[string, string], bytes: Bytes,
+// cookies: Array[string] }, the body held once, as received; Http.text decodes it. cookies are
+// the Set-Cookie lines, which headers leave out.
+var ResponseTag = value.NewTag("Http.Response", value.RecordTag, []string{"status", "headers", "bytes", "cookies"})
 
 // ReplyTag is Http.Reply: what a handler of Http.serve returns, with a body that is a string or
-// Bytes.
-var ReplyTag = value.NewTag("Http.Reply", value.RecordTag, []string{"status", "headers", "body"})
+// Bytes, and a Set-Cookie line per string of cookies.
+var ReplyTag = value.NewTag("Http.Reply", value.RecordTag, []string{"status", "headers", "body", "cookies"})
+
+// noCookies is the default of cookies in both records, as the prelude declares it.
+func noCookies() value.Value { return value.NewArray([]value.Value{}) }
+
+func init() {
+	ResponseTag.Defaults = interp.NativeDefaults{nil, nil, nil, noCookies}
+	ReplyTag.Defaults = interp.NativeDefaults{nil, nil, nil, noCookies}
+}
 
 // timeout converts an optional Time.Duration to a Go duration by goDuration's rules; zero means
 // no deadline, and an invalid duration is the Err of the request.
@@ -177,8 +187,14 @@ func request(g *interp.Goroutine, who, method, url, body string, hdrs, limit, c 
 		}
 		return fail(err)
 	}
+	// Set-Cookie is the one header whose lines do not join, so they are kept apart, as received.
+	cookies := []value.Value{}
+	for _, c := range resp.Header.Values("Set-Cookie") {
+		cookies = append(cookies, value.Text(c))
+	}
+	resp.Header.Del("Set-Cookie")
 	out := sortedHeaders(value.NewMap(), resp.Header)
-	return value.Ok(value.NewRecord(ResponseTag, []value.Value{int64(resp.StatusCode), out, bytesValue(data)}))
+	return value.Ok(value.NewRecord(ResponseTag, []value.Value{int64(resp.StatusCode), out, bytesValue(data), value.NewArray(cookies)}))
 }
 
 // optionalBody is a body of Http.request, a string or Bytes, or none.
@@ -193,18 +209,86 @@ func optionalBody(g *interp.Goroutine, who string, v value.Value) string {
 // received; Http.text decodes it.
 var RequestTag = value.NewTag("Http.Request", value.RecordTag, []string{"method", "path", "query", "headers", "bytes", "remote"})
 
+// The limits of Http.serve when a call gives none, as the prelude declares them, and the time a
+// client has for its headers, which no argument changes.
+const (
+	defaultMaxBody      = 1 << 20
+	defaultReadTimeout  = time.Minute
+	defaultWriteTimeout = time.Minute
+	defaultIdleTimeout  = 2 * time.Minute
+	headerTimeout       = 10 * time.Second
+)
+
+// limits are what Http.serve lets one client cost it: the most bytes of a request body, and
+// the time to send a request, to take a reply, and to wait between requests, zero for no bound.
+type limits struct {
+	maxBody           int64
+	read, write, idle time.Duration
+}
+
+// serveTimeout reads one of Http.serve's timeouts: def when the argument is omitted, zero when
+// it is null, which sets no bound, and otherwise the duration by goDuration's rules, in an error
+// that names the argument.
+func serveTimeout(g *interp.Goroutine, who, name string, v value.Value, def time.Duration) (time.Duration, error) {
+	if v == nil {
+		return def, nil
+	}
+	if v == value.Null {
+		return 0, nil
+	}
+	d, err := goDuration(durationArg(g, who, v))
+	if err != nil {
+		return 0, fmt.Errorf("%s: %w", name, err)
+	}
+	return d, nil
+}
+
+// serveLimits reads maxBody, readTimeout, writeTimeout and idleTimeout, the last four arguments
+// of Http.serve.
+func serveLimits(g *interp.Goroutine, who string, a []value.Value) (lim limits, err error) {
+	lim.maxBody = defaultMaxBody
+	if a[0] != nil {
+		if lim.maxBody = intArg(g, who, a[0]); lim.maxBody < 0 {
+			return lim, errors.New("maxBody: the limit is negative")
+		}
+	}
+	if lim.read, err = serveTimeout(g, who, "readTimeout", a[1], defaultReadTimeout); err != nil {
+		return lim, err
+	}
+	if lim.write, err = serveTimeout(g, who, "writeTimeout", a[2], defaultWriteTimeout); err != nil {
+		return lim, err
+	}
+	lim.idle, err = serveTimeout(g, who, "idleTimeout", a[3], defaultIdleTimeout)
+	return lim, err
+}
+
 // serve is Http.serve: an http.Server on the listener until ctx is done, then a shutdown that
 // waits up to five seconds for the requests in flight. Each request's handler runs on an Ant
 // goroutine of its own; a panic there is reported as any goroutine's is and answered with 500.
+// The server's own timeouts cover the request and the wait for the next one; serveRequest
+// bounds the body's size and the sending of the reply.
 func serve(g *interp.Goroutine, who string, a []value.Value) value.Value {
 	l := listenerArg(g, who, a[0])
 	handler := funcArg(g, who, a[1])
 	ctx := waitContext(g, who, a[2])
+	lim, err := serveLimits(g, who, a[3:])
+	if err != nil {
+		l.close() // the listener is closed once serve returns, whatever it returns
+		return errResult(err)
+	}
 	srv := &http.Server{
-		ReadHeaderTimeout: 10 * time.Second,
+		ReadHeaderTimeout: headerTimeout,
+		ReadTimeout:       lim.read,
+		IdleTimeout:       lim.idle,
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			serveRequest(g, handler, w, r)
+			serveRequest(g, handler, lim, w, r)
 		}),
+	}
+	if lim.read > 0 && lim.read < headerTimeout {
+		srv.ReadHeaderTimeout = lim.read
+	}
+	if lim.idle == 0 {
+		srv.IdleTimeout = -1 // no bound; zero would have Go wait for ReadTimeout
 	}
 	done := make(chan error, 1)
 	go func() { done <- srv.Serve(newServeListener(l, g.Context().Done())) }()
@@ -231,11 +315,50 @@ func serve(g *interp.Goroutine, who string, a []value.Value) value.Value {
 }
 
 // serveRequest answers one request: the Http.Request record goes to the handler on a new Ant
-// goroutine, and its Http.Reply is written back, or 500 when the handler panicked.
-func serveRequest(g *interp.Goroutine, handler value.Value, w http.ResponseWriter, r *http.Request) {
-	body, err := io.ReadAll(r.Body)
+// goroutine, and its Http.Reply is written back, or 500 when the handler panicked. A body above
+// lim.maxBody is answered with 413 and one that is late with 408, without the handler.
+func serveRequest(g *interp.Goroutine, handler value.Value, lim limits, w http.ResponseWriter, r *http.Request) {
+	rc := http.NewResponseController(w)
+	// send writes a whole reply under the write timeout, which so counts from here, after the
+	// handler, and not from the request as the server's WriteTimeout would. The deadline is
+	// lifted once the reply is flushed, so it does not outlive the reply on a connection that
+	// is kept alive.
+	send := func(status int, body string) {
+		if lim.write > 0 {
+			rc.SetWriteDeadline(time.Now().Add(lim.write))
+			defer rc.SetWriteDeadline(time.Time{})
+		}
+		w.Header().Set("Content-Length", strconv.Itoa(len(body)))
+		w.WriteHeader(status)
+		io.WriteString(w, body)
+		rc.Flush()
+	}
+	// refuse answers a request whose body was not read to its end with an empty reply, and has
+	// the connection closed after it, since what is left on it is no next request.
+	refuse := func(status int) {
+		w.Header().Set("Connection", "close")
+		send(status, "")
+	}
+	if r.ContentLength > lim.maxBody {
+		refuse(http.StatusRequestEntityTooLarge) // before any of the body is read
+		return
+	}
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, lim.maxBody))
+	if lim.read > 0 {
+		// The request is in, so its deadline, which the server set, does not run on into the
+		// handler's time.
+		rc.SetReadDeadline(time.Time{})
+	}
 	if err != nil {
-		w.WriteHeader(http.StatusBadRequest)
+		var tooLarge *http.MaxBytesError
+		switch {
+		case errors.As(err, &tooLarge):
+			refuse(http.StatusRequestEntityTooLarge)
+		case errors.Is(err, os.ErrDeadlineExceeded):
+			refuse(http.StatusRequestTimeout)
+		default:
+			refuse(http.StatusBadRequest)
+		}
 		return
 	}
 	headers := value.NewMap()
@@ -243,8 +366,9 @@ func serveRequest(g *interp.Goroutine, handler value.Value, w http.ResponseWrite
 	sortedHeaders(headers, r.Header)
 	req := value.NewRecord(RequestTag, []value.Value{value.Text(r.Method), value.Text(r.URL.Path), value.Text(r.URL.RawQuery), headers, bytesValue(body), r.RemoteAddr})
 	type reply struct {
-		resp *value.Record
-		body string // the Reply's body, a string or Bytes, as the bytes to send
+		resp    *value.Record
+		body    string   // the Reply's body, a string or Bytes, as the bytes to send
+		cookies []string // the Reply's cookies, a Set-Cookie line each
 	}
 	result := make(chan reply, 1)
 	g.Spawn(func(ng *interp.Goroutine) {
@@ -272,12 +396,18 @@ func serveRequest(g *interp.Goroutine, handler value.Value, w http.ResponseWrite
 				}
 			}
 		}
+		var cookies []string
+		if list, ok := resp.Field("cookies"); ok {
+			for _, c := range arrayArg(ng, "Http.serve", list).Values() {
+				cookies = append(cookies, stringArg(ng, "Http.serve", c))
+			}
+		}
 		body, _ := resp.Field("body")
-		result <- reply{resp, textOrBytes(ng, "Http.serve", body)}
+		result <- reply{resp, textOrBytes(ng, "Http.serve", body), cookies}
 	})
 	answer, ok := <-result
 	if !ok {
-		w.WriteHeader(http.StatusInternalServerError)
+		send(http.StatusInternalServerError, "")
 		return
 	}
 	status, _ := answer.resp.Field("status")
@@ -291,12 +421,13 @@ func serveRequest(g *interp.Goroutine, handler value.Value, w http.ResponseWrite
 			}
 		}
 	}
+	for _, c := range answer.cookies {
+		w.Header().Add("Set-Cookie", c)
+	}
 	if _, set := w.Header()["Content-Type"]; !set {
 		w.Header()["Content-Type"] = nil // sent as given: no type sniffed from the body
 	}
-	w.Header().Set("Content-Length", strconv.Itoa(len(answer.body)))
-	w.WriteHeader(int(status.(int64)))
-	io.WriteString(w, answer.body)
+	send(int(status.(int64)), answer.body)
 }
 
 func init() {
@@ -324,7 +455,7 @@ func init() {
 				g.Panic("%s needs an Http.Response or an Http.Request, got %s", who, value.Describe(a[0]))
 				return nil
 			}),
-			fn("Http.serve", "l, handler, ctx?", serve),
+			fn("Http.serve", "l, handler, ctx?, maxBody?, readTimeout?, writeTimeout?, idleTimeout?", serve),
 		)
 	})
 }

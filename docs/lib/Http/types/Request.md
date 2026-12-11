@@ -23,6 +23,10 @@ string per name, Host first and the rest in order of name, each name in canonica
   sent as `x-request-id` is read as `headers["X-Request-Id"]`.
 - The body is read whole and held once, as received, in `bytes`. [Http.text](../text.md) decodes it,
   with U+FFFD for bytes that are not UTF-8.
+- `bytes` is never longer than the `maxBody` of [Http.serve](../serve.md), 1 MiB unless given: a
+  longer body gets status 413 and reaches no handler.
+- A client's cookies arrive in one header, `headers["Cookie"]`, as `name=value` pairs joined with
+  `; `.
 
 ## Basic examples
 
@@ -260,7 +264,7 @@ println(handle(Http.Request{ ...req, path: "/admin" }).status)
 ```
 
 ```text
-Http.Reply{ status: 200, headers: Map{}, body: "ok" }
+Http.Reply{ status: 200, headers: Map{}, body: "ok", cookies: [] }
 404
 ```
 

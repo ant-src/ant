@@ -1,0 +1,88 @@
+// spec: stdlib Http; stdlib Net
+// The timeouts of Http.serve bound what the client paces. Past readTimeout a body that has not
+// arrived gets 408 and headers that have not get no reply, and either connection is closed. Past
+// idleTimeout a connection kept alive is closed. Past writeTimeout a reply that the client does
+// not read is cut short. None of them counts the handler's time, so a handler slower than all
+// three still answers. null sets no bound. A timeout that is not positive, or one with months, is
+// Err before anything is served, with the argument's name.
+let size = 32 * 1024 * 1024
+
+func handle(req: Http.Request): Http.Reply {
+  if req.path == "/slow" { Time.sleep(900ms) }
+  if req.path == "/big" { return Http.Reply{ status: 200, headers: Map{}, body: Bytes.new(size) } }
+  Http.Reply{ status: 200, headers: Map{}, body: "ok" }
+}
+
+// reply sends raw on a new connection and gives the status line of the answer, or what came
+// in its place within wait.
+func reply(addr: string, raw: string, wait: Time.Duration = 5s): string {
+  let conn = Net.dial(addr).unwrap()
+  defer { conn.close() }
+  conn.writeText(raw).unwrap()
+  let line = conn.readLine(Context.new(wait))
+  if line is Err { return "no reply: ${line.error.message}" }
+  line.value ?? "closed"
+}
+
+let l = Net.listen("127.0.0.1:0").unwrap()
+let addr = Net.address(l)
+let stop = Context.new()
+let served: Channel[Result[void, Error]] = Channel.new(1)
+go { served.send(Http.serve(l, handle, stop, readTimeout: 400ms, writeTimeout: 400ms, idleTimeout: 400ms)) }
+
+println(reply(addr, "POST / HTTP/1.1\r\nHost: x\r\nContent-Length: 10\r\n\r\nabc"))
+println(reply(addr, "GET / HTTP/1.1\r\nHost:"))
+let slow = Http.get("http://${addr}/slow", timeout: 5s).unwrap()
+println("${slow.status} ${slow.text()}")
+
+// kept alive, then idle: the server closes, so the rest of the connection has an end
+let idle = Net.dial(addr).unwrap()
+idle.writeText("GET / HTTP/1.1\r\nHost: x\r\n\r\n").unwrap()
+println(idle.readLine(Context.new(5s)))
+println(idle.readAll(Context.new(5s)).isOk())
+idle.close()
+
+// a client that asks for a large reply and does not read it
+let lazy = Net.dial(addr).unwrap()
+lazy.writeText("GET /big HTTP/1.1\r\nHost: x\r\n\r\n").unwrap()
+println(lazy.readLine(Context.new(5s)))
+Time.sleep(1s)
+var got = 0
+while true {
+  let chunk = lazy.readChunk(65536, Context.new(5s)).unwrap()
+  if chunk == null { break }
+  got += len(chunk)
+}
+println(got < size)
+lazy.close()
+stop.cancel()
+println(served.receive())
+
+let open = Net.listen("127.0.0.1:0").unwrap()
+let openStop = Context.new()
+go { served.send(Http.serve(open, handle, openStop, readTimeout: null, writeTimeout: null, idleTimeout: null)) }
+println(reply(Net.address(open), "POST / HTTP/1.1\r\nHost: x\r\nContent-Length: 10\r\n\r\nabc", wait: 700ms))
+openStop.cancel()
+println(served.receive())
+
+let bad = Net.listen("127.0.0.1:0").unwrap()
+println(Http.serve(bad, handle, readTimeout: 0s))
+println(Net.accept(bad))
+println(Http.serve(Net.listen("127.0.0.1:0").unwrap(), handle, writeTimeout: Time.duration(seconds: -1)))
+println(Http.serve(Net.listen("127.0.0.1:0").unwrap(), handle, idleTimeout: Time.duration(months: 1)))
+
+// expect
+// out: HTTP/1.1 408 Request Timeout
+// out: closed
+// out: 200 ok
+// out: Ok{ value: "HTTP/1.1 200 OK" }
+// out: true
+// out: Ok{ value: "HTTP/1.1 200 OK" }
+// out: true
+// out: Ok{ value: void }
+// out: no reply: timeout
+// out: Ok{ value: void }
+// out: Err{ error: Error{ message: "readTimeout: the timeout is zero or negative", kind: null } }
+// out: Err{ error: Error{ message: "the listener is closed", kind: null } }
+// out: Err{ error: Error{ message: "writeTimeout: the timeout is zero or negative", kind: null } }
+// out: Err{ error: Error{ message: "idleTimeout: the timeout has years, months or weeks, which have no fixed length", kind: null } }

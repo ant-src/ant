@@ -2176,7 +2176,10 @@ func Path.match(pattern: string, path: string, hidden: bool = false): Result[boo
 // [Http.text] decodes it. The headers hold one string
 // per name, a repeated header joined with ", ", in order of name, each name in canonical form, as
 // Go's CanonicalHeaderKey gives it: "content-type" is read as headers["Content-Type"].
-type Http.Response = { status: int, headers: Map[string, string], bytes: Bytes }
+//
+// cookies holds the value of each Set-Cookie line, in the order received, since two cookies joined
+// with ", " could not be told apart again. headers has no Set-Cookie.
+type Http.Response = { status: int, headers: Map[string, string], bytes: Bytes, cookies: Array[string] = [] }
 
 // Http.Reply is what an [Http.serve] handler returns to answer a request.
 //
@@ -2186,8 +2189,13 @@ type Http.Response = { status: int, headers: Map[string, string], bytes: Bytes }
 // The reply carries the headers given, plus Date and Content-Length from body, which replaces a
 // Content-Length the handler gives.
 //
+// Each string of cookies is sent as a Set-Cookie line of its own, in order, which a map of headers
+// cannot say for more than one cookie.
+//
 // A status outside 200 to 599 panics, and so do two header names that differ only in case.
-type Http.Reply = { status: int, headers: Map[string, string], body: string | Bytes }
+//
+//     Http.Reply{ status: 200, headers: Map{}, body: "", cookies: ["sid=abc; Path=/; HttpOnly", "theme=dark"] }
+type Http.Reply = { status: int, headers: Map[string, string], body: string | Bytes, cookies: Array[string] = [] }
 
 // Http.Request is a request that [Http.serve] passes to its handler. path is decoded, query is raw
 // for [Url.parseQuery], and remote is the client's "ip:port". The body is held once, in bytes, as in
@@ -2232,9 +2240,20 @@ func Http.post(url: string, body: string | Bytes, headers: Map[string, string] =
 // A panic in handler sends status 500. A reply status outside 200 to 599, or reply header names
 // that differ only in case, panic in the handler's goroutine.
 //
+// maxBody is the most bytes of a request body the server reads. A longer body gets status 413,
+// and handler is not called.
+//
+// readTimeout bounds a whole request, from its first byte to the end of its body, and a body that
+// is late gets status 408. writeTimeout bounds the sending of a reply, from the return of handler.
+// idleTimeout is how long a connection kept alive may wait for its next request. None of them
+// counts the time handler runs, and null sets no bound.
+//
+// A timeout that is not positive, or that has years, months, or weeks, is an Err, and so is a
+// negative maxBody.
+//
 //     var l = try Net.listen(":8080")
 //     try Http.serve(l, { Http.Reply{ status: 200, headers: Map{}, body: "hi ${x.path}" } })
-func Http.serve(l: Net.Listener, handler: func(Http.Request): Http.Reply, ctx: Context | null = null): Result[void, Error]
+func Http.serve(l: Net.Listener, handler: func(Http.Request): Http.Reply, ctx: Context | null = null, maxBody: int = 1048576, readTimeout: Time.Duration | null = 1m, writeTimeout: Time.Duration | null = 1m, idleTimeout: Time.Duration | null = 2m): Result[void, Error]
 
 // Http.text returns the body of r decoded as UTF-8, with bytes that are not valid UTF-8 as U+FFFD,
 // as all text from outside is. It decodes on every call, so a program that needs the text twice

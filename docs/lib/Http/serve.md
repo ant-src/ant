@@ -4,7 +4,7 @@
 # Http.serve
 
 ```ant signature
-func Http.serve(l: Net.Listener, handler: func(Http.Request): Http.Reply, ctx: Context | null = null): Result[void, Error]
+func Http.serve(l: Net.Listener, handler: func(Http.Request): Http.Reply, ctx: Context | null = null, maxBody: int = 1048576, readTimeout: Time.Duration | null = 1m, writeTimeout: Time.Duration | null = 1m, idleTimeout: Time.Duration | null = 2m): Result[void, Error]
 ```
 
 Http.serve answers every request that arrives on l by calling handler on a goroutine of its own. It
@@ -16,6 +16,17 @@ is Err when l is closed under it.
 
 A panic in handler sends status 500. A reply status outside 200 to 599, or reply header names that
 differ only in case, panic in the handler's goroutine.
+
+maxBody is the most bytes of a request body the server reads. A longer body gets status 413, and
+handler is not called.
+
+readTimeout bounds a whole request, from its first byte to the end of its body, and a body that is
+late gets status 408. writeTimeout bounds the sending of a reply, from the return of handler.
+idleTimeout is how long a connection kept alive may wait for its next request. None of them counts
+the time handler runs, and null sets no bound.
+
+A timeout that is not positive, or that has years, months, or weeks, is an Err, and so is a negative
+maxBody.
 
 <!-- end generated -->
 
@@ -29,6 +40,12 @@ differ only in case, panic in the handler's goroutine.
 - A panic in `handler` ends that handler's goroutine only: the server keeps serving.
 - `Http.serve` closes the listener when it returns, so a listener serves once.
 - `query` is raw; parse it with [Url.parseQuery](../Url/parseQuery.md).
+- A request body is read whole before `handler` runs, up to `maxBody`, which is 1 MiB unless given.
+  A longer body gets status 413, and `handler` is not called.
+- The three timeouts bound what the client paces: `readTimeout` the sending of a request,
+  `writeTimeout` the taking of a reply, and `idleTimeout` the wait between two requests on one
+  connection. None counts the time `handler` runs. The defaults are one minute, one minute, and two
+  minutes, and `null` sets no bound.
 
 ## Basic examples
 
@@ -279,6 +296,145 @@ Ok{ value: void }
 false
 ```
 
+### maxBody
+
+`maxBody` is the most bytes of a request body the server reads, 1048576 (1 MiB) by default. A longer
+body gets status 413 with an empty body, and the handler is not called:
+
+```ant
+func size(req: Http.Request): Http.Reply {
+  Http.Reply{ status: 200, headers: Map{}, body: "${req.bytes.length()} bytes" }
+}
+
+let listener = try Net.listen("127.0.0.1:0")
+let url = "http://${Net.address(listener)}/"
+let stop = Context.new()
+go { _ = Http.serve(listener, size, stop, maxBody: 16) }
+println((try Http.post(url, "sixteen bytes ok")).text())
+let over = try Http.post(url, "seventeen bytes!!")
+println("${over.status} '${over.text()}'")
+stop.cancel()
+```
+
+```text
+16 bytes
+413 ''
+```
+
+A request that declares a longer body in `Content-Length` gets the 413 before any of the body is
+read, so no client can make the server hold more than `maxBody` bytes of a request.
+
+The limit is one for the whole server. Set it to the most any route takes, and let a route that
+takes less check the length:
+
+```ant
+func handle(req: Http.Request): Http.Reply {
+  if req.path != "/upload" && req.bytes.length() > 64 {
+    return Http.Reply{ status: 413, headers: Map{}, body: "too large for ${req.path}" }
+  }
+  Http.Reply{ status: 200, headers: Map{}, body: "${req.bytes.length()} bytes" }
+}
+
+let listener = try Net.listen("127.0.0.1:0")
+let base = "http://${Net.address(listener)}"
+let stop = Context.new()
+go { _ = Http.serve(listener, handle, stop, maxBody: 10 * 1024 * 1024) }
+let big = "x".repeat(1000)
+println((try Http.post("${base}/upload", big)).text())
+let refused = try Http.post("${base}/comment", big)
+println("${refused.status} ${refused.text()}")
+stop.cancel()
+```
+
+```text
+1000 bytes
+413 too large for /comment
+```
+
+### readTimeout
+
+`readTimeout` is how long a client has to send a whole request, from its first byte to the end of
+its body, one minute by default. A client whose body is late gets status 408, and its connection is
+closed. This client declares ten bytes and sends three:
+
+```ant
+func ok(req: Http.Request): Http.Reply {
+  Http.Reply{ status: 200, headers: Map{}, body: "ok" }
+}
+
+let listener = try Net.listen("127.0.0.1:0")
+let stop = Context.new()
+go { _ = Http.serve(listener, ok, stop, readTimeout: 200ms) }
+let conn = try Net.dial(Net.address(listener))
+try conn.writeText("POST / HTTP/1.1\r\nHost: example\r\nContent-Length: 10\r\n\r\nabc")
+println(try conn.readLine())
+try conn.close()
+stop.cancel()
+```
+
+```text
+HTTP/1.1 408 Request Timeout
+```
+
+A client that does not finish its headers in ten seconds, or in `readTimeout` when that is less, has
+its connection closed with no reply.
+
+### writeTimeout
+
+`writeTimeout` is how long the server takes to send a reply, counted from the handler's return, one
+minute by default. It matters when a client reads slowly, or not at all: once it passes, the
+connection is closed and the reply is cut short. A reply too large for a slow client to take in that
+time needs a longer `writeTimeout`, or `null` for no bound.
+
+No timeout counts the time the handler runs. This handler takes longer than both timeouts and still
+answers:
+
+```ant
+func slow(req: Http.Request): Http.Reply {
+  Time.sleep(300ms)
+  Http.Reply{ status: 200, headers: Map{}, body: "done" }
+}
+
+let listener = try Net.listen("127.0.0.1:0")
+let stop = Context.new()
+go { _ = Http.serve(listener, slow, stop, readTimeout: 100ms, writeTimeout: 100ms) }
+println((try Http.get("http://${Net.address(listener)}/")).text())
+stop.cancel()
+```
+
+```text
+done
+```
+
+### idleTimeout
+
+`idleTimeout` is how long a connection that is kept alive may wait for its next request, two minutes
+by default. The server then closes it. Here `readAll` returns because the server closes the idle
+connection:
+
+```ant
+func ok(req: Http.Request): Http.Reply {
+  Http.Reply{ status: 200, headers: Map{}, body: "ok" }
+}
+
+let listener = try Net.listen("127.0.0.1:0")
+let stop = Context.new()
+go { _ = Http.serve(listener, ok, stop, idleTimeout: 100ms) }
+let conn = try Net.dial(Net.address(listener))
+try conn.writeText("GET / HTTP/1.1\r\nHost: example\r\n\r\n")
+let all = try conn.readAll()
+println(all.endsWith("ok"))
+try conn.close()
+stop.cancel()
+```
+
+```text
+true
+```
+
+Behind a reverse proxy, set `idleTimeout` above the proxy's own idle timeout, so that the proxy is
+the one that closes an idle connection and never sends a request on one the server has just closed.
+
 ## Applications
 
 Read query parameters with [Url.parseQuery](../Url/parseQuery.md):
@@ -497,6 +653,19 @@ println(served.receive())
 
 ```text
 Err{ error: Error{ message: "the listener is closed", kind: null } }
+```
+
+A timeout that is zero or negative, or that has years, months, or weeks, is `Err` before anything is
+served, and so is a negative `maxBody`. The message names the argument. What sets no bound is
+`null`:
+
+```ant
+let listener = try Net.listen("127.0.0.1:0")
+println(Http.serve(listener, { Http.Reply{ status: 204, headers: Map{}, body: "" } }, readTimeout: 0s))
+```
+
+```text
+Err{ error: Error{ message: "readTimeout: the timeout is zero or negative", kind: null } }
 ```
 
 ## See also

@@ -4,7 +4,7 @@
 # Http.Reply
 
 ```ant signature
-type Http.Reply = { status: int, headers: Map[string, string], body: string | Bytes }
+type Http.Reply = { status: int, headers: Map[string, string], body: string | Bytes, cookies: Array[string] = [] }
 ```
 
 Http.Reply is what an [`Http.serve`](../serve.md) handler returns to answer a request.
@@ -14,6 +14,9 @@ returns. A 204 or 304 reply has no body and no Content-Length.
 
 The reply carries the headers given, plus Date and Content-Length from body, which replaces a
 Content-Length the handler gives.
+
+Each string of cookies is sent as a Set-Cookie line of its own, in order, which a map of headers
+cannot say for more than one cookie.
 
 A status outside 200 to 599 panics, and so do two header names that differ only in case.
 
@@ -28,6 +31,8 @@ A status outside 200 to 599 panics, and so do two header names that differ only 
   keeps serving.
 - A reply with a 3xx `status` and a `Location` header is a redirect. Whether it is followed is up to
   the client; [Http.request](../request.md) does not follow it.
+- Each string of `cookies` is the value of one `Set-Cookie` header, as `sid=abc; Path=/; HttpOnly`.
+  A literal may leave `cookies` out, and the reply then sets none.
 
 ## Basic examples
 
@@ -65,7 +70,7 @@ println(reply.status)
 ```
 
 ```text
-Http.Reply{ status: 404, headers: Map{}, body: "not found" }
+Http.Reply{ status: 404, headers: Map{}, body: "not found", cookies: [] }
 404
 ```
 
@@ -159,7 +164,34 @@ println(Http.Reply{ status, headers, body })
 ```
 
 ```text
-Http.Reply{ status: 201, headers: Map{ "Location": "/items/7" }, body: "created" }
+Http.Reply{ status: 201, headers: Map{ "Location": "/items/7" }, body: "created", cookies: [] }
+```
+
+`cookies` sets cookies, one string for each. A map of headers has one value for `Set-Cookie`, and
+two cookies cannot share a header, so they go here:
+
+```ant
+func handle(req: Http.Request): Http.Reply {
+  Http.Reply{
+    status: 200,
+    headers: Map{},
+    body: "signed in",
+    cookies: ["sid=abc123; Path=/; HttpOnly", "theme=dark; Max-Age=31536000"],
+  }
+}
+
+let listener = try Net.listen("127.0.0.1:0")
+let stop = Context.new()
+defer { Context.cancel(stop) }
+go { _ = Http.serve(listener, handle, stop) }
+
+let res = try Http.get("http://${Net.address(listener)}/")
+for cookie in res.cookies { println(cookie) }
+```
+
+```text
+sid=abc123; Path=/; HttpOnly
+theme=dark; Max-Age=31536000
 ```
 
 ## Applications
@@ -315,6 +347,34 @@ let ok = greet(get("/greet", "name=Ann%20Lee"))
 assert(ok.status == 200)
 assert(ok.body == "hello, Ann Lee")
 assert(greet(get("/greet", "")).status == 400)
+```
+
+A browser sends its cookies back in one `Cookie` header, as `name=value` pairs joined with `; `.
+This handler greets a visitor it has seen before, and sets the cookie for one it has not:
+
+```ant
+func handle(req: Http.Request): Http.Reply {
+  let seen = (req.headers["Cookie"] ?? "").split("; ").contains("seen=1")
+  if seen { return Http.Reply{ status: 200, headers: Map{}, body: "welcome back" } }
+  Http.Reply{ status: 200, headers: Map{}, body: "hello", cookies: ["seen=1; Path=/; Max-Age=3600"] }
+}
+
+let listener = try Net.listen("127.0.0.1:0")
+let url = "http://${Net.address(listener)}/"
+let stop = Context.new()
+defer { Context.cancel(stop) }
+go { _ = Http.serve(listener, handle, stop) }
+
+let first = try Http.get(url)
+println(first.text())
+let pairs = first.cookies.map({ x.split(";")[0] })
+let again = try Http.get(url, headers: Map{ "Cookie": pairs | String.join("; ") })
+println(again.text())
+```
+
+```text
+hello
+welcome back
 ```
 
 ## Properties and relations
