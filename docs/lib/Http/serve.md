@@ -631,6 +631,7 @@ for n in Iter.range(1, 4) {
   _ = try conn.readLine() // the empty line that ends an event
   read.send(true)
 }
+// The stream has ended, so this read gives null.
 println(try conn.readLine())
 try conn.close()
 stop.cancel()

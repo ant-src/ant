@@ -1,4 +1,4 @@
-<!-- status: draft -->
+<!-- status: reviewed -->
 <!-- generated from internal/prelude/prelude.d.ant; ANT_DOCS_UPDATE=1 go test ./tests -run TestDocsReference rewrites it -->
 
 # Http.mimeType
@@ -250,7 +250,8 @@ Http.mimeType("not-really.png") // "image/png"
 The result is `string | null`, so it cannot go where a string is needed until the `null` is handled:
 
 ```ant
-let kind: string = Http.mimeType("notes") // error: cannot use string | null where string is expected
+let kind: string = Http.mimeType("notes")
+// error: cannot use string | null where string is expected
 ```
 
 Give a fallback with `??`:

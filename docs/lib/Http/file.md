@@ -1,4 +1,4 @@
-<!-- status: draft -->
+<!-- status: reviewed -->
 <!-- generated from internal/prelude/prelude.d.ant; ANT_DOCS_UPDATE=1 go test ./tests -run TestDocsReference rewrites it -->
 
 # Http.file
@@ -44,7 +44,8 @@ root, and a missing root, 403 for a file that may not be read, and 500 for anyth
   [Http.readBody](readBody.md).
 - The names in the reply's `headers` are in canonical form: each word starts upper case and goes on
   lower case. An `ETag` given in `headers` is held as `Etag`.
-- `Http.file` answers every method as it answers `GET`, except that a reply to `HEAD` has no body.
+- `Http.file` answers every method as it answers `GET`, except that a reply to `HEAD` has no body,
+  and that `If-Modified-Since` counts for `GET` and `HEAD` only.
 - Every file under `root` can be asked for, files whose names begin with a dot too, so `root` holds
   only what is public.
 - A file that cannot be served is a reply, not an `Err`: 404, 403, or 500, with a one-line body.
@@ -313,14 +314,6 @@ println("${reply.status} ${reply.headers["Content-Range"]}")
 A file whose extension [Http.mimeType](mimeType.md) does not know gets its type from its first
 bytes, and `application/octet-stream` when they say nothing:
 
-<!-- test: file public/notes
-Remember the milk.
--->
-
-<!-- test: file public/page
-<!doctype html><title>Hi</title>
--->
-
 <!-- test: before
 func get(path: string, headers: Map[string, string] = Map{}): Http.Request {
   Http.Request{ method: "GET", path, query: "", headers, bytes: Bytes.new(), remote: "" }
@@ -332,6 +325,8 @@ func text(reply: Http.Reply): string {
 -->
 
 ```ant
+try File.write("public/notes", "Remember the milk.\n")
+try File.write("public/page", "<!doctype html><title>Hi</title>\n")
 try File.writeBytes("public/blob", Bytes.fromArray([0, 1, 2, 3]))
 
 for path in ["/notes", "/page", "/blob"] {
@@ -369,7 +364,8 @@ body { margin: 0 }
 404
 ```
 
-A symbolic link is followed while it stays under `root`. One that leads outside is 404:
+A symbolic link is followed while it stays under `root`. One that leads outside is 404, and so is
+one whose target is an absolute path, even a path inside `root`:
 
 <!-- test: file secret.txt
 the password
@@ -549,8 +545,7 @@ text/x-guide 11
 ```
 
 An `ETag` given in `headers` takes part in the conditions. A request whose `If-None-Match` names it
-gets 304, and the 304 keeps the `ETag` and the `Cache-Control`. The reply holds the name in
-canonical form, `Etag`:
+gets 304, and the 304 keeps the `ETag` and the `Cache-Control`:
 
 <!-- test: before
 func get(path: string, headers: Map[string, string] = Map{}): Http.Request {
@@ -872,7 +867,8 @@ func text(reply: Http.Reply): string {
 
 ```ant
 let headers = Map{ "ETag": "\"v7\"", "etag": "\"v8\"" }
-let reply = Http.file(get("/site.css"), "public", headers: headers) // panic: Http.file: the headers "ETag" and "etag" differ only in case
+let reply = Http.file(get("/site.css"), "public", headers: headers)
+// panic: Http.file: the headers "ETag" and "etag" differ only in case
 ```
 
 The reply holds its header names in canonical form, so a header given as `ETag` is read back as
