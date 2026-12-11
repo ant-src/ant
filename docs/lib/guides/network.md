@@ -76,13 +76,16 @@ whatever case the server sent.
   goroutine of its own
 - [Http.Request](../Http/types/Request.md): what a handler gets: method, path, query, headers, body,
   and the client's address
-- [Http.Reply](../Http/types/Reply.md): what a handler returns: status, headers, a body of text or
-  `Bytes`, and cookies
+- [Http.Reply](../Http/types/Reply.md): what a handler returns: status, headers, a body of text,
+  `Bytes`, or a handle to stream, and cookies
+- [Http.file](../Http/file.md): the reply that answers a request with a file under a directory
+- [Http.mimeType](../Http/mimeType.md): the media type for a file name's extension
 - [Json.encode](../Json/encode.md): the JSON text of a typed value, for a reply body
 
 ### Reading a body
 
 - [Http.text](../Http/text.md): the body of a response or a request, decoded as text
+- [Http.readBody](../Http/readBody.md): the body of a reply as `Bytes`, in a test or a wrapper
 - [Json.decode](../Json/decode.md): a JSON body, from its text, as a value of the type you name
 
 ### Listening for connections

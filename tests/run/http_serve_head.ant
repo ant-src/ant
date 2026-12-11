@@ -1,0 +1,48 @@
+// spec: stdlib Http
+// A reply to HEAD is sent without its body. Its Content-Length is the one the handler gives,
+// when that is a whole number, so a handler states the length of a body it did not build, and
+// the body's own length otherwise. For any other method the body's length replaces what the
+// handler gives.
+func handle(req: Http.Request): Http.Reply {
+  let headers: Map[string, string] = Map{}
+  if req.query != "" { headers["Content-Length"] = req.query }
+  Http.Reply{ status: 200, headers: headers, body: if req.path == "/body" { "four" } else { "" } }
+}
+
+let l = Net.listen("127.0.0.1:0").unwrap()
+let addr = Net.address(l)
+let stop = Context.new()
+let served: Channel[Result[void, Error]] = Channel.new(1)
+go { served.send(Http.serve(l, handle, stop)) }
+
+func ask(method: string, target: string): void {
+  let conn = Net.dial(addr).unwrap()
+  defer { conn.close() }
+  conn.writeText("${method} ${target} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n").unwrap()
+  let all = conn.readAll(Context.new(5s)).unwrap()
+  let parts = all.split("\r\n\r\n")
+  let length = parts[0].split("\r\n").filter({ x.startsWith("Content-Length") })
+  println("${method} ${target}: ${length} ${Json.stringify(parts[1])}")
+}
+
+ask("HEAD", "/?12345")
+ask("HEAD", "/body?12345")
+ask("HEAD", "/body")
+ask("HEAD", "/")
+ask("HEAD", "/body?many")
+ask("HEAD", "/body?-1")
+ask("GET", "/body?12345")
+ask("GET", "/?12345")
+stop.cancel()
+println(served.receive())
+
+// expect
+// out: HEAD /?12345: ["Content-Length: 12345"] ""
+// out: HEAD /body?12345: ["Content-Length: 12345"] ""
+// out: HEAD /body: ["Content-Length: 4"] ""
+// out: HEAD /: ["Content-Length: 0"] ""
+// out: HEAD /body?many: ["Content-Length: 4"] ""
+// out: HEAD /body?-1: ["Content-Length: 4"] ""
+// out: GET /body?12345: ["Content-Length: 4"] "four"
+// out: GET /?12345: ["Content-Length: 0"] ""
+// out: Ok{ value: void }

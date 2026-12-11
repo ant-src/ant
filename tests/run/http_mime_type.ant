@@ -1,0 +1,43 @@
+// spec: stdlib Http
+// Http.mimeType looks the path's extension up in a fixed table, in any letter case, and is null
+// for an extension the table lacks and for a path without one. Every text type carries its
+// charset. The extension is Path.ext's, so only what follows the last dot counts.
+for path in [
+  "site.css", "app.js", "index.html", "notes.md", "data.json", "logo.png", "photo.JPG", "icon.ico",
+  "font.woff2", "font.ttf", "app.webmanifest", "module.wasm", "feed.xml", "clip.mp4", "song.mp3",
+  "paper.pdf", "pack.zip", "pack.tar.gz", "/var/www/a.b/page.htm", ".css",
+] {
+  println("${path}: ${Http.mimeType(path)}")
+}
+println(Http.mimeType("Makefile"))
+println(Http.mimeType("archive.tar"))
+println(Http.mimeType("dir.css/readme"))
+println(Http.mimeType("trailing."))
+println(Http.mimeType(""))
+
+// expect
+// out: site.css: text/css; charset=utf-8
+// out: app.js: text/javascript; charset=utf-8
+// out: index.html: text/html; charset=utf-8
+// out: notes.md: text/markdown; charset=utf-8
+// out: data.json: application/json
+// out: logo.png: image/png
+// out: photo.JPG: image/jpeg
+// out: icon.ico: image/vnd.microsoft.icon
+// out: font.woff2: font/woff2
+// out: font.ttf: font/ttf
+// out: app.webmanifest: application/manifest+json
+// out: module.wasm: application/wasm
+// out: feed.xml: text/xml; charset=utf-8
+// out: clip.mp4: video/mp4
+// out: song.mp3: audio/mpeg
+// out: paper.pdf: application/pdf
+// out: pack.zip: application/zip
+// out: pack.tar.gz: application/gzip
+// out: /var/www/a.b/page.htm: text/html; charset=utf-8
+// out: .css: text/css; charset=utf-8
+// out: null
+// out: null
+// out: null
+// out: null
+// out: null

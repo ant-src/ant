@@ -50,13 +50,14 @@ type Handle struct {
 	dl      deadliner     // a connection's read deadline; nil for a file, whose reads never wait
 	pump    *pump         // standard input, read on a goroutine so a terminal cannot hold a cancelled run
 	writes  sync.Mutex
-	w       io.Writer     // the output: the file, the connection, the stream, or buf
-	buf     *bufio.Writer // File.buffered's buffer, over under; nil for a handle that is not buffered
-	under   *Handle       // the handle a buffered handle writes out to, reads, and closes
-	std     bool          // a standard stream: close does nothing
-	conn    bool          // a connection: Net.peer answers, and a child is given it through a copy
-	via     *viaReader    // a pipe's reading end: its source, which handing it to a child changes
-	peer    string        // a connection's remote address, for Net.peer
+	w       io.Writer         // the output: the file, the connection, the stream, or buf
+	buf     *bufio.Writer     // File.buffered's buffer, over under; nil for a handle that is not buffered
+	under   *Handle           // the handle a buffered handle writes out to, reads, and closes
+	std     bool              // a standard stream: close does nothing
+	conn    bool              // a connection: Net.peer answers, and a child is given it through a copy
+	via     *viaReader        // a pipe's reading end: its source, which handing it to a child changes
+	peer    string            // a connection's remote address, for Net.peer
+	limit   *io.LimitedReader // a part of a file, which Http.file makes: what the input has left
 	// What a child process is given for a standard stream: the run's own (process.go).
 	childIn  io.Reader
 	childOut io.Writer
@@ -474,6 +475,30 @@ func (h *Handle) copyTo(w io.Writer) error {
 	}
 	_, err := io.Copy(w, h.r)
 	return err
+}
+
+// length is how many bytes h has left to read when that is known, which it is for a regular
+// file: what it read ahead and the rest of the file from its position, or the rest of the part
+// that Http.file made it over. A pipe, a connection and a stream have no length. The caller holds
+// the read slot.
+func (h *Handle) length() (int64, bool) {
+	ahead := int64(len(h.pending) + h.r.Buffered())
+	if h.limit != nil {
+		return ahead + h.limit.N, true
+	}
+	f := h.file()
+	if f == nil || h.via != nil {
+		return 0, false
+	}
+	fi, err := f.Stat()
+	if err != nil || !fi.Mode().IsRegular() {
+		return 0, false
+	}
+	at, err := f.Seek(0, io.SeekCurrent)
+	if err != nil {
+		return 0, false
+	}
+	return ahead + max(fi.Size()-at, 0), true
 }
 
 // SyncName names the handle for rendering.

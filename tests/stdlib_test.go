@@ -87,6 +87,10 @@ var forbidden = map[string]bool{
 	"RwMutex.readLock": true, "RwMutex.writeLock": true, "RwMutex.withRead": true, "RwMutex.withWrite": true,
 }
 
+// pure are the functions of a forbidden namespace that a table may still call, since they
+// neither wait nor have an effect.
+var pure = map[string]bool{"Http.mimeType": true}
+
 // readTable splits a table into its inputs as the REPL reads them: a line, or as many lines as
 // it takes to close what one opens. Blank lines and comment lines between inputs are skipped.
 func readTable(path, src string) ([]tableInput, error) {
@@ -176,7 +180,7 @@ func forbiddenName(f *ast.File) string {
 			case *ast.Field:
 				if name := dottedName(n); name != "" {
 					ns, _, _ := strings.Cut(name, ".")
-					if forbidden[name] || forbidden[ns] {
+					if forbidden[name] || forbidden[ns] && !pure[name] {
 						found = name
 						return
 					}

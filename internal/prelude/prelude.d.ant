@@ -2186,8 +2186,17 @@ type Http.Response = { status: int, headers: Map[string, string], bytes: Bytes, 
 // body is sent as given: a string as its UTF-8, and Bytes as they are, copied when the handler
 // returns. A 204 or 304 reply has no body and no Content-Length.
 //
+// A body that is a File.Handle is streamed: the server sends what the handle reads, from where it
+// stands to its end, a chunk at a time, and then closes it. The handler does not close it, and a
+// handle that is closed when the handler returns panics. A regular file gives a Content-Length,
+// and anything else is sent without one, each chunk as it comes.
+//
+// A reply that holds a handle and is never sent keeps it open, so whatever drops the reply closes
+// the handle, with [File.close] or [Http.readBody].
+//
 // The reply carries the headers given, plus Date and Content-Length from body, which replaces a
-// Content-Length the handler gives.
+// Content-Length the handler gives. A reply to a HEAD request is sent without its body, and with
+// the Content-Length the handler gives, when it gives one.
 //
 // Each string of cookies is sent as a Set-Cookie line of its own, in order, which a map of headers
 // cannot say for more than one cookie.
@@ -2195,7 +2204,7 @@ type Http.Response = { status: int, headers: Map[string, string], bytes: Bytes, 
 // A status outside 200 to 599 panics, and so do two header names that differ only in case.
 //
 //     Http.Reply{ status: 200, headers: Map{}, body: "", cookies: ["sid=abc; Path=/; HttpOnly", "theme=dark"] }
-type Http.Reply = { status: int, headers: Map[string, string], body: string | Bytes, cookies: Array[string] = [] }
+type Http.Reply = { status: int, headers: Map[string, string], body: string | Bytes | File.Handle, cookies: Array[string] = [] }
 
 // Http.Request is a request that [Http.serve] passes to its handler. path is decoded, query is raw
 // for [Url.parseQuery], and remote is the client's "ip:port". The body is held once, in bytes, as in
@@ -2248,6 +2257,9 @@ func Http.post(url: string, body: string | Bytes, headers: Map[string, string] =
 // idleTimeout is how long a connection kept alive may wait for its next request. None of them
 // counts the time handler runs, and null sets no bound.
 //
+// For a reply whose body is a File.Handle, writeTimeout bounds each write and not the whole reply,
+// so a stream may stay open and a client that stops reading is still cut off.
+//
 // A timeout that is not positive, or that has years, months, or weeks, is an Err, and so is a
 // negative maxBody.
 //
@@ -2262,6 +2274,57 @@ func Http.serve(l: Net.Listener, handler: func(Http.Request): Http.Reply, ctx: C
 //     var r = try Http.get("https://example.com/data.json")
 //     var data = try Json.parse(r.text())
 func Http.text(r: Http.Response | Http.Request): string
+
+// Http.readBody returns the body of reply as Bytes, whatever its form: the UTF-8 of a string, a
+// copy of Bytes, or what a File.Handle reads from where it stands to its end.
+//
+// It closes a handle, whether the read is Ok or Err, so a reply whose handle it has read cannot be
+// sent. ctx bounds a read that waits.
+//
+// It is how a test compares the body of a handler's reply without knowing how the handler made
+// it.
+//
+//     var reply = Http.file(req, "public")
+//     assert(try Http.readBody(reply) == try File.readBytes("public/site.css"))
+func Http.readBody(reply: Http.Reply, ctx: Context | null = null): Result[Bytes, Error]
+
+// Http.file returns the reply that answers req with a file under the directory root: the file at
+// path, or when path is null the file at req.path. It sends nothing, so a handler returns the
+// reply, and a test calls it without a server.
+//
+// The file is opened through Go's os.Root, so neither ".." nor a symbolic link leaves root. A
+// directory is served by its index.html, and is never listed.
+//
+// A file that is found gives status 200, with Content-Type, Content-Length, Last-Modified, and
+// Accept-Ranges, and a body that is a handle on the file, which [Http.serve] streams. For HEAD
+// the body is empty. Content-Type is [Http.mimeType] of the name, or is sniffed from the first
+// 512 bytes when the table has none.
+//
+// headers are set on the reply first. An ETag there takes part in If-Match, If-None-Match, and
+// If-Range. Http.file makes no ETag of its own.
+//
+// Conditions and ranges are those of Go's http.ServeContent: 304 or 412 for a condition, 206 for
+// one range, 416 for a range past the end. Two or more ranges give the whole file.
+//
+// When the path comes from req, a directory without a trailing slash, a file with one, and a path
+// that ends in /index.html are answered with a 301. With path given there is no redirect.
+//
+// A failure is a reply and never an Err: 404 for a missing file, a path that leaves root, and a
+// missing root, 403 for a file that may not be read, and 500 for anything else.
+//
+//     Http.file(req, "web/dist", headers: Map{ "Cache-Control": "public, max-age=31536000, immutable" })
+func Http.file(req: Http.Request, root: string, path: string | null = null, headers: Map[string, string] = Map{}): Http.Reply
+
+// Http.mimeType returns the media type for the extension of path, in any letter case, or null
+// when the table has none.
+//
+// The table is fixed and the same on every host: Go's built-in one, plus .md, .otf, .ttf, .woff,
+// .woff2, and .webmanifest. A text type carries its charset.
+//
+//     Http.mimeType("site.css")     // "text/css; charset=utf-8"
+//     Http.mimeType("logo.PNG")     // "image/png"
+//     Http.mimeType("Makefile")     // null
+func Http.mimeType(path: string): string | null
 
 // Time
 //

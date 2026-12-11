@@ -534,9 +534,10 @@ func childOutput(h *Handle) (io.Writer, value.Value) {
 	return handleWriter{h}, nil
 }
 
-// file returns the file behind h, which a child can be given as it is, or nil.
+// file returns the file behind h, which a child can be given as it is, or nil. A part of a file
+// is not the file: given as it is, it would be read past the part's end.
 func (h *Handle) file() *os.File {
-	if h.conn {
+	if h.conn || h.limit != nil {
 		return nil
 	}
 	f, _ := h.c.(*os.File)

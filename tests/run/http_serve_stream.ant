@@ -1,0 +1,188 @@
+// spec: stdlib Http; stdlib File; stdlib Os; 12 Runtime panics
+// A reply whose body is a File.Handle is streamed: serve sends what the handle reads from where
+// it stands to its end, and closes it. A regular file gives a Content-Length, from its position,
+// and a pipe none: its reply is chunked for HTTP/1.1 and ended by closing the connection for
+// HTTP/1.0, each chunk sent as it is written. A reply to HEAD and a 204 have no body, so the
+// handle is closed unread, and a HEAD reply over a file still has its length. A handle that is
+// closed when the handler returns, as by a deferred close, and one not open for reading, are
+// panics answered with 500; a reply refused for its status has its handle closed too. When the
+// client leaves, the writer of the pipe gets broken pipe, and a stream whose source fails is cut
+// short with the connection closed, so the client does not take it for whole.
+let dir = Os.args()[0]
+let small = Path.join([dir, "small.txt"])
+File.write(small, "hello, file").unwrap()
+let writes: Channel[string] = Channel.new(4)
+let sources: Channel[Os.Pipe] = Channel.new(4)
+
+// later writes to a pipe once its reader has had time to be closed, and reports the write.
+func later(write: File.Handle): void {
+  go {
+    defer { File.close(write) }
+    Time.sleep(200ms)
+    let wrote = File.writeText(write, "x")
+    writes.send(if wrote is Err { wrote.error.message } else { "written" })
+  }
+}
+
+func handle(req: Http.Request): Http.Reply {
+  let plain = Map{ "Content-Type": "text/plain" }
+  if req.path == "/file" { return Http.Reply{ status: 200, headers: plain, body: File.open(small).unwrap() } }
+  if req.path == "/rest" {
+    let f = File.open(small).unwrap()
+    println(File.readExactly(f, 7).unwrap())
+    return Http.Reply{ status: 200, headers: Map{ "Content-Length": "999" }, body: f }
+  }
+  if req.path == "/deferred" {
+    let f = File.open(small).unwrap()
+    defer { File.close(f) }
+    return Http.Reply{ status: 200, headers: plain, body: f }
+  }
+  if req.path == "/write-only" {
+    return Http.Reply{ status: 200, headers: plain, body: File.create(Path.join([dir, "out"])).unwrap() }
+  }
+  let pipe = Os.openPipe().unwrap()
+  if req.path == "/events" {
+    go {
+      defer { File.close(pipe.write) }
+      for n in Iter.range(1, 4) {
+        if File.writeText(pipe.write, "tick ${n}\n") is Err { break }
+        Time.sleep(50ms)
+      }
+    }
+    return Http.Reply{ status: 200, headers: Map{ "Content-Type": "text/event-stream", "Content-Length": "5" }, body: pipe.read }
+  }
+  if req.path == "/forever" {
+    go {
+      defer { File.close(pipe.write) }
+      while true {
+        let wrote = File.writeText(pipe.write, "tick\n")
+        if wrote is Err {
+          writes.send(wrote.error.message)
+          break
+        }
+        Time.sleep(20ms)
+      }
+    }
+    return Http.Reply{ status: 200, headers: plain, body: pipe.read }
+  }
+  if req.path == "/cut" {
+    File.writeText(pipe.write, "begin\n").unwrap()
+    sources.send(pipe) // both ends: a writing end that nothing holds is closed when collected, which ends the stream
+    return Http.Reply{ status: 200, headers: plain, body: pipe.read }
+  }
+  later(pipe.write)
+  if req.path == "/no-content" { return Http.Reply{ status: 204, headers: Map{}, body: pipe.read } }
+  if req.path == "/bad-status" { return Http.Reply{ status: 99, headers: Map{}, body: pipe.read } }
+  Http.Reply{ status: 200, headers: plain, body: pipe.read }
+}
+
+let l = Net.listen("127.0.0.1:0").unwrap()
+let addr = Net.address(l)
+let stop = Context.new()
+let served: Channel[Result[void, Error]] = Channel.new(1)
+go { served.send(Http.serve(l, handle, stop)) }
+
+// exchange sends raw on a new connection and gives everything that comes back, without its Date.
+func exchange(raw: string): string {
+  let conn = Net.dial(addr).unwrap()
+  defer { conn.close() }
+  conn.writeText(raw).unwrap()
+  let lines = conn.readAll(Context.new(5s)).unwrap().split("\r\n")
+  String.join(lines.filter({ !x.startsWith("Date: ") }), "|")
+}
+
+func get(path: string): string {
+  let r = Http.get("http://${addr}${path}", timeout: 5s)
+  if r is Err { return "${path}: ${r.error.message.split(": ").last()}" }
+  let length = r.value.headers["Content-Length"]
+  "${path}: ${r.value.status} length ${length} ${Json.stringify(r.value.text())}"
+}
+
+println(get("/file"))
+println(get("/rest"))
+// how the chunks fall is the pipe's business, so only the framing around them is shown
+let chunked = exchange("GET /events HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")
+println("${chunked.split("||")[0]} ${chunked.endsWith("|0||")}")
+println(get("/events"))
+println(exchange("GET /events HTTP/1.0\r\n\r\n"))
+println(exchange("HEAD /file HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n"))
+println(exchange("HEAD /head-of-a-pipe HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n"))
+println(writes.receive(Context.new(5s)))
+println(get("/no-content"))
+println(writes.receive(Context.new(5s)))
+println(get("/bad-status"))
+println(writes.receive(Context.new(5s)))
+println(get("/deferred"))
+println(get("/write-only"))
+
+// two streamed replies on one connection, which is kept alive after each
+let kept = Net.dial(addr).unwrap()
+for path in ["/file", "/events"] {
+  kept.writeText("GET ${path} HTTP/1.1\r\nHost: x\r\n\r\n").unwrap()
+  println(kept.readLine(Context.new(5s)))
+  while true {
+    let line = kept.readLine(Context.new(5s)).unwrap()
+    if line == "" { break }
+  }
+  if path == "/file" { println(kept.readExactly(11, Context.new(5s))) }
+}
+kept.close()
+
+// the client leaves a stream that has no end
+let gone = Net.dial(addr).unwrap()
+gone.writeText("GET /forever HTTP/1.1\r\nHost: x\r\n\r\n").unwrap()
+println(gone.readLine(Context.new(5s)))
+gone.close()
+println(writes.receive(Context.new(5s)))
+
+// the source fails under serve: no last chunk, and the client's read is an Err
+let cut = Net.dial(addr).unwrap()
+cut.writeText("GET /cut HTTP/1.1\r\nHost: x\r\n\r\n").unwrap()
+println(cut.readLine(Context.new(5s)))
+let source = sources.receive(Context.new(5s))
+if source != null { source.read.close().unwrap() }
+let rest = cut.readAll(Context.new(5s)).unwrap()
+println("${rest.contains("begin")} ${rest.endsWith("0\r\n\r\n")}")
+cut.close()
+go {
+  let again = sources.receive(Context.new(5s))
+  Time.sleep(100ms)
+  if again != null { again.read.close().unwrap() }
+}
+println(get("/cut"))
+
+stop.cancel()
+println(served.receive())
+
+// expect
+// args: $TMP
+// out: /file: 200 length 11 "hello, file"
+// out: Bytes(68 65 6c 6c 6f 2c 20)
+// out: /rest: 200 length 4 "file"
+// out: HTTP/1.1 200 OK|Content-Type: text/event-stream|Connection: close|Transfer-Encoding: chunked true
+// out: /events: 200 length null "tick 1\ntick 2\ntick 3\n"
+// out: HTTP/1.0 200 OK|Content-Type: text/event-stream||tick 1
+// out: tick 2
+// out: tick 3
+// out:
+// out: HTTP/1.1 200 OK|Content-Length: 11|Content-Type: text/plain|Connection: close||
+// out: HTTP/1.1 200 OK|Content-Type: text/plain|Connection: close||
+// out: broken pipe
+// out: /no-content: 204 length null ""
+// out: broken pipe
+// out: /bad-status: 500 length 0 ""
+// out: broken pipe
+// out: /deferred: 500 length 0 ""
+// out: /write-only: 500 length 0 ""
+// out: Ok{ value: "HTTP/1.1 200 OK" }
+// out: Ok{ value: Bytes(68 65 6c 6c 6f 2c 20 66 69 6c 65) }
+// out: Ok{ value: "HTTP/1.1 200 OK" }
+// out: Ok{ value: "HTTP/1.1 200 OK" }
+// out: broken pipe
+// out: Ok{ value: "HTTP/1.1 200 OK" }
+// out: true false
+// out: /cut: unexpected EOF
+// out: Ok{ value: void }
+// err: panic: Http.serve: the response status 99 is outside 200 to 599
+// err: panic: Http.serve: the reply's body is a closed File.Handle; serve reads it after the handler returns, and closes it
+// err: panic: Http.serve: the reply's body is a File.Handle that is not open for reading

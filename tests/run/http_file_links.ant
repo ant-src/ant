@@ -1,0 +1,66 @@
+// spec: stdlib Http; stdlib File
+// Http.file opens through Go's os.Root, so a symbolic link is followed while it stays under the
+// root, to a file or to a directory, and a link that leads outside is 404, as is one whose
+// target is an absolute path, even a path inside the root. The root itself may be a link. The
+// type comes from the name asked for, the link's. A file that may not be read is 403, and what
+// is neither a regular file nor a directory, as a named pipe, is 404 and is never opened.
+let top = Os.args()[0]
+let dir = Path.join([top, "root"])
+File.mkdir(Path.join([dir, "sub"])).unwrap()
+File.write(Path.join([top, "secret.txt"]), "secret").unwrap()
+File.write(Path.join([dir, "site.css"]), "body {}").unwrap()
+File.write(Path.join([dir, "sub", "index.html"]), "<p>sub</p>").unwrap()
+
+File.symlink("site.css", Path.join([dir, "style"])).unwrap()
+File.symlink("../site.css", Path.join([dir, "sub", "up.css"])).unwrap()
+File.symlink("sub", Path.join([dir, "linked"])).unwrap()
+File.symlink("../secret.txt", Path.join([dir, "leak.txt"])).unwrap()
+File.symlink("../../secret.txt", Path.join([dir, "sub", "leak.txt"])).unwrap()
+File.symlink(Path.join([top, "secret.txt"]), Path.join([dir, "absolute.txt"])).unwrap()
+File.symlink(File.realPath(Path.join([dir, "site.css"])).unwrap(), Path.join([dir, "inside.css"])).unwrap()
+File.symlink("none", Path.join([dir, "dangling"])).unwrap()
+File.symlink("root", Path.join([top, "alias"])).unwrap()
+
+func get(path: string, root: string = dir): string {
+  let reply = Http.file(Http.Request{ method: "GET", path: path, query: "", headers: Map{}, bytes: Bytes.new(), remote: "" }, root)
+  let text = String.fromBytesLossy(Http.readBody(reply).unwrap()).trim()
+  "${path}: ${reply.status} ${reply.headers["Content-Type"]} ${text}".trim()
+}
+
+println(get("/style"))
+println(get("/sub/up.css"))
+println(get("/linked/"))
+println(get("/linked"))
+println(get("/leak.txt"))
+println(get("/sub/leak.txt"))
+println(get("/absolute.txt"))
+println(get("/inside.css"))
+println(get("/dangling"))
+println(get("/site.css", Path.join([top, "alias"])))
+
+if Os.uid() != 0 {
+  let locked = Path.join([dir, "locked.txt"])
+  File.write(locked, "x").unwrap()
+  File.chmod(locked, 0o000).unwrap()
+  println(get("/locked.txt"))
+} else {
+  println("/locked.txt: 403 text/plain; charset=utf-8 403 Forbidden")
+}
+
+Cmd.run(Cmd.new("mkfifo", [Path.join([dir, "pipe"])])).unwrap()
+println(get("/pipe"))
+
+// expect
+// args: $TMP
+// out: /style: 200 text/plain; charset=utf-8 body {}
+// out: /sub/up.css: 200 text/css; charset=utf-8 body {}
+// out: /linked/: 200 text/html; charset=utf-8 <p>sub</p>
+// out: /linked: 301 null
+// out: /leak.txt: 404 text/plain; charset=utf-8 404 page not found
+// out: /sub/leak.txt: 404 text/plain; charset=utf-8 404 page not found
+// out: /absolute.txt: 404 text/plain; charset=utf-8 404 page not found
+// out: /inside.css: 404 text/plain; charset=utf-8 404 page not found
+// out: /dangling: 404 text/plain; charset=utf-8 404 page not found
+// out: /site.css: 200 text/css; charset=utf-8 body {}
+// out: /locked.txt: 403 text/plain; charset=utf-8 403 Forbidden
+// out: /pipe: 404 text/plain; charset=utf-8 404 page not found

@@ -37,6 +37,8 @@ it.
 - Handed to the OS is not yet on disk. [`File.sync`](../sync.md) flushes a handle and then has the
   OS write it to storage, for data that must survive a crash; it is `Err` for a pipe, a connection,
   or a closed handle.
+- A handle that reads can be the `body` of an [`Http.Reply`](../../Http/types/Reply.md): the server
+  sends what it reads, a chunk at a time, and closes it.
 - Two handles are equal only when they are the same handle. `String.from` renders every handle as
   `File.Handle`.
 
@@ -368,4 +370,5 @@ let json = Json.stringify(Os.stdout()) // panic: Json.stringify: File.Handle has
 [File.buffered](../buffered.md), [File.readLine](../readLine.md), [File.pipe](../pipe.md),
 [Os.openPipe](../../Os/openPipe.md), [Os.stdin](../../Os/stdin.md), [Os.stdout](../../Os/stdout.md),
 [Os.stderr](../../Os/stderr.md), [Net.accept](../../Net/accept.md), [Net.dial](../../Net/dial.md),
-[Cmd.start](../../Cmd/start.md), [File.Info](Info.md), [File.sync](../sync.md)
+[Cmd.start](../../Cmd/start.md), [File.Info](Info.md), [File.sync](../sync.md),
+[Http.Reply](../../Http/types/Reply.md)

@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -24,8 +25,9 @@ import (
 // the Set-Cookie lines, which headers leave out.
 var ResponseTag = value.NewTag("Http.Response", value.RecordTag, []string{"status", "headers", "bytes", "cookies"})
 
-// ReplyTag is Http.Reply: what a handler of Http.serve returns, with a body that is a string or
-// Bytes, and a Set-Cookie line per string of cookies.
+// ReplyTag is Http.Reply: what a handler of Http.serve returns, with a body that is a string,
+// Bytes, or a handle that serve reads and sends a chunk at a time, and a Set-Cookie line per
+// string of cookies.
 var ReplyTag = value.NewTag("Http.Reply", value.RecordTag, []string{"status", "headers", "body", "cookies"})
 
 // noCookies is the default of cookies in both records, as the prelude declares it.
@@ -328,7 +330,9 @@ func serveRequest(g *interp.Goroutine, handler value.Value, lim limits, w http.R
 			rc.SetWriteDeadline(time.Now().Add(lim.write))
 			defer rc.SetWriteDeadline(time.Time{})
 		}
-		w.Header().Set("Content-Length", strconv.Itoa(len(body)))
+		if r.Method != http.MethodHead || !isLength(w.Header().Get("Content-Length")) {
+			w.Header().Set("Content-Length", strconv.Itoa(len(body)))
+		}
 		w.WriteHeader(status)
 		io.WriteString(w, body)
 		rc.Flush()
@@ -368,6 +372,7 @@ func serveRequest(g *interp.Goroutine, handler value.Value, lim limits, w http.R
 	type reply struct {
 		resp    *value.Record
 		body    string   // the Reply's body, a string or Bytes, as the bytes to send
+		stream  *Handle  // or the handle that is its body, to read and send
 		cookies []string // the Reply's cookies, a Set-Cookie line each
 	}
 	result := make(chan reply, 1)
@@ -377,6 +382,16 @@ func serveRequest(g *interp.Goroutine, handler value.Value, lim limits, w http.R
 		if !ok || resp.Tag != ReplyTag {
 			ng.Panic("Http.serve: the handler must return an Http.Reply")
 		}
+		// A handle is serve's once the handler has returned: the send closes it, and a reply
+		// that a check below refuses is closed here.
+		body, _ := resp.Field("body")
+		stream, _ := body.(*Handle)
+		handed := false
+		defer func() {
+			if stream != nil && !handed {
+				stream.close()
+			}
+		}()
 		status, _ := resp.Field("status")
 		if n, ok := status.(int64); !ok || n < 200 || n > 599 {
 			ng.Panic("Http.serve: the response status %s is outside 200 to 599", value.Render(status))
@@ -402,8 +417,17 @@ func serveRequest(g *interp.Goroutine, handler value.Value, lim limits, w http.R
 				cookies = append(cookies, stringArg(ng, "Http.serve", c))
 			}
 		}
-		body, _ := resp.Field("body")
-		result <- reply{resp, textOrBytes(ng, "Http.serve", body), cookies}
+		answer := reply{resp: resp, stream: stream, cookies: cookies}
+		switch {
+		case stream == nil:
+			answer.body = textOrBytes(ng, "Http.serve", body)
+		case stream.isClosed():
+			ng.Panic("Http.serve: the reply's body is a closed File.Handle; serve reads it after the handler returns, and closes it")
+		case stream.source().r == nil:
+			ng.Panic("Http.serve: the reply's body is a File.Handle that is not open for reading")
+		}
+		handed = true
+		result <- answer
 	})
 	answer, ok := <-result
 	if !ok {
@@ -427,7 +451,134 @@ func serveRequest(g *interp.Goroutine, handler value.Value, lim limits, w http.R
 	if _, set := w.Header()["Content-Type"]; !set {
 		w.Header()["Content-Type"] = nil // sent as given: no type sniffed from the body
 	}
-	send(int(status.(int64)), answer.body)
+	if answer.stream == nil {
+		send(int(status.(int64)), answer.body)
+		return
+	}
+	if !sendStream(w, r, rc, int(status.(int64)), answer.stream, lim.write) {
+		clear(w.Header())
+		send(http.StatusInternalServerError, "")
+	}
+}
+
+// isLength reports whether s is a Content-Length: a whole number that is not negative.
+func isLength(s string) bool {
+	n, err := strconv.ParseInt(s, 10, 64)
+	return err == nil && n >= 0
+}
+
+// streamChunk is the most that one read of a streamed body takes, and so that one write sends.
+const streamChunk = 64 << 10
+
+var streamChunks = sync.Pool{New: func() any { return new([streamChunk]byte) }}
+
+// sendStream sends a reply whose body is the handle h: what h reads from where it stands to
+// its end, each chunk written as it is read, the handle's read slot held, and h closed after.
+// A regular file has a length, which is the reply's Content-Length and the most that is sent.
+// Anything else is sent without one, its headers flushed at once and each chunk as it comes.
+// A reply without a body, to HEAD or with status 204 or 304, reads nothing.
+//
+// The write timeout bounds each write, not the reply, and nothing bounds a read. A read that
+// waits ends with the request's context, which is done once the client has gone or the server
+// closes the connection. A reply that its source leaves short is aborted, so that the
+// connection closes and the client does not take the body for whole.
+//
+// It reports false when nothing was sent because the handle could not be read, having been
+// closed since the handler returned; a request that ended first has nothing to answer.
+func sendStream(w http.ResponseWriter, r *http.Request, rc *http.ResponseController, status int, h *Handle, limit time.Duration) bool {
+	ctx := r.Context()
+	bodiless := r.Method == http.MethodHead || status == http.StatusNoContent || status == http.StatusNotModified
+	started, short := false, false
+	src := h.source()
+	src.read(ctx, func() value.Value {
+		started = true
+		n, known := src.length()
+		head := w.Header()
+		switch {
+		case r.Method == http.MethodHead && isLength(head.Get("Content-Length")):
+			// the length the handler states, of a body it did not build
+		case known:
+			head.Set("Content-Length", strconv.FormatInt(n, 10))
+		default:
+			head.Del("Content-Length")
+		}
+		bound := func() {
+			if limit > 0 {
+				rc.SetWriteDeadline(time.Now().Add(limit))
+			}
+		}
+		if limit > 0 {
+			defer rc.SetWriteDeadline(time.Time{})
+		}
+		bound()
+		w.WriteHeader(status)
+		if bodiless {
+			rc.Flush()
+			return nil
+		}
+		if !known && rc.Flush() != nil {
+			return nil
+		}
+		in := handleReader{src}
+		buf := streamChunks.Get().(*[streamChunk]byte)
+		defer streamChunks.Put(buf)
+		for !known || n > 0 {
+			chunk := buf[:]
+			if known && n < streamChunk {
+				chunk = chunk[:n]
+			}
+			k, err := in.Read(chunk)
+			if k > 0 {
+				bound()
+				if _, err := w.Write(chunk[:k]); err != nil {
+					return nil // the client has gone, or did not take the chunk in time
+				}
+				if !known && rc.Flush() != nil {
+					return nil
+				}
+				n -= int64(k)
+			}
+			if err != nil {
+				// The end of the input ends a body that has no length. Anything else leaves
+				// the reply short, unless it is the request's own end that ended the read.
+				short = ctx.Err() == nil && (known || err != io.EOF)
+				return nil
+			}
+		}
+		bound()
+		rc.Flush()
+		return nil
+	})
+	h.close()
+	if short {
+		panic(http.ErrAbortHandler)
+	}
+	return started || ctx.Err() != nil
+}
+
+// readBody is Http.readBody: a reply's body as new Bytes. A handle is read from where it stands
+// to its end, under ctx, and closed, whether or not the read succeeds.
+func readBody(g *interp.Goroutine, who string, a []value.Value) value.Value {
+	r, ok := a[0].(*value.Record)
+	if !ok || r.Tag != ReplyTag {
+		g.Panic("%s needs an Http.Reply, got %s", who, value.Describe(a[0]))
+	}
+	body, _ := r.Field("body")
+	h, ok := body.(*Handle)
+	if !ok {
+		return value.Ok(bytesValue([]byte(textOrBytes(g, who, body))))
+	}
+	ctx := waitContext(g, who, a[1])
+	defer g.AfterWait()
+	defer h.close()
+	src := h.source()
+	return src.read(ctx, func() value.Value {
+		data, err := io.ReadAll(handleReader{src})
+		if err != nil {
+			return handleErr(err)
+		}
+		return value.Ok(bytesValue(data))
+	})
 }
 
 func init() {
@@ -456,6 +607,14 @@ func init() {
 				return nil
 			}),
 			fn("Http.serve", "l, handler, ctx?, maxBody?, readTimeout?, writeTimeout?, idleTimeout?", serve),
+			fn("Http.readBody", "reply, ctx?", readBody),
+			fn("Http.file", "req, root, path?, headers?", fileReply),
+			fn("Http.mimeType", "path", func(g *interp.Goroutine, who string, a []value.Value) value.Value {
+				if t, ok := mimeType(stringArg(g, who, a[0])); ok {
+					return value.Text(t)
+				}
+				return value.Null
+			}),
 		)
 	})
 }

@@ -1,0 +1,107 @@
+// spec: stdlib Http; stdlib File; stdlib Os
+// For a streamed body writeTimeout bounds each write and not the reply. A stream whose chunks
+// come further apart than the timeout, and which lasts longer than it, arrives whole. A file
+// that a slow but steady client takes longer than the timeout to read arrives whole too, while
+// a client that stops reading is cut off. A file that ends before the length it had when the
+// handler returned leaves the reply short, and the connection is closed. A stream with no end
+// holds the shutdown of serve, so the program closes its source when the context is done, and
+// serve then returns at once.
+let dir = Os.args()[0]
+let size = 32 * 1024 * 1024
+let big = Path.join([dir, "big.bin"])
+File.writeBytes(big, Bytes.new(size)).unwrap()
+let stop = Context.new()
+
+func handle(req: Http.Request): Http.Reply {
+  if req.path == "/big" { return Http.Reply{ status: 200, headers: Map{}, body: File.open(big).unwrap() } }
+  let pipe = Os.openPipe().unwrap()
+  if req.path == "/slow" {
+    go {
+      defer { File.close(pipe.write) }
+      for n in Iter.range(1, 3) {
+        Time.sleep(500ms)
+        if File.writeText(pipe.write, "part ${n}\n") is Err { break }
+      }
+    }
+  } else {
+    // no end of its own: it ends when serve is told to stop
+    go {
+      stop.wait()
+      File.close(pipe.write)
+    }
+  }
+  Http.Reply{ status: 200, headers: Map{}, body: pipe.read }
+}
+
+let l = Net.listen("127.0.0.1:0").unwrap()
+let addr = Net.address(l)
+let served: Channel[Result[void, Error]] = Channel.new(1)
+go { served.send(Http.serve(l, handle, stop, writeTimeout: 400ms)) }
+
+let slow = Http.get("http://${addr}/slow", timeout: 5s).unwrap()
+println("${slow.status} ${Json.stringify(slow.text())}")
+
+// drain reads the rest of conn, pausing after every pause chunks, and counts the bytes.
+func drain(conn: File.Handle, pause: int): int {
+  var got = 0
+  var chunks = 0
+  while true {
+    let chunk = conn.readChunk(65536, Context.new(5s)).unwrap()
+    if chunk == null { return got }
+    got += len(chunk)
+    chunks += 1
+    if pause > 0 && chunks % pause == 0 { Time.sleep(50ms) }
+  }
+}
+
+// a steady reader that takes longer than writeTimeout for the whole file
+let steady = Net.dial(addr).unwrap()
+steady.writeText("GET /big HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n").unwrap()
+let begun = Time.now()
+println(drain(steady, 32) > size)
+println(Time.compare(Time.now(), Time.add(begun, 400ms)) > 0)
+steady.close()
+
+// a reader that stops
+let lazy = Net.dial(addr).unwrap()
+lazy.writeText("GET /big HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n").unwrap()
+println(lazy.readLine(Context.new(5s)))
+Time.sleep(800ms)
+println(drain(lazy, 0) < size)
+lazy.close()
+
+// the file loses its end while a reader is behind
+let short = Net.dial(addr).unwrap()
+short.writeText("GET /big HTTP/1.1\r\nHost: x\r\n\r\n").unwrap()
+println(short.readLine(Context.new(5s)))
+println(short.readLine(Context.new(5s)))
+File.write(big, "").unwrap()
+let got = drain(short, 0)
+println(got > 0 && got < size)
+short.close()
+
+// a stream with no end, open while serve is stopped
+let open = Net.dial(addr).unwrap()
+open.writeText("GET /open HTTP/1.1\r\nHost: x\r\n\r\n").unwrap()
+println(open.readLine(Context.new(5s)))
+let asked = Time.now()
+stop.cancel()
+println(served.receive())
+println(Time.compare(Time.now(), Time.add(asked, 2s)) < 0)
+println(open.readAll(Context.new(5s)).unwrap().endsWith("0\r\n\r\n"))
+open.close()
+
+// expect
+// args: $TMP
+// out: 200 "part 1\npart 2\n"
+// out: true
+// out: true
+// out: Ok{ value: "HTTP/1.1 200 OK" }
+// out: true
+// out: Ok{ value: "HTTP/1.1 200 OK" }
+// out: Ok{ value: "Content-Length: 33554432" }
+// out: true
+// out: Ok{ value: "HTTP/1.1 200 OK" }
+// out: Ok{ value: void }
+// out: true
+// out: true

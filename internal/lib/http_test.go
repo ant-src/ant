@@ -20,7 +20,7 @@ func TestHttpDefaults(t *testing.T) {
 	}
 	want := map[string]string{
 		"Http.Response": "type Http.Response = { status: int, headers: Map[string, string], bytes: Bytes, cookies: Array[string] = [] }",
-		"Http.Reply":    "type Http.Reply = { status: int, headers: Map[string, string], body: string | Bytes, cookies: Array[string] = [] }",
+		"Http.Reply":    "type Http.Reply = { status: int, headers: Map[string, string], body: string | Bytes | File.Handle, cookies: Array[string] = [] }",
 		"Http.serve":    "func Http.serve(l: Net.Listener, handler: func(Http.Request): Http.Reply, ctx: Context | null = null, maxBody: int = 1048576, readTimeout: Time.Duration | null = 1m, writeTimeout: Time.Duration | null = 1m, idleTimeout: Time.Duration | null = 2m): Result[void, Error]",
 	}
 	for _, d := range f.Decls {

@@ -25,6 +25,9 @@ late gets status 408. writeTimeout bounds the sending of a reply, from the retur
 idleTimeout is how long a connection kept alive may wait for its next request. None of them counts
 the time handler runs, and null sets no bound.
 
+For a reply whose body is a File.Handle, writeTimeout bounds each write and not the whole reply, so
+a stream may stay open and a client that stops reading is still cut off.
+
 A timeout that is not positive, or that has years, months, or weeks, is an Err, and so is a negative
 maxBody.
 
@@ -42,6 +45,10 @@ maxBody.
 - `query` is raw; parse it with [Url.parseQuery](../Url/parseQuery.md).
 - A request body is read whole before `handler` runs, up to `maxBody`, which is 1 MiB unless given.
   A longer body gets status 413, and `handler` is not called.
+- A reply whose body is a [File.Handle](../File/types/Handle.md) is streamed: the server sends what
+  the handle reads, a chunk at a time, and closes it. A file is sent without being read into memory,
+  and a pipe is sent as it is written. [Http.file](file.md) builds such a reply for a file under a
+  directory.
 - The three timeouts bound what the client paces: `readTimeout` the sending of a request,
   `writeTimeout` the taking of a reply, and `idleTimeout` the wait between two requests on one
   connection. None counts the time `handler` runs. The defaults are one minute, one minute, and two
@@ -406,6 +413,39 @@ stop.cancel()
 done
 ```
 
+For a reply whose body is a handle, `writeTimeout` bounds each write and not the whole reply: it is
+how long one chunk may wait for the client to take it. The time between chunks is not counted. This
+stream lasts longer than the timeout, with pauses longer than it, and arrives whole:
+
+```ant
+func progress(req: Http.Request): Http.Reply {
+  let pipe = Os.openPipe().unwrap()
+  go {
+    for step in ["one", "two", "three"] {
+      Time.sleep(150ms)
+      if pipe.write.writeLine(step) is Err { break }
+    }
+    _ = pipe.write.close()
+  }
+  Http.Reply{ status: 200, headers: Map{}, body: pipe.read }
+}
+
+let listener = try Net.listen("127.0.0.1:0")
+let stop = Context.new()
+go { _ = Http.serve(listener, progress, stop, writeTimeout: 100ms) }
+print((try Http.get("http://${Net.address(listener)}/")).text())
+stop.cancel()
+```
+
+```text
+one
+two
+three
+```
+
+A client that stops reading a streamed reply is still cut off, one `writeTimeout` after the server
+has a chunk it cannot hand over.
+
 ### idleTimeout
 
 `idleTimeout` is how long a connection that is kept alive may wait for its next request, two minutes
@@ -524,6 +564,70 @@ stop.cancel()
 ```text
 {"total":6.5}
 400 want a JSON array of numbers
+```
+
+Serve a directory of files beside the program's own pages. [Http.file](file.md) answers with the
+file the path names, and with 404 when there is none:
+
+<!-- test: file public/site.css
+body { margin: 0 }
+-->
+
+```ant
+func handle(req: Http.Request): Http.Reply {
+  if req.path == "/" { return Http.Reply{ status: 200, headers: Map{}, body: "home" } }
+  Http.file(req, "public")
+}
+
+let listener = try Net.listen("127.0.0.1:0")
+let stop = Context.new()
+go { _ = Http.serve(listener, handle, stop) }
+let base = "http://${Net.address(listener)}"
+let css = try Http.get("${base}/site.css")
+println("${css.status} ${css.headers["Content-Type"]}")
+println((try Http.get("${base}/app.js")).status)
+stop.cancel()
+```
+
+```text
+200 text/css; charset=utf-8
+404
+```
+
+Send events as they happen. The handler returns the reading end of a pipe, a goroutine writes to the
+other end, and each event reaches the client when it is written. A write that fails means the client
+has left:
+
+```ant
+func events(req: Http.Request): Http.Reply {
+  let pipe = Os.openPipe().unwrap()
+  go {
+    for n in Iter.range(1, 4) {
+      if pipe.write.writeText("data: tick ${n}\n\n") is Err { break }
+      Time.sleep(20ms)
+    }
+    _ = pipe.write.close()
+  }
+  Http.Reply{ status: 200, headers: Map{ "Content-Type": "text/event-stream" }, body: pipe.read }
+}
+
+let listener = try Net.listen("127.0.0.1:0")
+let stop = Context.new()
+go { _ = Http.serve(listener, events, stop) }
+
+let conn = try Net.dial(Net.address(listener))
+try conn.writeText("GET /events HTTP/1.0\r\n\r\n")
+for line in (try conn.readAll()).split("\r\n\r\n")[1].trim().split("\n\n") {
+  println(line)
+}
+try conn.close()
+stop.cancel()
+```
+
+```text
+data: tick 1
+data: tick 2
+data: tick 3
 ```
 
 A proxy passes the upstream body on as `bytes`, unchanged:
@@ -668,8 +772,41 @@ println(Http.serve(listener, { Http.Reply{ status: 204, headers: Map{}, body: ""
 Err{ error: Error{ message: "readTimeout: the timeout is zero or negative", kind: null } }
 ```
 
+A stream that has no end holds the server's shutdown: `Http.serve` waits five seconds for it, and
+then closes the connection. Close the stream's source when `ctx` is done, and the server stops at
+once:
+
+```ant
+let stop = Context.new()
+
+func clock(req: Http.Request): Http.Reply {
+  let pipe = Os.openPipe().unwrap()
+  go {
+    stop.wait()
+    _ = pipe.write.close() // the end of the stream
+  }
+  Http.Reply{ status: 200, headers: Map{}, body: pipe.read }
+}
+
+let listener = try Net.listen("127.0.0.1:0")
+let served: Channel[Result[void, Error]] = Channel.new(1)
+go { served.send(Http.serve(listener, clock, stop)) }
+
+let conn = try Net.dial(Net.address(listener))
+try conn.writeText("GET / HTTP/1.1\r\nHost: x\r\n\r\n")
+println(try conn.readLine())
+stop.cancel()
+println(served.receive(Context.new(timeout: 2s)))
+```
+
+```text
+HTTP/1.1 200 OK
+Ok{ value: void }
+```
+
 ## See also
 
+[Http.file](file.md), [Http.readBody](readBody.md), [Http.mimeType](mimeType.md),
 [Http.get](get.md), [Http.post](post.md), [Http.request](request.md),
 [Http.Request](types/Request.md), [Http.Reply](types/Reply.md), [Net.listen](../Net/listen.md),
 [Net.address](../Net/address.md), [Os.interrupt](../Os/interrupt.md),

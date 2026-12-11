@@ -1,0 +1,304 @@
+// spec: stdlib Http; stdlib File
+// Http.file answers a request with a file under a root, as a reply and without a server. A file
+// gives 200 with its type, length and time, and a body that is a handle on the file, which
+// Http.readBody reads; for HEAD the body is empty and the headers are the same. Conditions give
+// 304 and 412, one range 206, a range past the end 416, and several ranges the whole file. A
+// directory is served by its index.html and never listed. A path that comes from the request is
+// redirected to its canonical form, and a path given is not. Failures are replies: 404 for what
+// is missing, for a path through a file and for a missing root, with the headers that describe
+// a file removed, and 500 for what is none of these, as a root that is a file.
+let dir = Os.args()[0]
+let modified = Time.parseInstant("2026-03-04T05:06:07Z").unwrap()
+
+func put(name: string, text: string): void {
+  let path = Path.join([dir, name])
+  File.mkdir(Path.dir(path)).unwrap()
+  File.write(path, text).unwrap()
+  File.touch(path, modified).unwrap()
+}
+
+func request(method: string, path: string, headers: Map[string, string] = Map{}, query: string = ""): Http.Request {
+  Http.Request{ method: method, path: path, query: query, headers: headers, bytes: Bytes.new(), remote: "127.0.0.1:1" }
+}
+
+// show prints a reply, with the body read when it is a handle.
+func show(what: string, reply: Http.Reply): void {
+  let b = reply.body
+  let kind = if b is string { "string" } else if b is Bytes { "Bytes" } else { "handle" }
+  let text = String.fromBytesLossy(Http.readBody(reply).unwrap())
+  println("${what}: ${reply.status} ${kind} ${Json.stringify(text)}")
+  for e in reply.headers.entries() { println("  ${e.key}: ${e.value}") }
+}
+
+put("site.css", "body {}")
+put("docs/index.html", "<h1>Docs</h1>")
+put("docs/guide.txt", "0123456789")
+put("empty/keep.txt", "")
+put("data", "{\"a\": 1}")
+put("blob", "\u{0}\u{1}\u{2}")
+put(".env", "SECRET=1")
+File.mkdir(Path.join([dir, "bare"])).unwrap()
+
+show("file", Http.file(request("GET", "/site.css"), dir))
+show("head", Http.file(request("HEAD", "/site.css"), dir))
+show("post", Http.file(request("POST", "/site.css"), dir))
+show("sniffed text", Http.file(request("GET", "/data"), dir))
+show("sniffed bytes", Http.file(request("GET", "/blob"), dir))
+show("empty file", Http.file(request("GET", "/empty/keep.txt", Map{ "Range": "bytes=0-4" }), dir))
+show("dotfile", Http.file(request("GET", "/.env"), dir))
+show("cleaned", Http.file(request("GET", "/docs/../x/../site.css"), dir))
+show("no slash", Http.file(request("GET", "site.css"), dir))
+
+println("-- conditions and ranges")
+let since = Map{ "If-Modified-Since": "Wed, 04 Mar 2026 05:06:07 GMT" }
+show("not modified", Http.file(request("GET", "/site.css", since), dir))
+show("modified", Http.file(request("GET", "/site.css", Map{ "If-Modified-Since": "Wed, 04 Mar 2026 05:06:06 GMT" }), dir))
+show("unmodified since", Http.file(request("GET", "/site.css", Map{ "If-Unmodified-Since": "Wed, 04 Mar 2026 05:06:06 GMT" }), dir))
+show("range", Http.file(request("GET", "/docs/guide.txt", Map{ "Range": "bytes=2-5" }), dir))
+show("suffix range", Http.file(request("GET", "/docs/guide.txt", Map{ "Range": "bytes=-3" }), dir))
+show("head range", Http.file(request("HEAD", "/docs/guide.txt", Map{ "Range": "bytes=2-5" }), dir))
+show("past the end", Http.file(request("GET", "/docs/guide.txt", Map{ "Range": "bytes=10-" }), dir))
+show("two ranges", Http.file(request("GET", "/docs/guide.txt", Map{ "Range": "bytes=0-1,4-5" }), dir))
+show("lower-case request header", Http.file(request("GET", "/docs/guide.txt", Map{ "range": "bytes=0-0" }), dir))
+
+println("-- headers")
+let tagged = Map{ "ETag": "\"v1\"", "Cache-Control": "max-age=60", "Content-Type": "text/x-guide" }
+show("with headers", Http.file(request("GET", "/docs/guide.txt"), dir, headers: tagged))
+show("etag matches", Http.file(request("GET", "/docs/guide.txt", Map{ "If-None-Match": "W/\"v1\"" }), dir, headers: tagged))
+show("etag differs", Http.file(request("HEAD", "/docs/guide.txt", Map{ "If-None-Match": "\"v0\"" }), dir, headers: tagged))
+show("if-match fails", Http.file(request("GET", "/docs/guide.txt", Map{ "If-Match": "\"v0\"" }), dir, headers: tagged))
+show("if-range differs", Http.file(request("GET", "/docs/guide.txt", Map{ "Range": "bytes=0-0", "If-Range": "\"v0\"" }), dir, headers: tagged))
+show("missing with headers", Http.file(request("GET", "/docs/none.txt"), dir, headers: tagged))
+println(tagged.keys())
+
+println("-- directories and redirects")
+show("directory", Http.file(request("GET", "/docs/"), dir))
+show("root without index", Http.file(request("GET", "/"), dir))
+show("bare directory", Http.file(request("GET", "/bare/"), dir))
+show("directory, no slash", Http.file(request("GET", "/docs", query: "a=1&b=2"), dir))
+show("file, slash", Http.file(request("GET", "/site.css/"), dir))
+show("index.html", Http.file(request("GET", "/docs/index.html"), dir))
+File.mkdir(Path.join([dir, "a b"])).unwrap()
+File.mkdir(Path.join([dir, "a:b"])).unwrap()
+show("a space", Http.file(request("GET", "/a b"), dir))
+show("a colon", Http.file(request("GET", "/a:b"), dir))
+
+println("-- a path given")
+show("given", Http.file(request("GET", "/static/site.css"), dir, path: "site.css"))
+show("given directory", Http.file(request("GET", "/anything"), dir, path: "docs"))
+show("given index.html", Http.file(request("GET", "/anything"), dir, path: "/docs/index.html"))
+show("given, climbing", Http.file(request("GET", "/anything"), dir, path: "../../../site.css"))
+show("given, missing", Http.file(request("GET", "/site.css"), dir, path: "none.css"))
+
+println("-- failures")
+show("missing", Http.file(request("GET", "/none.css"), dir))
+show("through a file", Http.file(request("GET", "/site.css/more"), dir))
+show("a NUL", Http.file(request("GET", "/a\u{0}b"), dir))
+show("a long name", Http.file(request("GET", "/" + String.repeat("x", 5000)), dir))
+show("missing root", Http.file(request("GET", "/site.css"), Path.join([dir, "none"])))
+show("empty root", Http.file(request("GET", "/site.css"), ""))
+show("root is a file", Http.file(request("GET", "/"), Path.join([dir, "site.css"])))
+
+// A reply that is not sent holds the file open until its body is closed.
+let unsent = Http.file(request("GET", "/site.css"), dir)
+let body = unsent.body
+if !(body is string) && !(body is Bytes) {
+  println(File.close(body))
+  println(Http.readBody(unsent))
+}
+
+// expect
+// args: $TMP
+// out: file: 200 handle "body {}"
+// out:   Accept-Ranges: bytes
+// out:   Content-Length: 7
+// out:   Content-Type: text/css; charset=utf-8
+// out:   Last-Modified: Wed, 04 Mar 2026 05:06:07 GMT
+// out: head: 200 string ""
+// out:   Accept-Ranges: bytes
+// out:   Content-Length: 7
+// out:   Content-Type: text/css; charset=utf-8
+// out:   Last-Modified: Wed, 04 Mar 2026 05:06:07 GMT
+// out: post: 200 handle "body {}"
+// out:   Accept-Ranges: bytes
+// out:   Content-Length: 7
+// out:   Content-Type: text/css; charset=utf-8
+// out:   Last-Modified: Wed, 04 Mar 2026 05:06:07 GMT
+// out: sniffed text: 200 handle "{\"a\": 1}"
+// out:   Accept-Ranges: bytes
+// out:   Content-Length: 8
+// out:   Content-Type: text/plain; charset=utf-8
+// out:   Last-Modified: Wed, 04 Mar 2026 05:06:07 GMT
+// out: sniffed bytes: 200 handle "\u0000\u0001\u0002"
+// out:   Accept-Ranges: bytes
+// out:   Content-Length: 3
+// out:   Content-Type: application/octet-stream
+// out:   Last-Modified: Wed, 04 Mar 2026 05:06:07 GMT
+// out: empty file: 200 handle ""
+// out:   Accept-Ranges: bytes
+// out:   Content-Length: 0
+// out:   Content-Type: text/plain; charset=utf-8
+// out:   Last-Modified: Wed, 04 Mar 2026 05:06:07 GMT
+// out: dotfile: 200 handle "SECRET=1"
+// out:   Accept-Ranges: bytes
+// out:   Content-Length: 8
+// out:   Content-Type: text/plain; charset=utf-8
+// out:   Last-Modified: Wed, 04 Mar 2026 05:06:07 GMT
+// out: cleaned: 200 handle "body {}"
+// out:   Accept-Ranges: bytes
+// out:   Content-Length: 7
+// out:   Content-Type: text/css; charset=utf-8
+// out:   Last-Modified: Wed, 04 Mar 2026 05:06:07 GMT
+// out: no slash: 200 handle "body {}"
+// out:   Accept-Ranges: bytes
+// out:   Content-Length: 7
+// out:   Content-Type: text/css; charset=utf-8
+// out:   Last-Modified: Wed, 04 Mar 2026 05:06:07 GMT
+// out: -- conditions and ranges
+// out: not modified: 304 string ""
+// out:   Last-Modified: Wed, 04 Mar 2026 05:06:07 GMT
+// out: modified: 200 handle "body {}"
+// out:   Accept-Ranges: bytes
+// out:   Content-Length: 7
+// out:   Content-Type: text/css; charset=utf-8
+// out:   Last-Modified: Wed, 04 Mar 2026 05:06:07 GMT
+// out: unmodified since: 412 string ""
+// out:   Content-Type: text/css; charset=utf-8
+// out:   Last-Modified: Wed, 04 Mar 2026 05:06:07 GMT
+// out: range: 206 handle "2345"
+// out:   Accept-Ranges: bytes
+// out:   Content-Length: 4
+// out:   Content-Range: bytes 2-5/10
+// out:   Content-Type: text/plain; charset=utf-8
+// out:   Last-Modified: Wed, 04 Mar 2026 05:06:07 GMT
+// out: suffix range: 206 handle "789"
+// out:   Accept-Ranges: bytes
+// out:   Content-Length: 3
+// out:   Content-Range: bytes 7-9/10
+// out:   Content-Type: text/plain; charset=utf-8
+// out:   Last-Modified: Wed, 04 Mar 2026 05:06:07 GMT
+// out: head range: 206 string ""
+// out:   Accept-Ranges: bytes
+// out:   Content-Length: 4
+// out:   Content-Range: bytes 2-5/10
+// out:   Content-Type: text/plain; charset=utf-8
+// out:   Last-Modified: Wed, 04 Mar 2026 05:06:07 GMT
+// out: past the end: 416 string "invalid range: failed to overlap\n"
+// out:   Content-Range: bytes */10
+// out:   Content-Type: text/plain; charset=utf-8
+// out:   X-Content-Type-Options: nosniff
+// out: two ranges: 200 handle "0123456789"
+// out:   Accept-Ranges: bytes
+// out:   Content-Length: 10
+// out:   Content-Type: text/plain; charset=utf-8
+// out:   Last-Modified: Wed, 04 Mar 2026 05:06:07 GMT
+// out: lower-case request header: 206 handle "0"
+// out:   Accept-Ranges: bytes
+// out:   Content-Length: 1
+// out:   Content-Range: bytes 0-0/10
+// out:   Content-Type: text/plain; charset=utf-8
+// out:   Last-Modified: Wed, 04 Mar 2026 05:06:07 GMT
+// out: -- headers
+// out: with headers: 200 handle "0123456789"
+// out:   Accept-Ranges: bytes
+// out:   Cache-Control: max-age=60
+// out:   Content-Length: 10
+// out:   Content-Type: text/x-guide
+// out:   Etag: "v1"
+// out:   Last-Modified: Wed, 04 Mar 2026 05:06:07 GMT
+// out: etag matches: 304 string ""
+// out:   Cache-Control: max-age=60
+// out:   Etag: "v1"
+// out: etag differs: 200 string ""
+// out:   Accept-Ranges: bytes
+// out:   Cache-Control: max-age=60
+// out:   Content-Length: 10
+// out:   Content-Type: text/x-guide
+// out:   Etag: "v1"
+// out:   Last-Modified: Wed, 04 Mar 2026 05:06:07 GMT
+// out: if-match fails: 412 string ""
+// out:   Cache-Control: max-age=60
+// out:   Content-Type: text/x-guide
+// out:   Etag: "v1"
+// out:   Last-Modified: Wed, 04 Mar 2026 05:06:07 GMT
+// out: if-range differs: 200 handle "0123456789"
+// out:   Accept-Ranges: bytes
+// out:   Cache-Control: max-age=60
+// out:   Content-Length: 10
+// out:   Content-Type: text/x-guide
+// out:   Etag: "v1"
+// out:   Last-Modified: Wed, 04 Mar 2026 05:06:07 GMT
+// out: missing with headers: 404 string "404 page not found\n"
+// out:   Content-Type: text/plain; charset=utf-8
+// out:   X-Content-Type-Options: nosniff
+// out: ["ETag", "Cache-Control", "Content-Type"]
+// out: -- directories and redirects
+// out: directory: 200 handle "<h1>Docs</h1>"
+// out:   Accept-Ranges: bytes
+// out:   Content-Length: 13
+// out:   Content-Type: text/html; charset=utf-8
+// out:   Last-Modified: Wed, 04 Mar 2026 05:06:07 GMT
+// out: root without index: 404 string "404 page not found\n"
+// out:   Content-Type: text/plain; charset=utf-8
+// out:   X-Content-Type-Options: nosniff
+// out: bare directory: 404 string "404 page not found\n"
+// out:   Content-Type: text/plain; charset=utf-8
+// out:   X-Content-Type-Options: nosniff
+// out: directory, no slash: 301 string ""
+// out:   Location: docs/?a=1&b=2
+// out: file, slash: 301 string ""
+// out:   Location: ../site.css
+// out: index.html: 301 string ""
+// out:   Location: ./
+// out: a space: 301 string ""
+// out:   Location: a%20b/
+// out: a colon: 301 string ""
+// out:   Location: ./a:b/
+// out: -- a path given
+// out: given: 200 handle "body {}"
+// out:   Accept-Ranges: bytes
+// out:   Content-Length: 7
+// out:   Content-Type: text/css; charset=utf-8
+// out:   Last-Modified: Wed, 04 Mar 2026 05:06:07 GMT
+// out: given directory: 200 handle "<h1>Docs</h1>"
+// out:   Accept-Ranges: bytes
+// out:   Content-Length: 13
+// out:   Content-Type: text/html; charset=utf-8
+// out:   Last-Modified: Wed, 04 Mar 2026 05:06:07 GMT
+// out: given index.html: 200 handle "<h1>Docs</h1>"
+// out:   Accept-Ranges: bytes
+// out:   Content-Length: 13
+// out:   Content-Type: text/html; charset=utf-8
+// out:   Last-Modified: Wed, 04 Mar 2026 05:06:07 GMT
+// out: given, climbing: 200 handle "body {}"
+// out:   Accept-Ranges: bytes
+// out:   Content-Length: 7
+// out:   Content-Type: text/css; charset=utf-8
+// out:   Last-Modified: Wed, 04 Mar 2026 05:06:07 GMT
+// out: given, missing: 404 string "404 page not found\n"
+// out:   Content-Type: text/plain; charset=utf-8
+// out:   X-Content-Type-Options: nosniff
+// out: -- failures
+// out: missing: 404 string "404 page not found\n"
+// out:   Content-Type: text/plain; charset=utf-8
+// out:   X-Content-Type-Options: nosniff
+// out: through a file: 404 string "404 page not found\n"
+// out:   Content-Type: text/plain; charset=utf-8
+// out:   X-Content-Type-Options: nosniff
+// out: a NUL: 404 string "404 page not found\n"
+// out:   Content-Type: text/plain; charset=utf-8
+// out:   X-Content-Type-Options: nosniff
+// out: a long name: 404 string "404 page not found\n"
+// out:   Content-Type: text/plain; charset=utf-8
+// out:   X-Content-Type-Options: nosniff
+// out: missing root: 404 string "404 page not found\n"
+// out:   Content-Type: text/plain; charset=utf-8
+// out:   X-Content-Type-Options: nosniff
+// out: empty root: 404 string "404 page not found\n"
+// out:   Content-Type: text/plain; charset=utf-8
+// out:   X-Content-Type-Options: nosniff
+// out: root is a file: 500 string "500 Internal Server Error\n"
+// out:   Content-Type: text/plain; charset=utf-8
+// out:   X-Content-Type-Options: nosniff
+// out: Ok{ value: void }
+// out: Err{ error: Error{ message: "the file is closed", kind: null } }

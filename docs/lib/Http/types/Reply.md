@@ -4,7 +4,7 @@
 # Http.Reply
 
 ```ant signature
-type Http.Reply = { status: int, headers: Map[string, string], body: string | Bytes, cookies: Array[string] = [] }
+type Http.Reply = { status: int, headers: Map[string, string], body: string | Bytes | File.Handle, cookies: Array[string] = [] }
 ```
 
 Http.Reply is what an [`Http.serve`](../serve.md) handler returns to answer a request.
@@ -12,8 +12,17 @@ Http.Reply is what an [`Http.serve`](../serve.md) handler returns to answer a re
 body is sent as given: a string as its UTF-8, and Bytes as they are, copied when the handler
 returns. A 204 or 304 reply has no body and no Content-Length.
 
+A body that is a File.Handle is streamed: the server sends what the handle reads, from where it
+stands to its end, a chunk at a time, and then closes it. The handler does not close it, and a
+handle that is closed when the handler returns panics. A regular file gives a Content-Length, and
+anything else is sent without one, each chunk as it comes.
+
+A reply that holds a handle and is never sent keeps it open, so whatever drops the reply closes the
+handle, with [`File.close`](../../File/close.md) or [`Http.readBody`](../readBody.md).
+
 The reply carries the headers given, plus Date and Content-Length from body, which replaces a
-Content-Length the handler gives.
+Content-Length the handler gives. A reply to a HEAD request is sent without its body, and with the
+Content-Length the handler gives, when it gives one.
 
 Each string of cookies is sent as a Set-Cookie line of its own, in order, which a map of headers
 cannot say for more than one cookie.
@@ -27,6 +36,9 @@ A status outside 200 to 599 panics, and so do two header names that differ only 
 - The server sends the headers in `headers`, plus `Date` and a `Content-Length` from the body, which
   replaces one the handler gives. It fills in none, such as `Content-Type`, from the body.
 - A 204 or 304 reply goes out with no body and no `Content-Length`.
+- A `body` that is a [File.Handle](../../File/types/Handle.md) is streamed: the server reads it a
+  chunk at a time, sends each chunk as it comes, and closes the handle. The handler opens the handle
+  and does not close it. [Http.file](../file.md) returns such a reply for a file.
 - The panic ends only that request: the client gets status 500 with an empty body, and the server
   keeps serving.
 - A reply with a 3xx `status` and a `Location` header is a redirect. Whether it is followed is up to
@@ -76,8 +88,8 @@ Http.Reply{ status: 404, headers: Map{}, body: "not found", cookies: [] }
 
 ## Scope
 
-`body` is a string or `Bytes`. `Bytes` are sent as they are, so a reply can carry binary data that
-is not UTF-8:
+`body` is a string, `Bytes`, or a `File.Handle`. `Bytes` are sent as they are, so a reply can carry
+binary data that is not UTF-8:
 
 ```ant
 func handle(req: Http.Request): Http.Reply {
@@ -98,6 +110,73 @@ println(res.headers["Content-Length"])
 ```text
 Bytes(89 50 4e 47)
 4
+```
+
+A `body` that is an open file is sent from the file, without reading it into memory. The server
+closes the file once the reply is sent, and the `Content-Length` is the file's size:
+
+<!-- test: file report.csv
+day,visits
+mon,120
+tue,95
+-->
+
+```ant
+func handle(req: Http.Request): Http.Reply {
+  let file = File.open("report.csv")
+  if file is Err { return Http.Reply{ status: 404, headers: Map{}, body: "no report" } }
+  Http.Reply{ status: 200, headers: Map{ "Content-Type": "text/csv" }, body: file.value }
+}
+
+let listener = try Net.listen("127.0.0.1:0")
+let stop = Context.new()
+defer { Context.cancel(stop) }
+go { _ = Http.serve(listener, handle, stop) }
+
+let res = try Http.get("http://${Net.address(listener)}/report")
+println(res.headers["Content-Length"])
+print(res.text())
+```
+
+```text
+26
+day,visits
+mon,120
+tue,95
+```
+
+A `body` that is the reading end of a pipe is a stream: each piece reaches the client when it is
+written, and the reply ends when the writing end is closed. The length is not known ahead, so the
+reply has no `Content-Length`:
+
+```ant
+func handle(req: Http.Request): Http.Reply {
+  let pipe = Os.openPipe().unwrap()
+  go {
+    for step in ["fetching", "building", "done"] {
+      if pipe.write.writeLine(step) is Err { break } // the client left
+      Time.sleep(10ms)
+    }
+    _ = pipe.write.close()
+  }
+  Http.Reply{ status: 200, headers: Map{ "Content-Type": "text/plain" }, body: pipe.read }
+}
+
+let listener = try Net.listen("127.0.0.1:0")
+let stop = Context.new()
+defer { Context.cancel(stop) }
+go { _ = Http.serve(listener, handle, stop) }
+
+let res = try Http.get("http://${Net.address(listener)}/build")
+println(res.headers["Content-Length"])
+print(res.text())
+```
+
+```text
+null
+fetching
+building
+done
 ```
 
 `Content-Length` counts bytes, not characters: `"café ☕"` is six characters and nine bytes:
@@ -493,7 +572,7 @@ println(res.headers["Content-Type"] ?? "no Content-Type")
 no Content-Type
 ```
 
-`body` takes a string or `Bytes`, not `Html`. Interpolate the markup into a string:
+`body` takes a string, `Bytes`, or a handle, not `Html`. Interpolate the markup into a string:
 
 ```ant
 func page(): Html {
@@ -501,12 +580,67 @@ func page(): Html {
 }
 
 let wrong = Http.Reply{ status: 200, headers: Map{}, body: page() }
-// error: cannot use Html where string | Bytes is expected
+// error: cannot use Html where string | Bytes | File.Handle is expected
 let right = Http.Reply{ status: 200, headers: Map{}, body: "<!doctype html>${page()}" }
+```
+
+A handler that returns a handle does not close it. The usual `defer { f.close() }` runs when the
+handler returns, before the server reads the file. The server finds the handle closed, the handler's
+goroutine panics, and the client gets 500:
+
+<!-- test: file notes.txt
+some notes
+-->
+
+```ant
+func handle(req: Http.Request): Http.Reply {
+  let f = File.open("notes.txt").unwrap()
+  defer { f.close() }
+  Http.Reply{ status: 200, headers: Map{}, body: f }
+}
+
+let listener = try Net.listen("127.0.0.1:0")
+let stop = Context.new()
+defer { Context.cancel(stop) }
+go { _ = Http.serve(listener, handle, stop) }
+
+println((try Http.get("http://${Net.address(listener)}/")).status)
+```
+
+```text
+500
+```
+
+Leave the `defer` out: the server closes the handle once the reply is sent.
+
+`body` may be any of three types, so code that reads it handles all three, or calls
+[Http.readBody](../readBody.md), which gives the bytes of any of them. A handle has no `is` test, so
+it is what is left after `string` and `Bytes`:
+
+```ant
+func describe(reply: Http.Reply): string {
+  let body = reply.body
+  if body is string { return "text of ${len(body)} bytes" }
+  if body is Bytes { return "${len(body)} bytes" }
+  _ = body.close()
+  "a stream"
+}
+
+println(describe(Http.Reply{ status: 200, headers: Map{}, body: "hello" }))
+println(describe(Http.Reply{ status: 200, headers: Map{}, body: Bytes.new(3) }))
+println(describe(Http.Reply{ status: 200, headers: Map{}, body: Os.openPipe().unwrap().read }))
+```
+
+```text
+text of 5 bytes
+3 bytes
+a stream
 ```
 
 ## See also
 
-[Http.serve](../serve.md) · [Http.Request](Request.md) · [Http.Response](Response.md) ·
-[Http.request](../request.md) · [Net.listen](../../Net/listen.md) ·
-[Json.stringify](../../Json/stringify.md) · [Bytes](../../Bytes/index.md)
+[Http.serve](../serve.md) · [Http.file](../file.md) · [Http.readBody](../readBody.md) ·
+[Http.Request](Request.md) · [Http.Response](Response.md) · [Http.request](../request.md) ·
+[File.open](../../File/open.md) · [Os.openPipe](../../Os/openPipe.md) ·
+[Net.listen](../../Net/listen.md) · [Json.stringify](../../Json/stringify.md) ·
+[Bytes](../../Bytes/index.md)

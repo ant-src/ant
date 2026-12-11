@@ -1,0 +1,53 @@
+// spec: stdlib Http; stdlib File; stdlib Os
+// Http.readBody gives a reply's body as new Bytes: a string's UTF-8, a copy of Bytes, and what a
+// handle reads from where it stands to its end. It closes the handle, whether the read is Ok or
+// Err, so a second readBody of the reply is Err. A context ends a read that waits, and the
+// handle is closed then too.
+let dir = Os.args()[0]
+let path = Path.join([dir, "note.txt"])
+File.write(path, "hello, body").unwrap()
+
+func reply(body: string | Bytes | File.Handle): Http.Reply {
+  Http.Reply{ status: 200, headers: Map{}, body: body }
+}
+
+println(Http.readBody(reply("h\u{e9}")))
+println(Http.readBody(reply("")))
+
+let bytes = String.toBytes("abc")
+let copy = Http.readBody(reply(bytes)).unwrap()
+copy[0] = byte(0)
+println("${bytes} ${copy}")
+
+let f = File.open(path).unwrap()
+println(File.readExactly(f, 7))
+let rest = reply(f)
+println(rest.readBody().map({ String.fromBytesLossy(x) }))
+println(File.readLine(f))
+println(rest.readBody())
+
+let pipe = Os.openPipe().unwrap()
+File.writeText(pipe.write, "from a pipe").unwrap()
+File.close(pipe.write).unwrap()
+println(Http.readBody(reply(pipe.read)).map({ String.fromBytesLossy(x) }))
+
+// a pipe that nothing closes: the context ends the read, and the handle is closed
+let open = Os.openPipe().unwrap()
+File.writeText(open.write, "begun").unwrap()
+println(Http.readBody(reply(open.read), Context.new(100ms)))
+println(File.readLine(open.read))
+println(File.writeText(open.write, "more"))
+
+// expect
+// args: $TMP
+// out: Ok{ value: Bytes(68 c3 a9) }
+// out: Ok{ value: Bytes() }
+// out: Bytes(61 62 63) Bytes(00 62 63)
+// out: Ok{ value: Bytes(68 65 6c 6c 6f 2c 20) }
+// out: Ok{ value: "body" }
+// out: Err{ error: Error{ message: "the file is closed", kind: null } }
+// out: Err{ error: Error{ message: "the file is closed", kind: null } }
+// out: Ok{ value: "from a pipe" }
+// out: Err{ error: Error{ message: "timeout", kind: null } }
+// out: Err{ error: Error{ message: "the file is closed", kind: null } }
+// out: Err{ error: Error{ message: "broken pipe", kind: null } }

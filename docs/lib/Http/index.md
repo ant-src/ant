@@ -8,12 +8,13 @@ handler for each request on a goroutine of its own.
 
 <!-- end generated -->
 
-`Http` is a client and a server in four functions. [Http.request](request.md) sends one request and
+`Http` is a client and a server in a few functions. [Http.request](request.md) sends one request and
 reads the whole response, and [Http.get](get.md) and [Http.post](post.md) are `Http.request` with
 the method filled in. [Http.serve](serve.md) answers requests on a [Net.Listener](../Net/index.md)
 by calling a handler, a function from an [Http.Request](types/Request.md) to an
 [Http.Reply](types/Reply.md). Everything else is plain data: the client gets an
-[Http.Response](types/Response.md) record back, and a handler returns a record.
+[Http.Response](types/Response.md) record back, and a handler returns a record. [Http.file](file.md)
+builds the reply that answers a request with a file.
 
 ## Details
 
@@ -24,6 +25,8 @@ by calling a handler, a function from an [Http.Request](types/Request.md) to an
 - A body is read whole, by the client and by the server, and is held once, as received, in `bytes`.
   [Http.text](text.md) decodes it. The server reads at most `maxBody` bytes of a request, 1 MiB
   unless given, and answers a longer one with status 413.
+- A reply's body may also be a [File.Handle](../File/types/Handle.md), an open file or the reading
+  end of a pipe. The server streams it: it sends each chunk as it reads it, and closes the handle.
 - Headers hold one string per name, and a repeated header is joined with `, `. Two names that differ
   only in case name one header: the client is `Err` on them, and a reply with them panics in the
   handler's goroutine.
@@ -286,6 +289,10 @@ Err{ error: Error{ message: "timeout", kind: null } }
 
 - [Http.serve](serve.md): answer every request on a listener with a handler, each on a goroutine of
   its own, with limits on the size of a body and on a slow client
+- [Http.file](file.md): the reply that answers a request with a file under a directory, with
+  conditions, ranges, and `index.html`
+- [Http.mimeType](mimeType.md): the media type for a file name's extension
+- [Http.readBody](readBody.md): the body of a reply as `Bytes`, whatever its form
 
 ### Types
 
@@ -293,8 +300,8 @@ Err{ error: Error{ message: "timeout", kind: null } }
   cookies
 - [Http.Request](types/Request.md): what a handler gets: method, path, query, headers, body, and the
   client's address
-- [Http.Reply](types/Reply.md): what a handler returns: status, headers, a body of text or `Bytes`,
-  and cookies
+- [Http.Reply](types/Reply.md): what a handler returns: status, headers, a body of text, `Bytes`, or
+  a handle to stream, and cookies
 
 ## Applications
 
@@ -568,6 +575,7 @@ on Ctrl-C.
 ## See also
 
 [Http.get](get.md) · [Http.post](post.md) · [Http.request](request.md) · [Http.serve](serve.md) ·
+[Http.file](file.md) · [Http.mimeType](mimeType.md) · [Http.readBody](readBody.md) ·
 [Http.Response](types/Response.md) · [Http.Request](types/Request.md) · [Http.Reply](types/Reply.md)
 · [Net.listen](../Net/listen.md) · [Net.address](../Net/address.md) · [Context](../Context/index.md)
 · [Url](../Url/index.md) · [Json.parse](../Json/parse.md) · [Json.decode](../Json/decode.md)

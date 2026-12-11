@@ -1,0 +1,106 @@
+// spec: stdlib Http; stdlib File
+// A handler returns Http.file's reply and serve sends it: the file's bytes with its length and
+// type, the part a Range asks for, nothing but the headers for HEAD, with the length of the
+// file, and 304 for a condition that holds. A connection is kept alive from one file to the
+// next. A path given maps a prefix of the site to the root.
+let dir = Os.args()[0]
+let modified = Time.parseInstant("2026-03-04T05:06:07Z").unwrap()
+for name in ["index.html", "app.js", "data.bin"] {
+  let path = Path.join([dir, name])
+  File.write(path, if name == "data.bin" { String.repeat("0123456789", 20000) } else { "<${name}>" }).unwrap()
+  File.touch(path, modified).unwrap()
+}
+
+func handle(req: Http.Request): Http.Reply {
+  if req.path.startsWith("/static/") {
+    return Http.file(req, dir, path: req.path.trimPrefix("/static/"), headers: Map{ "Cache-Control": "no-cache" })
+  }
+  Http.file(req, dir)
+}
+
+let l = Net.listen("127.0.0.1:0").unwrap()
+let addr = Net.address(l)
+let stop = Context.new()
+let served: Channel[Result[void, Error]] = Channel.new(1)
+go { served.send(Http.serve(l, handle, stop)) }
+
+func get(path: string, headers: Map[string, string] = Map{}): void {
+  let r = Http.get("http://${addr}${path}", headers: headers, timeout: 5s).unwrap()
+  let text = r.text()
+  let body = if len(text) > 40 { "${len(r.bytes)} bytes" } else { Json.stringify(text) }
+  println("${path}: ${r.status} ${body}")
+  for e in r.headers.entries() {
+    if e.key != "Date" { println("  ${e.key}: ${e.value}") }
+  }
+}
+
+get("/")
+get("/app.js")
+get("/static/app.js")
+get("/data.bin")
+get("/data.bin", Map{ "Range": "bytes=199990-" })
+get("/app.js", Map{ "If-Modified-Since": "Wed, 04 Mar 2026 05:06:07 GMT" })
+get("/index.html")
+get("/none")
+let head = Http.request("HEAD", "http://${addr}/data.bin", timeout: 5s).unwrap()
+println("HEAD: ${head.status} ${head.headers["Content-Length"]} ${len(head.bytes)}")
+
+// one connection, three files
+let conn = Net.dial(addr).unwrap()
+for path in ["/app.js", "/static/index.html", "/app.js"] {
+  conn.writeText("GET ${path} HTTP/1.1\r\nHost: x\r\n\r\n").unwrap()
+  var length = 0
+  while true {
+    let line = conn.readLine(Context.new(5s)).unwrap() ?? ""
+    if line == "" { break }
+    if line.startsWith("Content-Length: ") { length = String.toInt(line.trimPrefix("Content-Length: ")) ?? 0 }
+  }
+  println(String.fromBytesLossy(conn.readExactly(length, Context.new(5s)).unwrap() ?? Bytes.new()))
+}
+conn.close()
+stop.cancel()
+println(served.receive())
+
+// expect
+// args: $TMP
+// out: /: 200 "<index.html>"
+// out:   Accept-Ranges: bytes
+// out:   Content-Length: 12
+// out:   Content-Type: text/html; charset=utf-8
+// out:   Last-Modified: Wed, 04 Mar 2026 05:06:07 GMT
+// out: /app.js: 200 "<app.js>"
+// out:   Accept-Ranges: bytes
+// out:   Content-Length: 8
+// out:   Content-Type: text/javascript; charset=utf-8
+// out:   Last-Modified: Wed, 04 Mar 2026 05:06:07 GMT
+// out: /static/app.js: 200 "<app.js>"
+// out:   Accept-Ranges: bytes
+// out:   Cache-Control: no-cache
+// out:   Content-Length: 8
+// out:   Content-Type: text/javascript; charset=utf-8
+// out:   Last-Modified: Wed, 04 Mar 2026 05:06:07 GMT
+// out: /data.bin: 200 200000 bytes
+// out:   Accept-Ranges: bytes
+// out:   Content-Length: 200000
+// out:   Content-Type: application/octet-stream
+// out:   Last-Modified: Wed, 04 Mar 2026 05:06:07 GMT
+// out: /data.bin: 206 "0123456789"
+// out:   Accept-Ranges: bytes
+// out:   Content-Length: 10
+// out:   Content-Range: bytes 199990-199999/200000
+// out:   Content-Type: application/octet-stream
+// out:   Last-Modified: Wed, 04 Mar 2026 05:06:07 GMT
+// out: /app.js: 304 ""
+// out:   Last-Modified: Wed, 04 Mar 2026 05:06:07 GMT
+// out: /index.html: 301 ""
+// out:   Content-Length: 0
+// out:   Location: ./
+// out: /none: 404 "404 page not found\n"
+// out:   Content-Length: 19
+// out:   Content-Type: text/plain; charset=utf-8
+// out:   X-Content-Type-Options: nosniff
+// out: HEAD: 200 200000 0
+// out: <app.js>
+// out: <index.html>
+// out: <app.js>
+// out: Ok{ value: void }
