@@ -417,8 +417,8 @@ true
 
 ### A reply has no text
 
-`Http.text` takes what arrives, not what a handler sends. An `Http.Reply` holds its body in `body`,
-already a string or `Bytes`:
+`Http.text` takes what arrives, not what a handler sends. An `Http.Reply` holds its body in `body`:
+a string, `Bytes`, or a handle, which [Http.readBody](readBody.md) reads as `Bytes`:
 
 ```ant
 let reply = Http.Reply{ status: 200, headers: Map{}, body: "hi" }

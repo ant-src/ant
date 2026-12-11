@@ -19,10 +19,11 @@ The table is fixed and the same on every host: Go's built-in one, plus .md, .otf
 
 - The lookup takes the extension of `path`, what [Path.ext](../Path/ext.md) returns, and ignores its
   letter case. The rest of the path is not looked at, and no file is read.
-- The table is fixed, so the answer is the same on every machine. It holds the types a web server
-  sends most: text, images, audio, video, fonts, and a few application types.
-- `null` means the table has no entry, not that the file has no type. A server usually falls back to
-  `application/octet-stream`. [Http.file](file.md) looks at the file's first bytes instead.
+- The table is fixed, so the answer is the same on every machine. The whole table is at the end of
+  [Scope](#scope).
+- `null` means the table has no entry, not that the file has no type. A handler picks its own
+  fallback, such as `application/octet-stream`. [Http.file](file.md) looks at the file's first bytes
+  instead.
 
 ## Basic examples
 
@@ -111,6 +112,63 @@ Http.mimeType("draft.")  // null
 Http.mimeType("")        // null
 ```
 
+The whole table. Every `text/` type carries `; charset=utf-8`, as in `text/css; charset=utf-8`:
+
+| Extensions                             | Type                                                                        |
+| -------------------------------------- | --------------------------------------------------------------------------- |
+| `.css`                                 | `text/css`                                                                  |
+| `.csv`                                 | `text/csv`                                                                  |
+| `.htm` `.html` `.shtml` `.ehtml`       | `text/html`                                                                 |
+| `.ics`                                 | `text/calendar`                                                             |
+| `.js` `.mjs`                           | `text/javascript`                                                           |
+| `.md`                                  | `text/markdown`                                                             |
+| `.txt` `.text`                         | `text/plain`                                                                |
+| `.vtt`                                 | `text/vtt`                                                                  |
+| `.xml` `.xsl` `.xbl`                   | `text/xml`                                                                  |
+| `.apng`                                | `image/apng`                                                                |
+| `.avif`                                | `image/avif`                                                                |
+| `.bmp`                                 | `image/bmp`                                                                 |
+| `.gif`                                 | `image/gif`                                                                 |
+| `.ico`                                 | `image/vnd.microsoft.icon`                                                  |
+| `.jpg` `.jpeg` `.jfif` `.pjp` `.pjpeg` | `image/jpeg`                                                                |
+| `.png`                                 | `image/png`                                                                 |
+| `.svg`                                 | `image/svg+xml`                                                             |
+| `.tif` `.tiff`                         | `image/tiff`                                                                |
+| `.webp`                                | `image/webp`                                                                |
+| `.xbm`                                 | `image/x-xbitmap`                                                           |
+| `.flac`                                | `audio/flac`                                                                |
+| `.m4a`                                 | `audio/mp4`                                                                 |
+| `.mp3`                                 | `audio/mpeg`                                                                |
+| `.oga` `.ogg` `.opus`                  | `audio/ogg`                                                                 |
+| `.wav`                                 | `audio/wav`                                                                 |
+| `.weba`                                | `audio/webm`                                                                |
+| `.mp4`                                 | `video/mp4`                                                                 |
+| `.ogv`                                 | `video/ogg`                                                                 |
+| `.webm`                                | `video/webm`                                                                |
+| `.otf`                                 | `font/otf`                                                                  |
+| `.ttf`                                 | `font/ttf`                                                                  |
+| `.woff`                                | `font/woff`                                                                 |
+| `.woff2`                               | `font/woff2`                                                                |
+| `.json`                                | `application/json`                                                          |
+| `.webmanifest`                         | `application/manifest+json`                                                 |
+| `.wasm`                                | `application/wasm`                                                          |
+| `.pdf`                                 | `application/pdf`                                                           |
+| `.zip`                                 | `application/zip`                                                           |
+| `.gz`                                  | `application/gzip`                                                          |
+| `.rtf`                                 | `application/rtf`                                                           |
+| `.rdf`                                 | `application/rdf+xml`                                                       |
+| `.xht` `.xhtml`                        | `application/xhtml+xml`                                                     |
+| `.eml`                                 | `message/rfc822`                                                            |
+| `.ai` `.eps` `.ps`                     | `application/postscript`                                                    |
+| `.apk`                                 | `application/vnd.android.package-archive`                                   |
+| `.bin` `.com` `.exe`                   | `application/octet-stream`                                                  |
+| `.doc`                                 | `application/msword`                                                        |
+| `.docx`                                | `application/vnd.openxmlformats-officedocument.wordprocessingml.document`   |
+| `.xls`                                 | `application/vnd.ms-excel`                                                  |
+| `.xlsx`                                | `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`         |
+| `.ppt`                                 | `application/vnd.ms-powerpoint`                                             |
+| `.pptx`                                | `application/vnd.openxmlformats-officedocument.presentationml.presentation` |
+
 ## Applications
 
 Count the files of a directory by type:
@@ -182,7 +240,8 @@ assert(Http.file(req, "public").headers["Content-Type"] == Http.mimeType("site.c
 
 ## Possible issues
 
-The name decides, not the content. A file named `.png` that holds text is still `image/png`:
+The name decides, not the content. A file whose name ends in `.png` and that holds text is still
+`image/png`:
 
 ```ant
 Http.mimeType("not-really.png") // "image/png"

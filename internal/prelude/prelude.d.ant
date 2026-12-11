@@ -2297,11 +2297,12 @@ func Http.readBody(reply: Http.Reply, ctx: Context | null = null): Result[Bytes,
 //
 // A file that is found gives status 200, with Content-Type, Content-Length, Last-Modified, and
 // Accept-Ranges, and a body that is a handle on the file, which [Http.serve] streams. For HEAD
-// the body is empty. Content-Type is [Http.mimeType] of the name, or is sniffed from the first
-// 512 bytes when the table has none.
+// the body is empty. Content-Type is the one headers gives, else [Http.mimeType] of the name,
+// else it is sniffed from the first 512 bytes.
 //
-// headers are set on the reply first. An ETag there takes part in If-Match, If-None-Match, and
-// If-Range. Http.file makes no ETag of its own.
+// headers are set on the reply first, and the file's own headers after them. An ETag there takes
+// part in If-Match, If-None-Match, and If-Range. Http.file makes no ETag of its own. Two names in
+// headers that differ only in case panic.
 //
 // Conditions and ranges are those of Go's http.ServeContent: 304 or 412 for a condition, 206 for
 // one range, 416 for a range past the end. Two or more ranges give the whole file.
@@ -2309,8 +2310,8 @@ func Http.readBody(reply: Http.Reply, ctx: Context | null = null): Result[Bytes,
 // When the path comes from req, a directory without a trailing slash, a file with one, and a path
 // that ends in /index.html are answered with a 301. With path given there is no redirect.
 //
-// A failure is a reply and never an Err: 404 for a missing file, a path that leaves root, and a
-// missing root, 403 for a file that may not be read, and 500 for anything else.
+// A file that cannot be served is a reply and never an Err: 404 for a missing file, a path that
+// leaves root, and a missing root, 403 for a file that may not be read, and 500 for anything else.
 //
 //     Http.file(req, "web/dist", headers: Map{ "Cache-Control": "public, max-age=31536000, immutable" })
 func Http.file(req: Http.Request, root: string, path: string | null = null, headers: Map[string, string] = Map{}): Http.Reply

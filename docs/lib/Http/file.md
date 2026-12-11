@@ -16,11 +16,12 @@ directory is served by its index.html, and is never listed.
 
 A file that is found gives status 200, with Content-Type, Content-Length, Last-Modified, and
 Accept-Ranges, and a body that is a handle on the file, which [`Http.serve`](serve.md) streams. For
-HEAD the body is empty. Content-Type is [`Http.mimeType`](mimeType.md) of the name, or is sniffed
-from the first 512 bytes when the table has none.
+HEAD the body is empty. Content-Type is the one headers gives, else [`Http.mimeType`](mimeType.md)
+of the name, else it is sniffed from the first 512 bytes.
 
-headers are set on the reply first. An ETag there takes part in If-Match, If-None-Match, and
-If-Range. Http.file makes no ETag of its own.
+headers are set on the reply first, and the file's own headers after them. An ETag there takes part
+in If-Match, If-None-Match, and If-Range. Http.file makes no ETag of its own. Two names in headers
+that differ only in case panic.
 
 Conditions and ranges are those of Go's http.ServeContent: 304 or 412 for a condition, 206 for one
 range, 416 for a range past the end. Two or more ranges give the whole file.
@@ -28,30 +29,31 @@ range, 416 for a range past the end. Two or more ranges give the whole file.
 When the path comes from req, a directory without a trailing slash, a file with one, and a path that
 ends in /index.html are answered with a 301. With path given there is no redirect.
 
-A failure is a reply and never an Err: 404 for a missing file, a path that leaves root, and a
-missing root, 403 for a file that may not be read, and 500 for anything else.
+A file that cannot be served is a reply and never an Err: 404 for a missing file, a path that leaves
+root, and a missing root, 403 for a file that may not be read, and 500 for anything else.
 
 <!-- end generated -->
 
 ## Details
 
-- `Http.file` returns a reply and sends nothing. A handler returns the reply, or changes it first,
-  and a test calls `Http.file` without a server.
-- The body of a 200 or 206 reply is a [File.Handle](../File/types/Handle.md) on the open file.
-  [Http.serve](serve.md) reads it a chunk at a time, so a large file is never held in memory.
-  Outside a server, read it with [Http.readBody](readBody.md).
-- The path is taken from `req.path` unless `path` is given. It cannot leave `root`: `..` is resolved
-  before the file is opened, and a symbolic link that leads outside `root`, or whose target is an
-  absolute path, is 404.
-- A directory is served by its `index.html`. There is no directory listing.
+- Of the request, `Http.file` reads `method`, `path`, `query`, and `headers`. A header name in the
+  request may be in any letter case.
+- The body of a 200 or 206 reply is a [File.Handle](../File/types/Handle.md) on the open file,
+  except for `HEAD`, where it is the empty string. [Http.serve](serve.md) reads the handle a chunk
+  at a time, so a large file is never held in memory. Outside a server, read it with
+  [Http.readBody](readBody.md).
+- The names in the reply's `headers` are in canonical form: each word starts upper case and goes on
+  lower case. An `ETag` given in `headers` is held as `Etag`.
+- `Http.file` answers every method as it answers `GET`, except that a reply to `HEAD` has no body.
 - Every file under `root` can be asked for, files whose names begin with a dot too, so `root` holds
   only what is public.
-- A failure is a reply, never an `Err` or a panic: 404, 403, or 500, with a one-line body.
+- A file that cannot be served is a reply, not an `Err`: 404, 403, or 500, with a one-line body.
 
 ## Basic examples
 
 `Http.file(req, root)` answers a request with the file that the request's path names under `root`.
-Serve the directory `public`:
+The examples on this page serve the directory `public`, which holds `index.html`, `site.css`,
+`docs/index.html`, `docs/guide.txt`, and `img/logo.svg`:
 
 <!-- test: file public/index.html
 <h1>Home</h1>
@@ -67,6 +69,10 @@ body { margin: 0 }
 
 <!-- test: file public/docs/guide.txt
 0123456789
+-->
+
+<!-- test: file public/img/logo.svg
+<svg/>
 -->
 
 ```ant
@@ -92,22 +98,6 @@ body { margin: 0 }
 
 `Http.file` needs no server. Give it a request and look at the reply. The body is a handle on the
 file, which `Http.readBody` reads:
-
-<!-- test: file public/index.html
-<h1>Home</h1>
--->
-
-<!-- test: file public/site.css
-body { margin: 0 }
--->
-
-<!-- test: file public/docs/index.html
-<h1>Docs</h1>
--->
-
-<!-- test: file public/docs/guide.txt
-0123456789
--->
 
 ```ant
 func get(path: string, headers: Map[string, string] = Map{}): Http.Request {
@@ -139,22 +129,6 @@ The examples below build a request with `get` and read a reply's body with `text
 
 A directory is served by its `index.html`:
 
-<!-- test: file public/index.html
-<h1>Home</h1>
--->
-
-<!-- test: file public/site.css
-body { margin: 0 }
--->
-
-<!-- test: file public/docs/index.html
-<h1>Docs</h1>
--->
-
-<!-- test: file public/docs/guide.txt
-0123456789
--->
-
 <!-- test: before
 func get(path: string, headers: Map[string, string] = Map{}): Http.Request {
   Http.Request{ method: "GET", path, query: "", headers, bytes: Bytes.new(), remote: "" }
@@ -175,23 +149,7 @@ println(text(Http.file(get("/docs/"), "public")))
 ```
 
 A directory without a trailing slash is redirected to the path with one, so that the page's relative
-links work. The `Location` is relative:
-
-<!-- test: file public/index.html
-<h1>Home</h1>
--->
-
-<!-- test: file public/site.css
-body { margin: 0 }
--->
-
-<!-- test: file public/docs/index.html
-<h1>Docs</h1>
--->
-
-<!-- test: file public/docs/guide.txt
-0123456789
--->
+links work. The `Location` is relative and percent-encoded, and keeps the request's query:
 
 <!-- test: before
 func get(path: string, headers: Map[string, string] = Map{}): Http.Request {
@@ -204,32 +162,17 @@ func text(reply: Http.Reply): string {
 -->
 
 ```ant
-let reply = Http.file(get("/docs"), "public")
+let req = Http.Request{ method: "GET", path: "/docs", query: "page=2", headers: Map{}, bytes: Bytes.new(), remote: "" }
+let reply = Http.file(req, "public")
 println("${reply.status} ${reply.headers["Location"]}")
 ```
 
 ```text
-301 docs/
+301 docs/?page=2
 ```
 
 A path that ends in `/index.html` is redirected to its directory, and a file asked for with a
 trailing slash to the path without it:
-
-<!-- test: file public/index.html
-<h1>Home</h1>
--->
-
-<!-- test: file public/site.css
-body { margin: 0 }
--->
-
-<!-- test: file public/docs/index.html
-<h1>Docs</h1>
--->
-
-<!-- test: file public/docs/guide.txt
-0123456789
--->
 
 <!-- test: before
 func get(path: string, headers: Map[string, string] = Map{}): Http.Request {
@@ -251,11 +194,8 @@ println(Http.file(get("/site.css/"), "public").headers["Location"])
 ../site.css
 ```
 
-A directory without an `index.html` is 404. `Http.file` never lists a directory:
-
-<!-- test: file public/img/logo.svg
-<svg/>
--->
+A directory without an `index.html` is 404, as `public/img` is here. `Http.file` never lists a
+directory:
 
 <!-- test: before
 func get(path: string, headers: Map[string, string] = Map{}): Http.Request {
@@ -280,22 +220,6 @@ print(text(reply))
 
 A `HEAD` request gets the headers of a `GET` and an empty body:
 
-<!-- test: file public/index.html
-<h1>Home</h1>
--->
-
-<!-- test: file public/site.css
-body { margin: 0 }
--->
-
-<!-- test: file public/docs/index.html
-<h1>Docs</h1>
--->
-
-<!-- test: file public/docs/guide.txt
-0123456789
--->
-
 <!-- test: before
 func get(path: string, headers: Map[string, string] = Map{}): Http.Request {
   Http.Request{ method: "GET", path, query: "", headers, bytes: Bytes.new(), remote: "" }
@@ -318,22 +242,6 @@ println("${reply.status} ${reply.headers["Content-Length"]} ${reply.body == ""}"
 
 The reply carries `Last-Modified`, the time the file was last written. A request that sends it back
 in `If-Modified-Since` gets 304 with no body, which is how a browser checks its copy:
-
-<!-- test: file public/index.html
-<h1>Home</h1>
--->
-
-<!-- test: file public/site.css
-body { margin: 0 }
--->
-
-<!-- test: file public/docs/index.html
-<h1>Docs</h1>
--->
-
-<!-- test: file public/docs/guide.txt
-0123456789
--->
 
 <!-- test: before
 func get(path: string, headers: Map[string, string] = Map{}): Http.Request {
@@ -360,22 +268,6 @@ println("${again.status} ${again.body == ""}")
 
 A `Range` header asks for part of a file. The reply is 206, and its body reads only those bytes:
 
-<!-- test: file public/index.html
-<h1>Home</h1>
--->
-
-<!-- test: file public/site.css
-body { margin: 0 }
--->
-
-<!-- test: file public/docs/index.html
-<h1>Docs</h1>
--->
-
-<!-- test: file public/docs/guide.txt
-0123456789
--->
-
 <!-- test: before
 func get(path: string, headers: Map[string, string] = Map{}): Http.Request {
   Http.Request{ method: "GET", path, query: "", headers, bytes: Bytes.new(), remote: "" }
@@ -399,22 +291,6 @@ println(text(reply))
 
 A range that begins past the end of the file is 416:
 
-<!-- test: file public/index.html
-<h1>Home</h1>
--->
-
-<!-- test: file public/site.css
-body { margin: 0 }
--->
-
-<!-- test: file public/docs/index.html
-<h1>Docs</h1>
--->
-
-<!-- test: file public/docs/guide.txt
-0123456789
--->
-
 <!-- test: before
 func get(path: string, headers: Map[string, string] = Map{}): Http.Request {
   Http.Request{ method: "GET", path, query: "", headers, bytes: Bytes.new(), remote: "" }
@@ -435,14 +311,14 @@ println("${reply.status} ${reply.headers["Content-Range"]}")
 ```
 
 A file whose extension [Http.mimeType](mimeType.md) does not know gets its type from its first
-bytes:
+bytes, and `application/octet-stream` when they say nothing:
 
 <!-- test: file public/notes
 Remember the milk.
 -->
 
-<!-- test: file public/data
-{"ok": true}
+<!-- test: file public/page
+<!doctype html><title>Hi</title>
 -->
 
 <!-- test: before
@@ -456,7 +332,9 @@ func text(reply: Http.Reply): string {
 -->
 
 ```ant
-for path in ["/notes", "/data"] {
+try File.writeBytes("public/blob", Bytes.fromArray([0, 1, 2, 3]))
+
+for path in ["/notes", "/page", "/blob"] {
   let reply = Http.file(get(path), "public")
   println("${path}: ${reply.headers["Content-Type"]}")
   _ = Http.readBody(reply)
@@ -465,26 +343,11 @@ for path in ["/notes", "/data"] {
 
 ```text
 /notes: text/plain; charset=utf-8
-/data: text/plain; charset=utf-8
+/page: text/html; charset=utf-8
+/blob: application/octet-stream
 ```
 
 A path cannot climb out of `root`. `..` is resolved first, and never goes above the root:
-
-<!-- test: file public/index.html
-<h1>Home</h1>
--->
-
-<!-- test: file public/site.css
-body { margin: 0 }
--->
-
-<!-- test: file public/docs/index.html
-<h1>Docs</h1>
--->
-
-<!-- test: file public/docs/guide.txt
-0123456789
--->
 
 <!-- test: before
 func get(path: string, headers: Map[string, string] = Map{}): Http.Request {
@@ -497,12 +360,12 @@ func text(reply: Http.Reply): string {
 -->
 
 ```ant
-println(Http.file(get("/docs/../site.css"), "public").headers["Content-Type"])
+print(text(Http.file(get("/docs/../site.css"), "public")))
 println(Http.file(get("/../../../etc/passwd"), "public").status)
 ```
 
 ```text
-text/css; charset=utf-8
+body { margin: 0 }
 404
 ```
 
@@ -510,22 +373,6 @@ A symbolic link is followed while it stays under `root`. One that leads outside 
 
 <!-- test: file secret.txt
 the password
--->
-
-<!-- test: file public/index.html
-<h1>Home</h1>
--->
-
-<!-- test: file public/site.css
-body { margin: 0 }
--->
-
-<!-- test: file public/docs/index.html
-<h1>Docs</h1>
--->
-
-<!-- test: file public/docs/guide.txt
-0123456789
 -->
 
 <!-- test: before
@@ -542,32 +389,16 @@ func text(reply: Http.Reply): string {
 try File.symlink("site.css", "public/style")
 try File.symlink("../secret.txt", "public/leak")
 
-println(Http.file(get("/style"), "public").status)
+print(text(Http.file(get("/style"), "public")))
 println(Http.file(get("/leak"), "public").status)
 ```
 
 ```text
-200
+body { margin: 0 }
 404
 ```
 
-The reply's `headers` hold what will be sent, their names in canonical form, in order of name:
-
-<!-- test: file public/index.html
-<h1>Home</h1>
--->
-
-<!-- test: file public/site.css
-body { margin: 0 }
--->
-
-<!-- test: file public/docs/index.html
-<h1>Docs</h1>
--->
-
-<!-- test: file public/docs/guide.txt
-0123456789
--->
+The reply's `headers` hold the headers `Http.file` sets, in order of name:
 
 <!-- test: before
 func get(path: string, headers: Map[string, string] = Map{}): Http.Request {
@@ -595,22 +426,6 @@ _ = Http.readBody(reply)
 
 `path` names the file, in place of the request's path. Use it to serve a directory under a prefix of
 the site:
-
-<!-- test: file public/index.html
-<h1>Home</h1>
--->
-
-<!-- test: file public/site.css
-body { margin: 0 }
--->
-
-<!-- test: file public/docs/index.html
-<h1>Docs</h1>
--->
-
-<!-- test: file public/docs/guide.txt
-0123456789
--->
 
 <!-- test: before
 func get(path: string, headers: Map[string, string] = Map{}): Http.Request {
@@ -643,22 +458,6 @@ the app
 With `path` given there is no redirect, since the handler decides which URL means which file. A
 directory is still served by its `index.html`:
 
-<!-- test: file public/index.html
-<h1>Home</h1>
--->
-
-<!-- test: file public/site.css
-body { margin: 0 }
--->
-
-<!-- test: file public/docs/index.html
-<h1>Docs</h1>
--->
-
-<!-- test: file public/docs/guide.txt
-0123456789
--->
-
 <!-- test: before
 func get(path: string, headers: Map[string, string] = Map{}): Http.Request {
   Http.Request{ method: "GET", path, query: "", headers, bytes: Bytes.new(), remote: "" }
@@ -670,32 +469,16 @@ func text(reply: Http.Reply): string {
 -->
 
 ```ant
-println(Http.file(get("/anything"), "public", path: "docs").status)
-println(Http.file(get("/anything"), "public", path: "docs/index.html").status)
+print(text(Http.file(get("/anything"), "public", path: "docs")))
+print(text(Http.file(get("/anything"), "public", path: "docs/index.html")))
 ```
 
 ```text
-200
-200
+<h1>Docs</h1>
+<h1>Docs</h1>
 ```
 
 `path` cannot leave `root` either:
-
-<!-- test: file public/index.html
-<h1>Home</h1>
--->
-
-<!-- test: file public/site.css
-body { margin: 0 }
--->
-
-<!-- test: file public/docs/index.html
-<h1>Docs</h1>
--->
-
-<!-- test: file public/docs/guide.txt
-0123456789
--->
 
 <!-- test: before
 func get(path: string, headers: Map[string, string] = Map{}): Http.Request {
@@ -718,23 +501,7 @@ body { margin: 0 }
 
 ### headers
 
-`headers` are set on the reply before the file's own. Use them for caching:
-
-<!-- test: file public/index.html
-<h1>Home</h1>
--->
-
-<!-- test: file public/site.css
-body { margin: 0 }
--->
-
-<!-- test: file public/docs/index.html
-<h1>Docs</h1>
--->
-
-<!-- test: file public/docs/guide.txt
-0123456789
--->
+`headers` are set on the reply first. Use them for caching:
 
 <!-- test: before
 func get(path: string, headers: Map[string, string] = Map{}): Http.Request {
@@ -757,24 +524,8 @@ _ = Http.readBody(reply)
 public, max-age=3600
 ```
 
-An `ETag` given in `headers` takes part in the conditions. A request whose `If-None-Match` names it
-gets 304:
-
-<!-- test: file public/index.html
-<h1>Home</h1>
--->
-
-<!-- test: file public/site.css
-body { margin: 0 }
--->
-
-<!-- test: file public/docs/index.html
-<h1>Docs</h1>
--->
-
-<!-- test: file public/docs/guide.txt
-0123456789
--->
+The file's own `Content-Length`, `Last-Modified`, and `Accept-Ranges` replace any that `headers`
+gives. A `Content-Type` in `headers` is kept:
 
 <!-- test: before
 func get(path: string, headers: Map[string, string] = Map{}): Http.Request {
@@ -787,73 +538,49 @@ func text(reply: Http.Reply): string {
 -->
 
 ```ant
-let headers = Map{ "ETag": "\"v7\"" }
-let fresh = Http.file(get("/site.css", Map{ "If-None-Match": "\"v7\"" }), "public", headers: headers)
-let stale = Http.file(get("/site.css", Map{ "If-None-Match": "\"v6\"" }), "public", headers: headers)
-println("${fresh.status} ${stale.status}")
-_ = Http.readBody(stale)
-```
-
-```text
-304 200
-```
-
-A `Content-Type` in `headers` is used as it is:
-
-<!-- test: file public/index.html
-<h1>Home</h1>
--->
-
-<!-- test: file public/site.css
-body { margin: 0 }
--->
-
-<!-- test: file public/docs/index.html
-<h1>Docs</h1>
--->
-
-<!-- test: file public/docs/guide.txt
-0123456789
--->
-
-<!-- test: before
-func get(path: string, headers: Map[string, string] = Map{}): Http.Request {
-  Http.Request{ method: "GET", path, query: "", headers, bytes: Bytes.new(), remote: "" }
-}
-
-func text(reply: Http.Reply): string {
-  String.fromBytesLossy(Http.readBody(reply).unwrap())
-}
--->
-
-```ant
-let reply = Http.file(get("/docs/guide.txt"), "public", headers: Map{ "Content-Type": "text/x-guide" })
-println(reply.headers["Content-Type"])
+let headers = Map{ "Content-Type": "text/x-guide", "Content-Length": "1" }
+let reply = Http.file(get("/docs/guide.txt"), "public", headers: headers)
+println("${reply.headers["Content-Type"]} ${reply.headers["Content-Length"]}")
 _ = Http.readBody(reply)
 ```
 
 ```text
-text/x-guide
+text/x-guide 11
 ```
 
-A reply for a failure drops the headers that describe a file, so an error is not cached as the file
-would be:
+An `ETag` given in `headers` takes part in the conditions. A request whose `If-None-Match` names it
+gets 304, and the 304 keeps the `ETag` and the `Cache-Control`. The reply holds the name in
+canonical form, `Etag`:
 
-<!-- test: file public/index.html
-<h1>Home</h1>
+<!-- test: before
+func get(path: string, headers: Map[string, string] = Map{}): Http.Request {
+  Http.Request{ method: "GET", path, query: "", headers, bytes: Bytes.new(), remote: "" }
+}
+
+func text(reply: Http.Reply): string {
+  String.fromBytesLossy(Http.readBody(reply).unwrap())
+}
 -->
 
-<!-- test: file public/site.css
-body { margin: 0 }
--->
+```ant
+let headers = Map{ "ETag": "\"v7\"", "Cache-Control": "max-age=60" }
+let fresh = Http.file(get("/site.css", Map{ "If-None-Match": "\"v7\"" }), "public", headers: headers)
+println(fresh.status)
+println(fresh.headers)
 
-<!-- test: file public/docs/index.html
-<h1>Docs</h1>
--->
+let stale = Http.file(get("/site.css", Map{ "If-None-Match": "\"v6\"" }), "public", headers: headers)
+println(stale.status)
+_ = Http.readBody(stale)
+```
 
-<!-- test: file public/docs/guide.txt
-0123456789
--->
+```text
+304
+Map{ "Cache-Control": "max-age=60", "Etag": "\"v7\"" }
+200
+```
+
+A reply for a failure drops `Cache-Control`, `Content-Encoding`, `ETag`, and `Last-Modified`, so an
+error is not cached as the file would be:
 
 <!-- test: before
 func get(path: string, headers: Map[string, string] = Map{}): Http.Request {
@@ -878,22 +605,6 @@ Map{ "Content-Type": "text/plain; charset=utf-8", "X-Content-Type-Options": "nos
 
 Serve an API and a directory of files from one handler:
 
-<!-- test: file public/index.html
-<h1>Home</h1>
--->
-
-<!-- test: file public/site.css
-body { margin: 0 }
--->
-
-<!-- test: file public/docs/index.html
-<h1>Docs</h1>
--->
-
-<!-- test: file public/docs/guide.txt
-0123456789
--->
-
 ```ant
 func handle(req: Http.Request): Http.Reply {
   if req.path == "/api/time" {
@@ -916,22 +627,6 @@ print((try Http.get("${base}/docs/")).text())
 ```
 
 A single-page app answers every unknown path with its `index.html`, and lets the page route:
-
-<!-- test: file public/index.html
-<h1>Home</h1>
--->
-
-<!-- test: file public/site.css
-body { margin: 0 }
--->
-
-<!-- test: file public/docs/index.html
-<h1>Docs</h1>
--->
-
-<!-- test: file public/docs/guide.txt
-0123456789
--->
 
 <!-- test: before
 func get(path: string, headers: Map[string, string] = Map{}): Http.Request {
@@ -961,22 +656,6 @@ body { margin: 0 }
 
 Offer a file as a download, under a name of its own:
 
-<!-- test: file public/index.html
-<h1>Home</h1>
--->
-
-<!-- test: file public/site.css
-body { margin: 0 }
--->
-
-<!-- test: file public/docs/index.html
-<h1>Docs</h1>
--->
-
-<!-- test: file public/docs/guide.txt
-0123456789
--->
-
 <!-- test: before
 func get(path: string, headers: Map[string, string] = Map{}): Http.Request {
   Http.Request{ method: "GET", path, query: "", headers, bytes: Bytes.new(), remote: "" }
@@ -1005,22 +684,6 @@ attachment; filename="guide.txt"
 
 Allow only `GET` and `HEAD`, since `Http.file` answers any method:
 
-<!-- test: file public/index.html
-<h1>Home</h1>
--->
-
-<!-- test: file public/site.css
-body { margin: 0 }
--->
-
-<!-- test: file public/docs/index.html
-<h1>Docs</h1>
--->
-
-<!-- test: file public/docs/guide.txt
-0123456789
--->
-
 <!-- test: before
 func get(path: string, headers: Map[string, string] = Map{}): Http.Request {
   Http.Request{ method: "GET", path, query: "", headers, bytes: Bytes.new(), remote: "" }
@@ -1041,31 +704,15 @@ func readOnly(req: Http.Request): Http.Reply {
 
 let post = Http.Request{ method: "POST", path: "/site.css", query: "", headers: Map{}, bytes: Bytes.new(), remote: "" }
 println(readOnly(post).status)
-println(readOnly(get("/site.css")).status)
+print(text(readOnly(get("/site.css"))))
 ```
 
 ```text
 405
-200
+body { margin: 0 }
 ```
 
 Test a handler's files without a server or a port:
-
-<!-- test: file public/index.html
-<h1>Home</h1>
--->
-
-<!-- test: file public/site.css
-body { margin: 0 }
--->
-
-<!-- test: file public/docs/index.html
-<h1>Docs</h1>
--->
-
-<!-- test: file public/docs/guide.txt
-0123456789
--->
 
 <!-- test: cmd ant test site_test.ant -->
 
@@ -1094,22 +741,6 @@ ok    2 passed (0.00s)
 
 The body of a reply to `GET` holds the bytes of the file, and its `Content-Length` is their count:
 
-<!-- test: file public/index.html
-<h1>Home</h1>
--->
-
-<!-- test: file public/site.css
-body { margin: 0 }
--->
-
-<!-- test: file public/docs/index.html
-<h1>Docs</h1>
--->
-
-<!-- test: file public/docs/guide.txt
-0123456789
--->
-
 <!-- test: before
 func get(path: string, headers: Map[string, string] = Map{}): Http.Request {
   Http.Request{ method: "GET", path, query: "", headers, bytes: Bytes.new(), remote: "" }
@@ -1130,22 +761,6 @@ assert(length == "${len(body)}")
 
 A reply to `HEAD` has the headers of the reply to `GET`:
 
-<!-- test: file public/index.html
-<h1>Home</h1>
--->
-
-<!-- test: file public/site.css
-body { margin: 0 }
--->
-
-<!-- test: file public/docs/index.html
-<h1>Docs</h1>
--->
-
-<!-- test: file public/docs/guide.txt
-0123456789
--->
-
 <!-- test: before
 func get(path: string, headers: Map[string, string] = Map{}): Http.Request {
   Http.Request{ method: "GET", path, query: "", headers, bytes: Bytes.new(), remote: "" }
@@ -1164,22 +779,6 @@ _ = Http.readBody(whole)
 ```
 
 The `Content-Type` is [Http.mimeType](mimeType.md) of the file's name, when the table has it:
-
-<!-- test: file public/index.html
-<h1>Home</h1>
--->
-
-<!-- test: file public/site.css
-body { margin: 0 }
--->
-
-<!-- test: file public/docs/index.html
-<h1>Docs</h1>
--->
-
-<!-- test: file public/docs/guide.txt
-0123456789
--->
 
 <!-- test: before
 func get(path: string, headers: Map[string, string] = Map{}): Http.Request {
@@ -1204,22 +803,6 @@ for path in ["/site.css", "/docs/guide.txt"] {
 The body of a file's reply is a handle, not text, so comparing it with a string is always false.
 Read it with [Http.readBody](readBody.md):
 
-<!-- test: file public/index.html
-<h1>Home</h1>
--->
-
-<!-- test: file public/site.css
-body { margin: 0 }
--->
-
-<!-- test: file public/docs/index.html
-<h1>Docs</h1>
--->
-
-<!-- test: file public/docs/guide.txt
-0123456789
--->
-
 <!-- test: before
 func get(path: string, headers: Map[string, string] = Map{}): Http.Request {
   Http.Request{ method: "GET", path, query: "", headers, bytes: Bytes.new(), remote: "" }
@@ -1241,24 +824,9 @@ false
 true
 ```
 
-A reply for a file holds the file open until it is sent. Code that makes such a reply and does not
-return it from the handler closes the body, which `Http.readBody` does:
-
-<!-- test: file public/index.html
-<h1>Home</h1>
--->
-
-<!-- test: file public/site.css
-body { margin: 0 }
--->
-
-<!-- test: file public/docs/index.html
-<h1>Docs</h1>
--->
-
-<!-- test: file public/docs/guide.txt
-0123456789
--->
+A 200 or 206 reply holds the file open until it is sent. A handler that makes such a reply and
+answers with another one closes the body. [File.close](../File/close.md) does that without reading
+the file, once the body is narrowed to the handle, which is what is left after `string` and `Bytes`:
 
 <!-- test: before
 func get(path: string, headers: Map[string, string] = Map{}): Http.Request {
@@ -1271,18 +839,82 @@ func text(reply: Http.Reply): string {
 -->
 
 ```ant
-let reply = Http.file(get("/site.css"), "public")
-if reply.headers["Content-Type"] != "text/html; charset=utf-8" {
-  _ = Http.readBody(reply) // not sent: close the file
+func assetsOnly(req: Http.Request): Http.Reply {
+  let reply = Http.file(req, "public")
+  if reply.headers["Content-Type"] != "text/html; charset=utf-8" { return reply }
+  let body = reply.body
+  if !(body is string) && !(body is Bytes) {
+    _ = body.close() // not sent: close the file
+  }
+  Http.Reply{ status: 404, headers: Map{}, body: "no pages here" }
 }
+
+print(text(assetsOnly(get("/site.css"))))
+println(text(assetsOnly(get("/docs/"))))
+```
+
+```text
+body { margin: 0 }
+no pages here
+```
+
+Two names in `headers` that differ only in case name one header twice, and panic:
+
+<!-- test: before
+func get(path: string, headers: Map[string, string] = Map{}): Http.Request {
+  Http.Request{ method: "GET", path, query: "", headers, bytes: Bytes.new(), remote: "" }
+}
+
+func text(reply: Http.Reply): string {
+  String.fromBytesLossy(Http.readBody(reply).unwrap())
+}
+-->
+
+```ant
+let headers = Map{ "ETag": "\"v7\"", "etag": "\"v8\"" }
+let reply = Http.file(get("/site.css"), "public", headers: headers) // panic: Http.file: the headers "ETag" and "etag" differ only in case
+```
+
+The reply holds its header names in canonical form, so a header given as `ETag` is read back as
+`Etag`:
+
+<!-- test: before
+func get(path: string, headers: Map[string, string] = Map{}): Http.Request {
+  Http.Request{ method: "GET", path, query: "", headers, bytes: Bytes.new(), remote: "" }
+}
+
+func text(reply: Http.Reply): string {
+  String.fromBytesLossy(Http.readBody(reply).unwrap())
+}
+-->
+
+```ant
+let reply = Http.file(get("/site.css"), "public", headers: Map{ "ETag": "\"v7\"" })
+println(reply.headers["ETag"])
+println(reply.headers["Etag"])
+_ = Http.readBody(reply)
+```
+
+```text
+null
+"v7"
 ```
 
 A `root` that does not exist is not an error: every reply is 404. Check the directory when the
 program starts:
 
+<!-- test: before
+func get(path: string, headers: Map[string, string] = Map{}): Http.Request {
+  Http.Request{ method: "GET", path, query: "", headers, bytes: Bytes.new(), remote: "" }
+}
+
+func text(reply: Http.Reply): string {
+  String.fromBytesLossy(Http.readBody(reply).unwrap())
+}
+-->
+
 ```ant
-let req = Http.Request{ method: "GET", path: "/", query: "", headers: Map{}, bytes: Bytes.new(), remote: "" }
-println(Http.file(req, "no-such-directory").status)
+println(Http.file(get("/"), "no-such-directory").status)
 println(File.exists("no-such-directory"))
 ```
 
@@ -1316,11 +948,14 @@ TOKEN=abc
 ```
 
 `Http.file` makes no `ETag`, and `Last-Modified` has whole seconds. A file that is written twice
-within a second, or restored with an older time, can pass for unchanged. Pass an `ETag` in `headers`
-when the program knows a better one, such as a hash of the content.
+within a second, or restored with an older time, can pass for unchanged, and a build that stamps
+every file with one time gives every version of a file the same `Last-Modified`. Pass an `ETag` in
+`headers` when the program knows a better one, such as a hash of the content. A file whose time is
+the Unix epoch gets no `Last-Modified` at all.
 
 ## See also
 
 [Http.serve](serve.md) · [Http.readBody](readBody.md) · [Http.mimeType](mimeType.md) ·
 [Http.Reply](types/Reply.md) · [Http.Request](types/Request.md) · [File.open](../File/open.md) ·
-[File.readBytes](../File/readBytes.md) · [Path.join](../Path/join.md)
+[File.close](../File/close.md) · [File.readBytes](../File/readBytes.md) ·
+[Path.join](../Path/join.md)

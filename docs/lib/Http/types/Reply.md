@@ -34,11 +34,14 @@ A status outside 200 to 599 panics, and so do two header names that differ only 
 ## Details
 
 - The server sends the headers in `headers`, plus `Date` and a `Content-Length` from the body, which
-  replaces one the handler gives. It fills in none, such as `Content-Type`, from the body.
+  replaces one the handler gives, except on a reply to `HEAD`. It fills in none, such as
+  `Content-Type`, from the body.
 - A 204 or 304 reply goes out with no body and no `Content-Length`.
 - A `body` that is a [File.Handle](../../File/types/Handle.md) is streamed: the server reads it a
   chunk at a time, sends each chunk as it comes, and closes the handle. The handler opens the handle
   and does not close it. [Http.file](../file.md) returns such a reply for a file.
+- A reply to `HEAD`, and a 204 or 304 reply, has no body to send, so the server closes a handle
+  unread. A `HEAD` reply over a regular file still has the file's `Content-Length`.
 - The panic ends only that request: the client gets status 500 with an empty body, and the server
   keeps serving.
 - A reply with a 3xx `status` and a `Location` header is a redirect. Whether it is followed is up to
@@ -113,7 +116,8 @@ Bytes(89 50 4e 47)
 ```
 
 A `body` that is an open file is sent from the file, without reading it into memory. The server
-closes the file once the reply is sent, and the `Content-Length` is the file's size:
+closes the file once the reply is sent. The `Content-Length` is the count of bytes from the handle's
+position to the end of the file, which for a file just opened is its size:
 
 <!-- test: file report.csv
 day,visits
@@ -611,11 +615,13 @@ println((try Http.get("http://${Net.address(listener)}/")).status)
 500
 ```
 
-Leave the `defer` out: the server closes the handle once the reply is sent.
+Leave the `defer` out: the server closes the handle once the reply is sent. A handle that is not
+open for reading, such as one from [File.create](../../File/create.md), panics the same way.
 
 `body` may be any of three types, so code that reads it handles all three, or calls
 [Http.readBody](../readBody.md), which gives the bytes of any of them. A handle has no `is` test, so
-it is what is left after `string` and `Bytes`:
+it is what is left after `string` and `Bytes`. A reply that is not sent must have its handle closed,
+which `describe` does here:
 
 ```ant
 func describe(reply: Http.Reply): string {

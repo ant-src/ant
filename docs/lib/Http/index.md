@@ -25,8 +25,9 @@ builds the reply that answers a request with a file.
 - A body is read whole, by the client and by the server, and is held once, as received, in `bytes`.
   [Http.text](text.md) decodes it. The server reads at most `maxBody` bytes of a request, 1 MiB
   unless given, and answers a longer one with status 413.
-- A reply's body may also be a [File.Handle](../File/types/Handle.md), an open file or the reading
-  end of a pipe. The server streams it: it sends each chunk as it reads it, and closes the handle.
+- A reply's body is a string, `Bytes`, or a [File.Handle](../File/types/Handle.md): an open file,
+  the reading end of a pipe, or a connection. The server streams a handle: it sends each chunk as it
+  reads it, and closes the handle.
 - Headers hold one string per name, and a repeated header is joined with `, `. Two names that differ
   only in case name one header: the client is `Err` on them, and a reply with them panics in the
   handler's goroutine.

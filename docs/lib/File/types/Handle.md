@@ -23,7 +23,8 @@ it.
   [`File.tryLock`](../tryLock.md), [`File.buffered`](../buffered.md),
   [`Os.stdin()`](../../Os/stdin.md), [`Os.stdout()`](../../Os/stdout.md),
   [`Os.stderr()`](../../Os/stderr.md), [`Os.openPipe`](../../Os/openPipe.md),
-  [`Net.accept`](../../Net/accept.md), and [`Net.dial`](../../Net/dial.md). It has no literal.
+  [`Net.accept`](../../Net/accept.md), and [`Net.dial`](../../Net/dial.md). The body of a reply from
+  [`Http.file`](../../Http/file.md) is a handle too. It has no literal.
 - Every read and write of the `File` namespace works on every kind of handle, so a function that
   takes a `File.Handle` serves a file, a standard stream, a pipe, and a connection alike.
 - One goroutine may read a handle while another writes it, and `File.close` from any goroutine ends

@@ -47,7 +47,8 @@ maxBody.
   A longer body gets status 413, and `handler` is not called.
 - A reply whose body is a [File.Handle](../File/types/Handle.md) is streamed: the server sends what
   the handle reads, a chunk at a time, and closes it. A file is sent without being read into memory,
-  and a pipe is sent as it is written. [Http.file](file.md) builds such a reply for a file under a
+  and a pipe is sent as it is written. The handler opens the handle and does not close it, as
+  [Http.Reply](types/Reply.md) shows. [Http.file](file.md) builds such a reply for a file under a
   directory.
 - The three timeouts bound what the client paces: `readTimeout` the sending of a request,
   `writeTimeout` the taking of a reply, and `idleTimeout` the wait between two requests on one
@@ -594,19 +595,25 @@ stop.cancel()
 404
 ```
 
-Send events as they happen. The handler returns the reading end of a pipe, a goroutine writes to the
-other end, and each event reaches the client when it is written. A write that fails means the client
-has left:
+Send events as they happen. The handler returns the reading end of a pipe, and a goroutine writes to
+the other end. The status and headers go out at once, and each event reaches the client when it is
+written. A write that fails means the client has left.
+
+Here the writer waits until the client has read an event before it writes the next, so every line
+the client prints arrived while the stream was still open. The client asks with HTTP/1.0, which gets
+the body as it is written, without the chunk framing of HTTP/1.1:
 
 ```ant
+let read: Channel[bool] = Channel.new()
+
 func events(req: Http.Request): Http.Reply {
   let pipe = Os.openPipe().unwrap()
   go {
     for n in Iter.range(1, 4) {
-      if pipe.write.writeText("data: tick ${n}\n\n") is Err { break }
-      Time.sleep(20ms)
+      if pipe.write.writeText("data: tick ${n}\n\n") is Err { break } // the client left
+      _ = read.receive()                                              // wait until the client has read this event
     }
-    _ = pipe.write.close()
+    _ = pipe.write.close() // the end of the stream
   }
   Http.Reply{ status: 200, headers: Map{ "Content-Type": "text/event-stream" }, body: pipe.read }
 }
@@ -617,17 +624,24 @@ go { _ = Http.serve(listener, events, stop) }
 
 let conn = try Net.dial(Net.address(listener))
 try conn.writeText("GET /events HTTP/1.0\r\n\r\n")
-for line in (try conn.readAll()).split("\r\n\r\n")[1].trim().split("\n\n") {
-  println(line)
+println(try conn.readLine())
+while (try conn.readLine()) != "" {} // the rest of the headers
+for n in Iter.range(1, 4) {
+  println(try conn.readLine())
+  _ = try conn.readLine() // the empty line that ends an event
+  read.send(true)
 }
+println(try conn.readLine())
 try conn.close()
 stop.cancel()
 ```
 
 ```text
+HTTP/1.0 200 OK
 data: tick 1
 data: tick 2
 data: tick 3
+null
 ```
 
 A proxy passes the upstream body on as `bytes`, unchanged:
@@ -774,7 +788,8 @@ Err{ error: Error{ message: "readTimeout: the timeout is zero or negative", kind
 
 A stream that has no end holds the server's shutdown: `Http.serve` waits five seconds for it, and
 then closes the connection. Close the stream's source when `ctx` is done, and the server stops at
-once:
+once. Here `Http.serve` returns within the two seconds the program waits, with the stream still open
+when `stop` is cancelled:
 
 ```ant
 let stop = Context.new()

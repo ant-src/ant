@@ -136,14 +136,15 @@ Ok{ value: Bytes() }
 ## Named arguments
 
 `ctx` bounds a read that waits, as on a pipe that nothing closes. The read ends with the context's
-reason, and the handle is closed:
+reason, and the handle is closed. A read of a regular file never waits, so there `ctx` is looked at
+only before the read begins:
 
 ```ant
 let pipe = try Os.openPipe()
 try pipe.write.writeText("begun")
 
 let reply = Http.Reply{ status: 200, headers: Map{}, body: pipe.read }
-println(Http.readBody(reply, Context.new(timeout: 50ms)))
+println(Http.readBody(reply, ctx: Context.new(timeout: 50ms)))
 println(pipe.read.readLine())
 ```
 
@@ -195,7 +196,8 @@ func shout(handler: func(Http.Request): Http.Reply): func(Http.Request): Http.Re
     let reply = handler(req)
     let body = Http.readBody(reply)
     if body is Err { return Http.Reply{ status: 500, headers: Map{}, body: "" } }
-    Http.Reply{ status: reply.status, headers: reply.headers, body: String.fromBytesLossy(body.value).toUpper() }
+    let text = String.fromBytesLossy(body.value).toUpper()
+    Http.Reply{ status: reply.status, headers: reply.headers, body: text, cookies: reply.cookies }
   }
 }
 
@@ -208,7 +210,9 @@ println(loud(req).body)
 HELLO /ANN
 ```
 
-Close the file of a reply that will not be sent:
+A reply that holds a file and will not be sent must have the file closed. `Http.readBody` does that
+in one call. It reads the file first, so for a large file narrow the body to the handle and call
+[File.close](../File/close.md) instead, as the last example of [Http.Reply](types/Reply.md) does:
 
 <!-- test: file public/site.css
 body {}
