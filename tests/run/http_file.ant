@@ -5,8 +5,9 @@
 // 304 and 412, one range 206, a range past the end 416, and several ranges the whole file. A
 // directory is served by its index.html and never listed. A path that comes from the request is
 // redirected to its canonical form, and a path given is not. Failures are replies: 404 for what
-// is missing, for a path through a file and for a missing root, with the headers that describe
-// a file removed, and 500 for what is none of these, as a root that is a file.
+// is missing, for a path through a file and for a missing root, and 500 for what is none of
+// these, as a root that is a file. A failure and a redirect lose the headers that describe a
+// file, and a Content-Range the caller gives is dropped.
 let dir = Os.args()[0]
 let modified = Time.parseInstant("2026-03-04T05:06:07Z").unwrap()
 
@@ -59,6 +60,7 @@ show("suffix range", Http.file(request("GET", "/docs/guide.txt", Map{ "Range": "
 show("head range", Http.file(request("HEAD", "/docs/guide.txt", Map{ "Range": "bytes=2-5" }), dir))
 show("past the end", Http.file(request("GET", "/docs/guide.txt", Map{ "Range": "bytes=10-" }), dir))
 show("two ranges", Http.file(request("GET", "/docs/guide.txt", Map{ "Range": "bytes=0-1,4-5" }), dir))
+show("two ranges, one past the end", Http.file(request("GET", "/docs/guide.txt", Map{ "Range": "bytes=0-1,100-200" }), dir))
 show("lower-case request header", Http.file(request("GET", "/docs/guide.txt", Map{ "range": "bytes=0-0" }), dir))
 
 println("-- headers")
@@ -69,6 +71,10 @@ show("etag differs", Http.file(request("HEAD", "/docs/guide.txt", Map{ "If-None-
 show("if-match fails", Http.file(request("GET", "/docs/guide.txt", Map{ "If-Match": "\"v0\"" }), dir, headers: tagged))
 show("if-range differs", Http.file(request("GET", "/docs/guide.txt", Map{ "Range": "bytes=0-0", "If-Range": "\"v0\"" }), dir, headers: tagged))
 show("missing with headers", Http.file(request("GET", "/docs/none.txt"), dir, headers: tagged))
+show("redirect with headers", Http.file(request("GET", "/docs"), dir, headers: tagged))
+let ranged = Map{ "Content-Range": "bytes 0-0/1" }
+show("a Content-Range given", Http.file(request("GET", "/docs/guide.txt"), dir, headers: ranged))
+show("a Content-Range given, two ranges", Http.file(request("GET", "/docs/guide.txt", Map{ "Range": "bytes=0-1,4-5" }), dir, headers: ranged))
 println(tagged.keys())
 
 println("-- directories and redirects")
@@ -94,6 +100,7 @@ println("-- failures")
 show("missing", Http.file(request("GET", "/none.css"), dir))
 show("through a file", Http.file(request("GET", "/site.css/more"), dir))
 show("a NUL", Http.file(request("GET", "/a\u{0}b"), dir))
+show("a question mark", Http.file(request("GET", "/a?b"), dir))
 show("a long name", Http.file(request("GET", "/" + String.repeat("x", 5000)), dir))
 show("missing root", Http.file(request("GET", "/site.css"), Path.join([dir, "none"])))
 show("empty root", Http.file(request("GET", "/site.css"), ""))
@@ -108,7 +115,6 @@ if !(body is string) && !(body is Bytes) {
 }
 
 // expect
-// args: $TMP
 // out: file: 200 handle "body {}"
 // out:   Accept-Ranges: bytes
 // out:   Content-Length: 7
@@ -192,6 +198,12 @@ if !(body is string) && !(body is Bytes) {
 // out:   Content-Length: 10
 // out:   Content-Type: text/plain; charset=utf-8
 // out:   Last-Modified: Wed, 04 Mar 2026 05:06:07 GMT
+// out: two ranges, one past the end: 206 handle "01"
+// out:   Accept-Ranges: bytes
+// out:   Content-Length: 2
+// out:   Content-Range: bytes 0-1/10
+// out:   Content-Type: text/plain; charset=utf-8
+// out:   Last-Modified: Wed, 04 Mar 2026 05:06:07 GMT
 // out: lower-case request header: 206 handle "0"
 // out:   Accept-Ranges: bytes
 // out:   Content-Length: 1
@@ -231,6 +243,18 @@ if !(body is string) && !(body is Bytes) {
 // out: missing with headers: 404 string "404 page not found\n"
 // out:   Content-Type: text/plain; charset=utf-8
 // out:   X-Content-Type-Options: nosniff
+// out: redirect with headers: 301 string ""
+// out:   Location: docs/
+// out: a Content-Range given: 200 handle "0123456789"
+// out:   Accept-Ranges: bytes
+// out:   Content-Length: 10
+// out:   Content-Type: text/plain; charset=utf-8
+// out:   Last-Modified: Wed, 04 Mar 2026 05:06:07 GMT
+// out: a Content-Range given, two ranges: 200 handle "0123456789"
+// out:   Accept-Ranges: bytes
+// out:   Content-Length: 10
+// out:   Content-Type: text/plain; charset=utf-8
+// out:   Last-Modified: Wed, 04 Mar 2026 05:06:07 GMT
 // out: ["ETag", "Cache-Control", "Content-Type"]
 // out: -- directories and redirects
 // out: directory: 200 handle "<h1>Docs</h1>"
@@ -288,6 +312,9 @@ if !(body is string) && !(body is Bytes) {
 // out: a NUL: 404 string "404 page not found\n"
 // out:   Content-Type: text/plain; charset=utf-8
 // out:   X-Content-Type-Options: nosniff
+// out: a question mark: 404 string "404 page not found\n"
+// out:   Content-Type: text/plain; charset=utf-8
+// out:   X-Content-Type-Options: nosniff
 // out: a long name: 404 string "404 page not found\n"
 // out:   Content-Type: text/plain; charset=utf-8
 // out:   X-Content-Type-Options: nosniff
@@ -302,3 +329,4 @@ if !(body is string) && !(body is Bytes) {
 // out:   X-Content-Type-Options: nosniff
 // out: Ok{ value: void }
 // out: Err{ error: Error{ message: "the file is closed", kind: null } }
+// args: $TMP

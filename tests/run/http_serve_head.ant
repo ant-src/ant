@@ -1,7 +1,7 @@
 // spec: stdlib Http
 // A reply to HEAD is sent without its body. Its Content-Length is the one the handler gives,
-// when that is a whole number, so a handler states the length of a body it did not build, and
-// the body's own length otherwise. For any other method the body's length replaces what the
+// when that is a whole number, digits alone, so a handler states the length of a body it did
+// not build, and the body's own length otherwise. For any other method the body's length replaces what the
 // handler gives.
 func handle(req: Http.Request): Http.Reply {
   let headers: Map[string, string] = Map{}
@@ -31,6 +31,8 @@ ask("HEAD", "/body")
 ask("HEAD", "/")
 ask("HEAD", "/body?many")
 ask("HEAD", "/body?-1")
+ask("HEAD", "/body?+5")
+ask("HEAD", "/body?-0")
 ask("GET", "/body?12345")
 ask("GET", "/?12345")
 stop.cancel()
@@ -43,6 +45,8 @@ println(served.receive())
 // out: HEAD /: ["Content-Length: 0"] ""
 // out: HEAD /body?many: ["Content-Length: 4"] ""
 // out: HEAD /body?-1: ["Content-Length: 4"] ""
+// out: HEAD /body?+5: ["Content-Length: 4"] ""
+// out: HEAD /body?-0: ["Content-Length: 4"] ""
 // out: GET /body?12345: ["Content-Length: 4"] "four"
 // out: GET /?12345: ["Content-Length: 0"] ""
 // out: Ok{ value: void }

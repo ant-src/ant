@@ -575,7 +575,7 @@ Map{ "Cache-Control": "max-age=60", "Etag": "\"v7\"" }
 ```
 
 A reply for a failure drops `Cache-Control`, `Content-Encoding`, `ETag`, and `Last-Modified`, so an
-error is not cached as the file would be:
+error is not cached as the file would be. A redirect drops them too:
 
 <!-- test: before
 func get(path: string, headers: Map[string, string] = Map{}): Http.Request {

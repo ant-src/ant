@@ -486,19 +486,36 @@ func (h *Handle) length() (int64, bool) {
 	if h.limit != nil {
 		return ahead + h.limit.N, true
 	}
-	f := h.file()
-	if f == nil || h.via != nil {
+	if h.waits() {
 		return 0, false
 	}
+	f := h.file()
 	fi, err := f.Stat()
-	if err != nil || !fi.Mode().IsRegular() {
+	if err != nil {
 		return 0, false
 	}
 	at, err := f.Seek(0, io.SeekCurrent)
 	if err != nil {
 		return 0, false
 	}
-	return ahead + max(fi.Size()-at, 0), true
+	// A file that reports nothing left may still read, as those of Linux's /proc do, which have
+	// no size: its length is not known, and it is read to its end.
+	n := ahead + max(fi.Size()-at, 0)
+	return n, n > 0
+}
+
+// waits reports whether a read of h may wait for its input, which is so for anything but a
+// regular file. It needs no read slot.
+func (h *Handle) waits() bool {
+	if h.limit != nil {
+		return false
+	}
+	f := h.file()
+	if f == nil || h.via != nil {
+		return true
+	}
+	fi, err := f.Stat()
+	return err != nil || !fi.Mode().IsRegular()
 }
 
 // SyncName names the handle for rendering.

@@ -461,10 +461,15 @@ func serveRequest(g *interp.Goroutine, handler value.Value, lim limits, w http.R
 	}
 }
 
-// isLength reports whether s is a Content-Length: a whole number that is not negative.
+// isLength reports whether s is a Content-Length: digits alone, of a number an int64 holds.
 func isLength(s string) bool {
-	n, err := strconv.ParseInt(s, 10, 64)
-	return err == nil && n >= 0
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	_, err := strconv.ParseInt(s, 10, 64)
+	return err == nil
 }
 
 // streamChunk is the most that one read of a streamed body takes, and so that one write sends.
@@ -478,18 +483,28 @@ var streamChunks = sync.Pool{New: func() any { return new([streamChunk]byte) }}
 // Anything else is sent without one, its headers flushed at once and each chunk as it comes.
 // A reply without a body, to HEAD or with status 204 or 304, reads nothing.
 //
-// The write timeout bounds each write, not the reply, and nothing bounds a read. A read that
-// waits ends with the request's context, which is done once the client has gone or the server
-// closes the connection. A reply that its source leaves short is aborted, so that the
-// connection closes and the client does not take the body for whole.
+// The write timeout bounds each write, not the reply, and nothing bounds a read. A source that
+// waits is read under the request's context, which is done once the client has gone or the
+// server closes the connection, and is closed then, which ends a read that no context
+// interrupts. Go's server takes a client that has closed only its sending side for gone too,
+// and a regular file, whose reads never wait, is not read under the context, so that such a
+// client still gets the file whole, as it does from Go's http.FileServer.
+//
+// A reply that is not sent whole is aborted, whether its source left it short, the client did
+// not take it or the request ended first, so that the connection closes and the client does
+// not take the body for whole.
 //
 // It reports false when nothing was sent because the handle could not be read, having been
-// closed since the handler returned; a request that ended first has nothing to answer.
+// closed since the handler returned.
 func sendStream(w http.ResponseWriter, r *http.Request, rc *http.ResponseController, status int, h *Handle, limit time.Duration) bool {
-	ctx := r.Context()
 	bodiless := r.Method == http.MethodHead || status == http.StatusNoContent || status == http.StatusNotModified
 	started, short := false, false
 	src := h.source()
+	ctx := context.Background()
+	if src.waits() {
+		ctx = r.Context()
+		defer context.AfterFunc(ctx, func() { h.close() })()
+	}
 	src.read(ctx, func() value.Value {
 		started = true
 		n, known := src.length()
@@ -517,6 +532,7 @@ func sendStream(w http.ResponseWriter, r *http.Request, rc *http.ResponseControl
 			return nil
 		}
 		if !known && rc.Flush() != nil {
+			short = true
 			return nil
 		}
 		in := handleReader{src}
@@ -531,17 +547,19 @@ func sendStream(w http.ResponseWriter, r *http.Request, rc *http.ResponseControl
 			if k > 0 {
 				bound()
 				if _, err := w.Write(chunk[:k]); err != nil {
-					return nil // the client has gone, or did not take the chunk in time
+					short = true // the client has gone, or did not take the chunk in time
+					return nil
 				}
 				if !known && rc.Flush() != nil {
+					short = true
 					return nil
 				}
 				n -= int64(k)
 			}
 			if err != nil {
 				// The end of the input ends a body that has no length. Anything else leaves
-				// the reply short, unless it is the request's own end that ended the read.
-				short = ctx.Err() == nil && (known || err != io.EOF)
+				// the reply short.
+				short = known || err != io.EOF
 				return nil
 			}
 		}
@@ -550,10 +568,10 @@ func sendStream(w http.ResponseWriter, r *http.Request, rc *http.ResponseControl
 		return nil
 	})
 	h.close()
-	if short {
+	if short || !started && ctx.Err() != nil {
 		panic(http.ErrAbortHandler)
 	}
-	return started || ctx.Err() != nil
+	return started
 }
 
 // readBody is Http.readBody: a reply's body as new Bytes. A handle is read from where it stands

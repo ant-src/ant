@@ -10,6 +10,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -63,24 +64,32 @@ func (sized) Read([]byte) (int, error) { return 0, io.EOF }
 
 // fileFailure is the reply for a file that cannot be served, with Go's statuses and texts and
 // never the host's message: 404 for what is not there, which is also a path through a file, a
-// path that leaves the root and a name too long to be one, 403 for what may not be read, and
-// 500 for the rest. The headers that describe the file are removed, as Go's serveError removes
+// path that leaves the root, a path through too many links and a name the host cannot hold,
+// 403 for what may not be read, and 500 for the rest. The headers that describe the file are removed, as Go's serveError removes
 // them, so that a Cache-Control meant for the file does not keep an error in a cache.
 func fileFailure(header http.Header, err error) (int, http.Header, value.Value) {
 	status, text := http.StatusInternalServerError, "500 Internal Server Error"
 	switch {
 	case errors.Is(err, fs.ErrNotExist), errors.Is(err, syscall.ENOTDIR), errors.Is(err, syscall.ENAMETOOLONG),
-		strings.HasSuffix(err.Error(), "path escapes from parent"): // os.Root's, which has no exported name
+		errors.Is(err, syscall.ELOOP),                                   // more links than os.Root follows, or a link to itself
+		runtime.GOOS == "windows" && errors.Is(err, syscall.Errno(123)), // ERROR_INVALID_NAME, as for a?b
+		strings.HasSuffix(err.Error(), "path escapes from parent"):      // os.Root's, which has no exported name
 		status, text = http.StatusNotFound, "404 page not found"
 	case errors.Is(err, fs.ErrPermission):
 		status, text = http.StatusForbidden, "403 Forbidden"
 	}
-	for _, k := range []string{"Cache-Control", "Content-Encoding", "Content-Length", "Etag", "Last-Modified"} {
-		header.Del(k)
-	}
+	notTheFile(header)
 	header.Set("Content-Type", "text/plain; charset=utf-8")
 	header.Set("X-Content-Type-Options", "nosniff")
 	return status, header, value.Text(text + "\n")
+}
+
+// notTheFile removes from the headers of a reply that is not the file, a failure or a redirect,
+// the ones that describe the file.
+func notTheFile(header http.Header) {
+	for _, k := range []string{"Cache-Control", "Content-Encoding", "Content-Length", "Etag", "Last-Modified"} {
+		header.Del(k)
+	}
 }
 
 // answerFile is Http.file on Go values: the status, headers and body that answer a request of
@@ -92,7 +101,10 @@ func answerFile(method, upath, query string, asked http.Header, dir string, redi
 	if !strings.HasPrefix(upath, "/") {
 		upath = "/" + upath
 	}
+	header.Del("Content-Range") // the file's own, and how a reply of one range is told from several
 	moved := func(to string) (int, http.Header, value.Value) {
+		notTheFile(header)
+		header.Del("Content-Type") // a redirect has no body
 		// a relative reference, so a first element with a colon is not read as a scheme
 		header.Set("Location", (&url.URL{Path: to, RawQuery: query}).String())
 		return http.StatusMovedPermanently, header, value.Text("")
@@ -113,7 +125,8 @@ func answerFile(method, upath, query string, asked http.Header, dir string, redi
 	if err != nil {
 		return fileFailure(header, fs.ErrNotExist) // no name on this host
 	}
-	// The kind is looked at before the open, which would wait on a named pipe.
+	// The kind is looked at before the open, which is why a named pipe is not served. The open
+	// itself does not wait either, for a pipe that took the file's place since.
 	fi, err := root.Stat(name)
 	if err != nil {
 		return fileFailure(header, err)
@@ -136,7 +149,7 @@ func answerFile(method, upath, query string, asked http.Header, dir string, redi
 	if !fi.Mode().IsRegular() {
 		return fileFailure(header, fs.ErrNotExist)
 	}
-	f, err := root.Open(name)
+	f, err := root.OpenFile(name, openNoWait, 0)
 	if err != nil {
 		return fileFailure(header, err)
 	}
