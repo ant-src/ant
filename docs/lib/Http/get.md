@@ -20,7 +20,8 @@ with the method "GET" and an empty body.
 - No redirect is followed. A 3xx comes back as it is, with its `Location` header.
 - The whole body is read before `Http.get` returns, and it is held once, as received, in `bytes`.
   [Http.text](text.md) decodes it, and bytes that are not valid UTF-8 become U+FFFD.
-- `headers` holds one string per name. A header the server repeats is joined with `, `.
+- `headers` holds one string per name. A header the server repeats is joined with `, `, but for
+  `Set-Cookie`: each cookie is a string of `cookies`, and `headers` has no `Set-Cookie`.
 - `timeout` bounds the whole call, from connecting to the end of the body. A timeout that is zero or
   negative, or that has years, months, or weeks, is `Err` before anything is sent. Without `timeout`
   or `ctx`, the call has no deadline and waits as long as the server takes.

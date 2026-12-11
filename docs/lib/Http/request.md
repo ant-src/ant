@@ -29,7 +29,9 @@ has years, months, or weeks, is an Err. When both timeout and ctx are given, the
 ## Details
 
 - A 404 or a 500 is `Ok` too. Check `status` before you use the body.
-- The response's headers hold one string per name; a repeated header is joined with `, `.
+- The response's headers hold one string per name; a repeated header is joined with `, `, but for
+  `Set-Cookie`: each cookie is a string of the response's `cookies`, and its `headers` has no
+  `Set-Cookie`.
 - The client adds `Host` and `Content-Length` and no other header, so no `User-Agent` is sent unless
   you give one.
 - `url` is `http` or `https`. An `https` request checks the server's certificate, and there is no
