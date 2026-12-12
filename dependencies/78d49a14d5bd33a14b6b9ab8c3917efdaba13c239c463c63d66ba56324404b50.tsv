@@ -1,0 +1,25 @@
+urn:repometry:schema:viewer-dependencies:2
+inputs	1
+input	1
+go.mod	Go		1	0	0	1
+facts	2
+direct
+integrity
+sources	0
+groups	0
+licenses	0
+losses	3
+edges
+licenses
+resolution
+group-counts	0
+packages	1
+golang.org/x/text	v0.43.0				7	5	1
+extras	1
+0	pkg:golang/golang.org/x/text@v0.43.0	
+graph	1
+go	go
+roots	1
+pkg:golang/ant-lang.org
+edges	1
+-1	0
