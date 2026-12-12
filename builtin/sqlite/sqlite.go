@@ -807,5 +807,5 @@ func transaction(g *interp.Goroutine, who string, a []value.Value) value.Value {
 		undo()
 		return failed(g, who, ctx, err)
 	}
-	return value.Ok(value.Void)
+	return res
 }

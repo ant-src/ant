@@ -61,8 +61,9 @@ func Db.get[T](db: Db, t: Reflect.Type[T], sql: string, params: Params = [], ctx
 func Db.rows[T](db: Db, t: Reflect.Type[T], sql: string, params: Params = [], ctx: Context | null = null): Seq[Result[T, Error]]
 
 // Db.transaction calls f inside a transaction, which is committed when f returns Ok and rolled
-// back when f returns Err or panics.
+// back when f returns Err or panics. It returns what f returned, or the Err of a begin or a commit
+// that failed.
 //
 // Inside f, a transaction on the same Db is a savepoint: its Err undoes only what it did. A call
 // inside f with no ctx takes the transaction's.
-func Db.transaction(db: Db, f: func(): Result[void, Error], ctx: Context | null = null): Result[void, Error]
+func Db.transaction[T](db: Db, f: func(): Result[T, Error], ctx: Context | null = null): Result[T, Error]

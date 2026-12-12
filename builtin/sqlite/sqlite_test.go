@@ -310,11 +310,20 @@ func TestTransaction(t *testing.T) {
   Result.ok(void)
 }))
 println(db.get(type(int), "select i from v"))`, "Ok{ value: void }\nOk{ value: 1 }"},
-		{"rollback", `println(db.transaction({
+		{"rollback", `let r: Result[void, Error] = db.transaction({
   try db.exec("update v set i = 1")
   Result.err(Error{ message: "no" })
-}))
+})
+println(r)
 println(db.get(type(int), "select i from v"))`, "Err{ error: Error{ message: \"no\", kind: null } }\nOk{ value: 42 }"},
+		{"value", `let n = try db.transaction({
+  try db.exec("update v set i = i + 1")
+  let i = try db.get(type(int), "select i from v")
+  if i == null { return Result.fail("no row") }
+  Result.ok(i * 2)
+})
+println(n)
+println(db.get(type(int), "select i from v"))`, "86\nOk{ value: 43 }"},
 		{"failed statement", `println(db.transaction({
   try db.exec("update v set i = 1")
   try db.exec("insert into nope values (1)")
@@ -322,20 +331,22 @@ println(db.get(type(int), "select i from v"))`, "Err{ error: Error{ message: \"n
 }))
 println(db.get(type(int), "select i from v"))`, "Err{ error: Error{ message: \"SQL logic error: no such table: nope\", kind: null } }\nOk{ value: 42 }"},
 		{"panic", `let caught = Panic.catch({
-  db.transaction({
+  let r: Result[void, Error] = db.transaction({
     try db.exec("update v set i = 1")
     panic("boom")
   })
+  r
 })
 println(caught is Err)
 println(db.get(type(int), "select i from v"))
 println(db.transaction({ Result.ok(void) }))`, "true\nOk{ value: 42 }\nOk{ value: void }"},
 		{"savepoint", `println(db.transaction({
   try db.exec("update v set i = 1")
-  println(db.transaction({
+  let inner: Result[void, Error] = db.transaction({
     try db.exec("update v set t = 'x'")
     Result.err(Error{ message: "inner" })
-  }))
+  })
+  println(inner)
   println(db.transaction({
     try db.exec("update v set r = 9")
     Result.ok(void)

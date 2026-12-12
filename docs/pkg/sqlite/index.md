@@ -596,8 +596,8 @@ string is not that form.
 
 ### Transactions
 
-`transaction` calls a function inside a transaction. It commits when the function returns `Ok`. It
-rolls back when the function returns `Err`, and returns that `Err`:
+`transaction` calls a function inside a transaction and returns what the function returned. It
+commits when that is an `Ok`, and rolls back when it is an `Err`:
 
 ```ant
 import "ant/sqlite@1" { Db }
@@ -646,10 +646,11 @@ let db = try Db.open(":memory:")
 try db.exec("create table hits (n integer not null); insert into hits values (1)")
 
 let caught = Panic.catch({
-  db.transaction({
+  let r: Result[void, Error] = db.transaction({
     try db.exec("update hits set n = 0")
     panic("out of order")
   })
+  r
 })
 println(caught.isOk())
 println(try db.get(type(int), "select n from hits"))
@@ -660,20 +661,17 @@ false
 1
 ```
 
-The function returns `Result[void, Error]`, so a value leaves it through a variable:
+A value leaves the transaction in the function's `Ok`:
 
 ```ant
 import "ant/sqlite@1" { Db }
 
 func add(db: Db, owner: string): Result[int, Error] {
-  var id = 0
-  try db.transaction({
+  db.transaction({
     let done = try db.exec("insert into accounts (owner) values (?)", [owner])
     try db.exec("insert into log (line) values (?)", ["opened ${done.lastId}"])
-    id = done.lastId
-    Result.ok(void)
+    Result.ok(done.lastId)
   })
-  Result.ok(id)
 }
 
 let db = try Db.open(":memory:")
@@ -703,7 +701,7 @@ try db.exec("create table names (name text not null)")
 
 let outer = db.transaction({
   try db.exec("insert into names values ('Grace')")
-  let inner = db.transaction({
+  let inner: Result[void, Error] = db.transaction({
     try db.exec("insert into names values ('Alan')")
     Result.fail("not Alan")
   })
@@ -1096,6 +1094,21 @@ println(try db.query(type(string), "select at from events where at >= ?", [since
 ```
 
 Pass the instant itself, `[since]`, which writes it as stored.
+
+### A function that only fails
+
+A function that returns an `Ok` on no path fixes no value type, so the call is a compile error:
+
+```ant
+import "ant/sqlite@1" { Db }
+
+func refuse(db: Db) {
+  let r = db.transaction({ Result.fail("not now") })
+  // error: cannot infer the type parameter T of Db.transaction; annotate the result
+}
+```
+
+Annotate the result, as `inner` is in [Nested transactions](#nested-transactions).
 
 ### A transaction begun by hand
 
