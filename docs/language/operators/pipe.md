@@ -305,7 +305,7 @@ func ports(texts: Array[string]): Result[Array[int], Error] {
   let all = try texts | Array.map(parsePort) | Result.all()
   // error: try needs a Result, got Array[string]
   Result.ok(all)
-  // error: cannot use Result[Result[Array[int], Error], Error] where Result[Array[int], Error] is expected
+  // error: cannot use Ok[Result[Array[int], Error]] where Result[Array[int], Error] is expected
 }
 ```
 

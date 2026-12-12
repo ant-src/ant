@@ -10,7 +10,7 @@ let n = 1
 
 func claim(r: Result[int, Error]): Result[string, Error] {
   if r is Ok { return Result.ok("a") }
-  return r | Result.map({ "b" }) // ERR: @10 cannot infer the type parameter T of Result.map; annotate the result$
+  return r | Result.map({ "b" }) // ERR: @10 cannot infer the type parameter T of Result.map: Err[Error] does not fix it; annotate the argument$
 }
 
 func ok(): Result[int, Error] {

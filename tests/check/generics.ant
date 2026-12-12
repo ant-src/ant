@@ -30,7 +30,7 @@ var shapes: Array[Shape] = circles // ERR: cannot use Array[Circle] where Array[
 var widened: Array[Shape] = [...circles]
 var f: func(Circle): float64 = anyArea
 var g: func(Shape): float64 = circleArea // ERR: cannot use func(Circle): float64 where func(Shape): float64 is expected
-var r = Result.ok(1)                     // ERR: cannot infer the type parameter E of Result.ok
+var r = Result.ok(1)                     // an Ok[int]
 var ok: Result[int, Error] = Result.ok(1)
 println(Array.sum(xs) ?? 0)
 println(Array.sort(shapes)) // ERR: T would be Shape, which is not a single member of its bound Ordered

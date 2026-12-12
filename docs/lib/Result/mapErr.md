@@ -211,7 +211,7 @@ An unannotated `Result.ok` has no error type to map from:
 
 ```ant
 let r = Result.mapErr(Result.ok(1), { x })
-// error: cannot infer the type parameter E of Result.ok; annotate the result
+// error: cannot infer the type parameter E of Result.mapErr: Ok[int] does not fix it; annotate the argument
 ```
 
 `try` binds like a prefix operator, so `try parsePort(s) | Result.mapErr(...)` applies `try` to

@@ -1241,17 +1241,17 @@ func Random.fork(r: Random): Random
 // Result
 
 // Result.ok returns an Ok carrying value; Result.ok(v) is the same value as Ok{ value: v }.
-func Result.ok[T, E](value: T): Result[T, E]
+func Result.ok[T](value: T): Ok[T]
 
 // Result.err returns an Err carrying error; Result.err(e) is the same value as Err{ error: e }.
-func Result.err[T, E](error: E): Result[T, E]
+func Result.err[E](error: E): Err[E]
 
 // Result.fail returns an Err carrying an Error with the message; Result.fail(m) is the same value
 // as Result.err(Error{ message: m }). Its error type is Error itself, so where a wider one is
 // expected, such as ParseError | Error, write Result.err.
 //
 //     var user = users[id] ?? return Result.fail("no such user")
-func Result.fail[T](message: string): Result[T, Error]
+func Result.fail(message: string): Err[Error]
 
 // Result.isOk reports whether r is an Ok.
 func Result.isOk[T, E](r: Result[T, E]): bool

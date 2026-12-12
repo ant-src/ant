@@ -456,8 +456,8 @@ Ok{ value: 1 }
 
 ### Inferred return types
 
-Without a return type, the checker infers one from the body. `Result.ok` alone does not say the
-error type, so annotate a function that uses `try`:
+Without a return type, the checker infers one from the body. The `Err` that a `try` returns is one
+of its results, so with the `Ok` at the end the function returns a `Result`:
 
 ```ant
 func parseNumber(text: string): Result[int, Error] {
@@ -465,10 +465,12 @@ func parseNumber(text: string): Result[int, Error] {
   Result.ok(n)
 }
 
-func double(text: string) {
+func double(text: string) { // returns Result[int, Error]
   let n = try parseNumber(text)
-  Result.ok(n * 2) // error: cannot infer the type parameter E of Result.ok; annotate the result
+  Result.ok(n * 2)
 }
+
+double("21") // Ok{ value: 42 }
 ```
 
 ### `go` and `defer` blocks

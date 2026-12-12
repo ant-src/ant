@@ -190,17 +190,11 @@ if r is Ok {
 [1.0, 2.0]
 ```
 
-`Result.ok(1)` alone does not fix the error type, so passing it straight to `Result.isOk` is a
-compile error. Annotate a local first:
+An `Ok` or an `Err` alone, built by `Result.ok` or by a literal, fixes only one type parameter, so
+calling `Result.isOk` on it is a compile error. Give it a `Result` type first, as in Scope:
 
 ```ant
-println(Result.isOk(Result.ok(1))) // error: cannot infer the type parameter E of Result.ok; annotate the result
-```
-
-A bare `Ok` or `Err` literal fixes only one type parameter, so calling `Result.isOk` on it is a
-compile error. Give it a `Result` type first, as in Scope:
-
-```ant
+Result.ok(1).isOk()      // error: cannot infer the type parameter E of Result.isOk
 Ok{ value: 3 }.isOk()    // error: cannot infer the type parameter E of Result.isOk
 Err{ error: "x" }.isOk() // error: cannot infer the type parameter T of Result.isOk
 ```

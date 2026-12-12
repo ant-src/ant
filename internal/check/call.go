@@ -423,7 +423,7 @@ func (c *Checker) applySig(s *sig, x *ast.Call, sc *scope, expected types.Type, 
 			continue
 		}
 		if types.Mentions(pt, unsolved) {
-			got := c.synthWithPattern(a.Value, pt, subst, unsolved, sc)
+			got := c.synthWithPattern(a.Value, pt, subst, unsolved, sc, true)
 			if !c.unify(pt, got, subst) {
 				want, _ := types.Subst(pt, subst)
 				n := c.typeNames(got, want)
@@ -452,9 +452,6 @@ func (c *Checker) applySig(s *sig, x *ast.Call, sc *scope, expected types.Type, 
 		if types.Mentions(pt, soft) {
 			checked = append(checked, pendingArg{i, t, a.Value})
 		}
-	}
-	if hint, ok := c.hints[x]; ok && len(unsolved) > 0 {
-		c.solveFromHint(s, hint, subst, unsolved)
 	}
 	for _, w := range empties {
 		want, err := types.Subst(s.fn.Params[w.i], subst)
@@ -506,7 +503,11 @@ func (c *Checker) applySig(s *sig, x *ast.Call, sc *scope, expected types.Type, 
 	misfitSaid := false
 	for _, p := range s.tparams {
 		if _, done := subst[p]; !done {
-			if !misfit {
+			if pe, ok := unfixedBy(p, s, synthesized); ok && !misfit {
+				// Only an argument could fix p, as Ok[int] in Result.isOk(Result.ok(1)) cannot
+				// fix E: an annotation of the result would not help, one of the argument would.
+				c.errorIn(codes.NeedsAnnotation, x, "cannot infer the type parameter %s of %s: %s does not fix it; annotate the argument", p.Name, s.fullName(), types.String(pe.t))
+			} else if !misfit {
 				c.errorIn(codes.NeedsAnnotation, x, "cannot infer the type parameter %s of %s; annotate the result", p.Name, s.fullName())
 			} else if !misfitSaid {
 				// Only the expected type could solve p, and the result does not fit it: an
@@ -1277,8 +1278,8 @@ func sameDiscriminator(a, b types.Type) bool {
 // synthWithPattern synthesizes an argument whose parameter type still mentions unsolved type
 // parameters. An array or map literal is taken apart along the pattern, so that an empty
 // literal inside takes its type from the pattern and a nested literal is checked against the
-// solved part.
-func (c *Checker) synthWithPattern(e ast.Expr, pattern types.Type, subst map[*types.ParamDecl]types.Type, unsolved map[*types.ParamDecl]bool, sc *scope) types.Type {
+// solved part. arg is true for the argument itself and false for a part of it (solveElems).
+func (c *Checker) synthWithPattern(e ast.Expr, pattern types.Type, subst map[*types.ParamDecl]types.Type, unsolved map[*types.ParamDecl]bool, sc *scope, arg bool) types.Type {
 	switch x := e.(type) {
 	case *ast.Ident, *ast.Field:
 		if t := c.genericArg(x, pattern, subst, unsolved, sc); t != nil {
@@ -1290,7 +1291,7 @@ func (c *Checker) synthWithPattern(e ast.Expr, pattern types.Type, subst map[*ty
 			var empties []ast.Expr
 			for _, el := range x.Elems {
 				if el.Spread {
-					t := c.synthWithPattern(el.Value, pattern, subst, unsolved, sc)
+					t := c.synthWithPattern(el.Value, pattern, subst, unsolved, sc, false)
 					if arr, ok := types.Expand(t).(types.Array); ok {
 						elems = append(elems, arr.Elem)
 					}
@@ -1300,7 +1301,7 @@ func (c *Checker) synthWithPattern(e ast.Expr, pattern types.Type, subst map[*ty
 					empties = append(empties, el.Value)
 					continue
 				}
-				elems = append(elems, c.synthWithPattern(el.Value, a.Elem, subst, unsolved, sc))
+				elems = append(elems, c.synthWithPattern(el.Value, a.Elem, subst, unsolved, sc, false))
 			}
 			if len(elems) == 0 {
 				solved, err := types.Subst(a.Elem, subst)
@@ -1314,6 +1315,12 @@ func (c *Checker) synthWithPattern(e ast.Expr, pattern types.Type, subst map[*ty
 			}
 			if slices.ContainsFunc(elems, types.IsInvalid) {
 				return types.Invalid{} // an element's error was reported; the array would only repeat it
+			}
+			if solved, ok := c.solveElems(arg, a.Elem, elems, subst, unsolved); ok {
+				for _, e := range empties {
+					c.check(e, sc, solved)
+				}
+				return types.Array{Elem: solved}
 			}
 			u, err := types.MakeUnion(elems)
 			if err != nil {
@@ -1329,8 +1336,8 @@ func (c *Checker) synthWithPattern(e ast.Expr, pattern types.Type, subst map[*ty
 		if m, ok := types.Expand(pattern).(types.Map); ok {
 			var keys, vals []types.Type
 			for _, en := range x.Entries {
-				keys = append(keys, c.synthWithPattern(en.Key, m.Key, subst, unsolved, sc))
-				vals = append(vals, c.synthWithPattern(en.Value, m.Val, subst, unsolved, sc))
+				keys = append(keys, c.synthWithPattern(en.Key, m.Key, subst, unsolved, sc, false))
+				vals = append(vals, c.synthWithPattern(en.Value, m.Val, subst, unsolved, sc, false))
 			}
 			if len(keys) == 0 {
 				k, errK := types.Subst(m.Key, subst)
@@ -1343,8 +1350,15 @@ func (c *Checker) synthWithPattern(e ast.Expr, pattern types.Type, subst map[*ty
 			if slices.ContainsFunc(keys, types.IsInvalid) || slices.ContainsFunc(vals, types.IsInvalid) {
 				return types.Invalid{}
 			}
-			k, errK := types.MakeUnion(keys)
-			v, errV := types.MakeUnion(vals)
+			k, okK := c.solveElems(arg, m.Key, keys, subst, unsolved)
+			v, okV := c.solveElems(arg, m.Val, vals, subst, unsolved)
+			var errK, errV error
+			if !okK {
+				k, errK = types.MakeUnion(keys)
+			}
+			if !okV {
+				v, errV = types.MakeUnion(vals)
+			}
 			if errK != nil || errV != nil {
 				c.errorf(codes.NoCommonType, x.Pos, "the entries do not form a valid type; give the map an expected type")
 				return types.Invalid{}
@@ -1379,54 +1393,53 @@ func (c *Checker) synthWithPattern(e ast.Expr, pattern types.Type, subst map[*ty
 	if err == nil && !types.Mentions(solved, unsolved) {
 		return c.check(e, sc, solved)
 	}
-	if err == nil {
-		// partly solved, as Result[T, Error]: a call still takes what is known
-		return c.synthHinted(e, sc, solved)
-	}
 	return c.synth(e, sc)
 }
 
-// synthHinted synthesizes e. When e is a call, hint is a type its result should fit, which
-// solves only the type parameters its arguments leave open (section 4, Inference): passed where
-// Result[T, Error] is expected, Result.ok(1) solves E to Error and T to int from its argument.
-// Unlike an expected type, a hint that does not fit is no error, and a part of it that names a
-// type parameter still being solved, as T there, solves nothing.
-func (c *Checker) synthHinted(e ast.Expr, sc *scope, hint types.Type) types.Type {
-	if x, ok := e.(*ast.Call); ok {
-		if c.hints == nil {
-			c.hints = map[*ast.Call]types.Type{}
-		}
-		c.hints[x] = hint
-		defer delete(c.hints, x)
+// unfixedBy returns the argument whose parameter type mentions p when the result of s does not:
+// the argument is then the only place a type for p can come from.
+func unfixedBy(p *types.ParamDecl, s *sig, args []pendingArg) (pendingArg, bool) {
+	only := map[*types.ParamDecl]bool{p: true}
+	if types.Mentions(s.fn.Return, only) {
+		return pendingArg{}, false
 	}
-	return c.synth(e, sc)
+	for _, pe := range args {
+		if types.Mentions(s.fn.Params[pe.i], only) {
+			return pe, true
+		}
+	}
+	return pendingArg{}, false
 }
 
-// solveFromHint solves the type parameters of s still open from the hint for its result, as the
-// expected type does but after the arguments.
-func (c *Checker) solveFromHint(s *sig, hint types.Type, subst map[*types.ParamDecl]types.Type, unsolved map[*types.ParamDecl]bool) {
-	// A type parameter of an enclosing call, still open, is a hole: it matches anything and
-	// solves nothing. Invalid does that in unify.
-	holes := map[*types.ParamDecl]types.Type{}
-	types.Walk(hint, func(t types.Type) {
-		if p, ok := t.(types.Param); ok && !c.rigid[p.Decl] {
-			holes[p.Decl] = types.Invalid{}
-		}
-	})
-	hint, err := types.Subst(hint, holes)
-	if err != nil {
-		return
+// solveElems gives an array or map literal passed where its parameter's type is still open the
+// type its elements solve in pattern, the parameter's element, key or value type (section 4,
+// Inference): [Result.ok(1), Result.fail("x")] passed for an Array[Result[T, Error]] is an
+// Array[Result[int, Error]], where the union of its elements, an Array[Ok[int] | Err[Error]],
+// is no such array while type arguments are invariant. It reports false and solves nothing when
+// the elements leave a part of pattern open or one of them does not fit it, and for a literal
+// nested in the argument, as [1] in [[1], ["x"]], which would fix T before its siblings are seen.
+func (c *Checker) solveElems(arg bool, pattern types.Type, elems []types.Type, subst map[*types.ParamDecl]types.Type, unsolved map[*types.ParamDecl]bool) (types.Type, bool) {
+	if !arg {
+		return nil, false
 	}
 	trial := maps.Clone(subst)
-	if !c.unify(s.fn.Return, expectedPart(s.fn.Return, hint), trial) {
-		return
-	}
-	for p := range unsolved {
-		if t, ok := trial[p]; ok && !hasHole(t) && boundFits(p, t, trial, s.tparams) {
-			subst[p] = t
+	for _, t := range elems {
+		if !c.unify(pattern, t, trial) {
+			return nil, false
 		}
 	}
+	solved, err := types.Subst(pattern, trial)
+	if err != nil || types.Mentions(solved, unsolved) || hasHole(solved) {
+		return nil, false
+	}
+	for _, t := range elems {
+		if !types.Assignable(t, solved) {
+			return nil, false
+		}
+	}
+	maps.Copy(subst, trial)
 	pruneSolved(unsolved, subst)
+	return solved, true
 }
 
 // hasHole reports whether t holds Invalid anywhere, as Result[?, Error] does.

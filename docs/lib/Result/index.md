@@ -270,10 +270,12 @@ assert(Result.map(e, { x * 2 }) == e)
 
 ## Possible issues
 
-`Result.ok` alone does not say what the error type is. Annotate the variable:
+`Result.ok(1)` alone is an `Ok[int]`, which says nothing of the error type, and a variable keeps the
+type it was first given. Annotate a variable that is to hold either:
 
 ```ant
-let r = Result.ok(1) // error: cannot infer the type parameter E of Result.ok; annotate the result
+var r = Result.ok(1)
+r = Result.err("no") // error: cannot use Err[string] where Ok[int] is expected
 ```
 
 ```ant

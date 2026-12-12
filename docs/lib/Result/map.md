@@ -250,16 +250,11 @@ println(n.value)
 // error: Result[int, string] has no field value on every member: narrow the value first
 ```
 
-A bare `Ok` literal or `Result.ok(...)` without an expected type leaves `E` unknown:
-
-```ant
-println(Result.map(Ok{ value: 3 }, { x + 1 }))
-// error: cannot infer the type parameter E of Result.map; annotate the result
-```
+An `Ok` alone, built by `Result.ok` or by a literal, leaves `E` unknown:
 
 ```ant
 println(Result.map(Result.ok(3), { x + 1 }))
-// error: cannot infer the type parameter E of Result.ok; annotate the result
+// error: cannot infer the type parameter E of Result.map; annotate the result
 ```
 
 ## See also

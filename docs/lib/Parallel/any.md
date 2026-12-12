@@ -333,17 +333,18 @@ if caught is Err {
 caught: broken replica
 ```
 
-### A lambda that only builds a Result has no type
+### A lambda that only builds a Result
 
-A lambda whose body is only `Result.fail` or `Result.ok` leaves a type parameter of the `Result`
-unknown. Give the callbacks a declared return type, as the named functions on this page do:
+A lambda whose body is only `Result.fail` or only `Result.ok` fixes one type parameter of the
+`Result`. The lambdas of one array fix them together, so the callbacks need no declared type as long
+as one of them builds each:
 
 ```ant
 let answer = Parallel.any([
   { Result.fail("primary is down") },
-  // error: cannot infer the type parameter T of Result.fail; annotate the result
   { Result.ok("mirror") },
 ])
+answer // Ok{ value: "mirror" }
 ```
 
 ## See also

@@ -4,7 +4,7 @@
 # Result.fail
 
 ```ant signature
-func Result.fail[T](message: string): Result[T, Error]
+func Result.fail(message: string): Err[Error]
 ```
 
 Result.fail returns an Err carrying an Error with the message; Result.fail(m) is the same value as
@@ -219,11 +219,12 @@ assert(!Record.same(a, b))
 
 ## Possible issues
 
-Without an expected type, nothing fixes `T`, and the call is a compile error:
+Without an expected type, the call is an `Err[Error]`, which fits a `Result` of any value type whose
+error type is `Error`. A variable keeps that type, so annotate one that is to hold an `Ok` later:
 
 ```ant
-let r = Result.fail("no input")
-// error: cannot infer the type parameter T of Result.fail; annotate the result
+var r = Result.fail("no input")
+r = Result.ok(1) // error: cannot use Ok[int] where Err[Error] is expected
 ```
 
 The error type of the result is `Error` itself. Where a wider error type is expected, the call is a
@@ -236,7 +237,7 @@ type ParseError = BadDigit | Error
 func digits(s: string): Result[int, ParseError] {
   if s.isEmpty() {
     return Result.fail("empty input")
-    // error: cannot use Result.fail where Result[int, ParseError] is expected: it returns Result[T, Error]
+    // error: cannot use Err[Error] where Result[int, ParseError] is expected
   }
   let n = s.toInt() ?? return Result.err(BadDigit{ at: 0 })
   Result.ok(n)

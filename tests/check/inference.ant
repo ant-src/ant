@@ -28,7 +28,8 @@ func uses(): void {
   var t: Status = Active{}
   t = Suspended{ reason: "x" }
   var r: Result[void, TransferError] = Result.err(NotFound{ id: 1 })
-  var bad = Result.err(NotFound{ id: 1 }) // ERR: cannot infer the type parameter T of Result.err
+  var bad = Result.err(NotFound{ id: 1 }) // an Err[NotFound], as Err{ error: NotFound{ id: 1 } } is
+  bad = Result.ok(void)                   // ERR: cannot use Ok[void] where Err[NotFound] is expected
   var e = Map{}                           // ERR: cannot infer
   var two: func(int, int): int = { x }    // ERR: a lambda has at most one parameter
   var ys = Array.map([1], { String.from(x) })
@@ -66,4 +67,4 @@ func wide(id: int): Result[int, NotFound | Error] {
 }
 
 var open = failing("x")                     // ERR: cannot infer the type parameter T of failing
-var mapped: Map[string, int] = Result.ok(1) // ERR: cannot use Result.ok where Map[string, int] is expected: it returns Result[T, E]
+var mapped: Map[string, int] = Result.ok(1) // ERR: cannot use Ok[int] where Map[string, int] is expected

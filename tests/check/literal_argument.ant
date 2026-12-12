@@ -1,0 +1,31 @@
+// spec: 4 Inference
+// An array or map literal passed where its parameter's type is still open has the type its
+// elements solve, when they leave nothing of it open and each fits it; otherwise it has the
+// union of its elements' types. A literal nested in the argument has its own type.
+func firstOk[T](rs: Array[Result[T, Error]]): T | null {
+  for r in rs {
+    if r is Ok { return r.value }
+  }
+  null
+}
+let one: int | null = firstOk([Result.ok(1), Result.ok(2)])
+let two: int | null = firstOk([Result.fail("x"), Result.ok(2)])
+
+type Circle[T] = { r: T }
+type Square[T] = { side: T }
+func count[T](xs: Array[Circle[T] | Square[T]]): int { len(xs) }
+let circles = count([Circle{ r: 1 }, Circle{ r: 2 }])
+
+func size[V](m: Map[string, Result[V, Error]]): int { len(m) }
+let entries = size(Map{ a: Result.ok(1), b: Result.fail("b") })
+
+let mirror: Result[string, Array[Error]] | null = Parallel.any([
+  { Result.fail("primary is down") },
+  { Result.ok("mirror") },
+])
+
+func same[T](xs: Array[T]): Array[T] { xs }
+let mixed: Array[int | string] = same([1, "x"])
+let nested = [[1], ["x"]].flatten()               // ERR: the elements do not form a valid type
+let failing = firstOk([Result.fail("x")])         // ERR: cannot infer the type parameter T of firstOk
+let wrapped = firstOk([[Result.ok(1)]].flatten()) // ERR: cannot use Array[Ok[int]] where Array[Result[int, Error]] is expected

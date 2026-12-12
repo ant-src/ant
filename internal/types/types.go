@@ -694,9 +694,23 @@ func (w *writer) write(t Type, depth int) {
 		if x.Written != nil {
 			members = uncovered(x.Written)
 		}
+		ok, err := resultPair(members)
+		first := true
 		for i, m := range members {
-			if i > 0 {
+			if i == err {
+				continue // written with its Ok, as Result[T, E]
+			}
+			if !first {
 				sb.WriteString(" | ")
+			}
+			first = false
+			if i == ok {
+				sb.WriteString("Result[")
+				w.write(m.(Named).Args[0], depth+1)
+				sb.WriteString(", ")
+				w.write(members[err].(Named).Args[0], depth+1)
+				sb.WriteString("]")
+				continue
 			}
 			if f, ok := m.(Func); ok {
 				sb.WriteString("(")
@@ -709,6 +723,28 @@ func (w *writer) write(t Type, depth int) {
 	default:
 		fmt.Fprintf(sb, "%T", t)
 	}
+}
+
+// resultPair returns the indexes of the prelude's Ok and Err among members, or -1 and -1 unless
+// both are there: Ok[int] | Err[Error] is Result[int, Error], and written so.
+func resultPair(members []Type) (ok, err int) {
+	ok, err = -1, -1
+	for i, m := range members {
+		n, isNamed := m.(Named)
+		if !isNamed || len(n.Args) != 1 || n.Decl.Path != "prelude.d.ant" {
+			continue
+		}
+		switch n.Decl.Name {
+		case "Ok":
+			ok = i
+		case "Err":
+			err = i
+		}
+	}
+	if ok < 0 || err < 0 {
+		return -1, -1
+	}
+	return ok, err
 }
 
 // Members returns a union's members, or the type itself as one member.

@@ -4,7 +4,7 @@
 # Result.ok
 
 ```ant signature
-func Result.ok[T, E](value: T): Result[T, E]
+func Result.ok[T](value: T): Ok[T]
 ```
 
 Result.ok returns an Ok carrying value; Result.ok(v) is the same value as Ok\{ value: v \}.
@@ -185,19 +185,40 @@ check() // Ok{ value: void }
 
 ## Possible issues
 
-Without an expected type, nothing fixes the error type, and the call is a compile error. Annotate
-the binding:
+`Result.ok(1)` is an `Ok[int]`, the type of `Ok{ value: 1 }`. It fits wherever a `Result` with that
+value type is expected, and an `if` of an `Ok` and an `Err` is the union of the two, a `Result`:
 
 ```ant
-let r = Result.ok(1) // error: cannot infer the type parameter E of Result.ok; annotate the result
+func pick(c: bool) {
+  if c { Result.ok(1) } else { Result.err("x") }
+}
+
+pick(true)  // Ok{ value: 1 }
+pick(false) // Err{ error: "x" }
 ```
 
-A parameter that fixes the error type, or the left side of `??`, is enough:
+A variable keeps the type it was first given, as one holding any record does. Annotate it to hold
+either:
 
 ```ant
-Result.wrapErr(Result.ok(1), "load") // Ok{ value: 1 }
-let cached: Result[int, Error] | null = null
-cached ?? Result.ok(0) // Ok{ value: 0 }
+var r = Result.ok(0)
+r = Result.err("x") // error: cannot use Err[string] where Ok[int] is expected
+var either: Result[int, string] = Result.ok(0)
+either = Result.err("x")
+```
+
+A function that takes any `Result` cannot read the error type from an `Ok`, so the call is a compile
+error. Annotate the value:
+
+```ant
+let r = Result.ok(1)
+r.unwrapOr(0)
+// error: cannot infer the type parameter E of Result.unwrapOr: Ok[int] does not fix it; annotate the argument
+```
+
+```ant
+let r: Result[int, Error] = Result.ok(1)
+r.unwrapOr(0) // 1
 ```
 
 Type arguments are invariant, so a `Result[int, string]` does not widen to
@@ -208,31 +229,6 @@ let r: Result[int, string] = Result.ok(1)
 let wide: Result[int | string, string] = r
 // error: cannot use Result[int, string] where Result[int | string, string] is expected
 let built: Result[int | string, string] = Result.ok(1)
-```
-
-An `if` whose branches are `Result.ok` and `Result.err` fixes neither type on its own: each branch
-leaves the other type parameter open:
-
-```ant
-func pick(c: bool) {
-  let r = if c {
-    Result.ok(1) // error: cannot infer the type parameter E of Result.ok; annotate the result
-  } else {
-    Result.err("x") // error: cannot infer the type parameter T of Result.err; annotate the result
-  }
-}
-```
-
-Annotate the `if`; it passes the expected type to both branches:
-
-```ant
-func pick(c: bool): Result[int, string] {
-  let r: Result[int, string] = if c { Result.ok(1) } else { Result.err("x") }
-  r
-}
-
-pick(true)  // Ok{ value: 1 }
-pick(false) // Err{ error: "x" }
 ```
 
 ## See also

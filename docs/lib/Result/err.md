@@ -4,7 +4,7 @@
 # Result.err
 
 ```ant signature
-func Result.err[T, E](error: E): Result[T, E]
+func Result.err[E](error: E): Err[E]
 ```
 
 Result.err returns an Err carrying error; Result.err(e) is the same value as Err\{ error: e \}.
@@ -13,8 +13,8 @@ Result.err returns an Err carrying error; Result.err(e) is the same value as Err
 
 ## Details
 
-- Nothing in the argument fixes the value type `T`, so the call needs an expected type, such as a
-  declared return type, an annotated `let`, or a parameter type.
+- The call is an `Err[E]`, the type of `Err{ error: e }`. It fits a `Result[T, E]` of every value
+  type `T`.
 
 ## Basic examples
 
@@ -203,11 +203,12 @@ assert(!Record.same(a, b))
 
 ## Possible issues
 
-Without an expected type, nothing fixes `T`, and the call is a compile error:
+Without an expected type, the call is an `Err[string]`, which fits a `Result` of any value type. A
+variable keeps that type, so annotate one that is to hold an `Ok` later:
 
 ```ant
-let r = Result.err("no input")
-// error: cannot infer the type parameter T of Result.err; annotate the result
+var r = Result.err("no input")
+r = Result.ok(1) // error: cannot use Ok[int] where Err[string] is expected
 ```
 
 `Result.unwrap` on an `Err` panics:

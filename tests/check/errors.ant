@@ -44,5 +44,5 @@ println(both("x"))
 func one(): Result[int, Error] { Result.ok(1) }
 func inferredOk(s: string) {
   let n = try one()
-  Result.ok(n * 2) // ERR: cannot infer the type parameter E of Result.ok
+  Result.ok(n * 2) // returns an Ok[int]: Result.ok builds an Ok, as Ok{ value: n * 2 } does
 }

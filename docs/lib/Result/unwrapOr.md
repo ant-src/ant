@@ -198,19 +198,19 @@ println(if r is Ok { r.value } else { defaultName() })
 ann
 ```
 
-`Result.err` or `Result.ok` written inline as the first argument fixes only one of its type
-parameters, and nothing fixes the other, so the call is a compile error:
+`Result.ok` written inline as the first argument is an `Ok`, which fixes no error type, so the call
+is a compile error:
 
 ```ant
-Result.unwrapOr(Result.err("e"), 0)
-// error: cannot infer the type parameter T of Result.err; annotate the result
+Result.unwrapOr(Result.ok(1), 0)
+// error: cannot infer the type parameter E of Result.unwrapOr: Ok[int] does not fix it; annotate the argument
 ```
 
 Annotate the `Result` first:
 
 ```ant
-let r: Result[int, string] = Result.err("e")
-r.unwrapOr(0) // 0
+let r: Result[int, string] = Result.ok(1)
+r.unwrapOr(0) // 1
 ```
 
 When the value type includes `null` and the fallback is `null`, a `null` result does not tell an
