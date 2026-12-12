@@ -1286,7 +1286,9 @@ func (c *Checker) synthWithPattern(e ast.Expr, pattern types.Type, subst map[*ty
 			return t
 		}
 	case *ast.ArrayLit:
-		if a, ok := types.Expand(pattern).(types.Array); ok {
+		// A union has at most one array member, so Array[T] | null takes the literal apart as
+		// Array[T] does.
+		if a, ok := types.MemberOf[types.Array](pattern); ok {
 			var elems []types.Type
 			var empties []ast.Expr
 			for _, el := range x.Elems {
@@ -1333,7 +1335,7 @@ func (c *Checker) synthWithPattern(e ast.Expr, pattern types.Type, subst map[*ty
 			return types.Array{Elem: u}
 		}
 	case *ast.MapLit:
-		if m, ok := types.Expand(pattern).(types.Map); ok {
+		if m, ok := types.MemberOf[types.Map](pattern); ok {
 			var keys, vals []types.Type
 			for _, en := range x.Entries {
 				keys = append(keys, c.synthWithPattern(en.Key, m.Key, subst, unsolved, sc, false))

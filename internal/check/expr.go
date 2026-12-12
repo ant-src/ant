@@ -1441,6 +1441,26 @@ func (c *Checker) sameOperands(l, r types.Type, op string, strings bool, pos ast
 	return true
 }
 
+// openCall reports a call of a generic function whose result has a type parameter that none of
+// its parameters mention, as Channel.new() has: its arguments cannot solve it, whatever they are.
+func (c *Checker) openCall(e ast.Expr, sc *scope) bool {
+	x, ok := e.(*ast.Call)
+	if !ok || x.Optional {
+		return false
+	}
+	ent := c.entityPath(x.Fn, sc)
+	if ent == nil || ent.kind != entFunc || ent.sig == nil || ent.sig.fn.Return == nil {
+		return false
+	}
+	for _, p := range ent.sig.tparams {
+		only := map[*types.ParamDecl]bool{p: true}
+		if types.Mentions(ent.sig.fn.Return, only) && !slices.ContainsFunc(ent.sig.fn.Params, func(pt types.Type) bool { return types.Mentions(pt, only) }) {
+			return true
+		}
+	}
+	return false
+}
+
 // nullish checks a ?? b: the left side must be nullable; the result is the left side without
 // null joined with the right side. A never on the right narrows a local left side.
 func (c *Checker) nullish(x *ast.Binary, sc *scope, expected types.Type) types.Type {
@@ -1459,6 +1479,9 @@ func (c *Checker) nullish(x *ast.Binary, sc *scope, expected types.Type) types.T
 	case onlyEmpty(x.Y):
 		// The left side failed and was reported; the empty literal has nothing to add.
 		r = types.Invalid{}
+	case !types.IsInvalid(nonNull) && c.openCall(x.Y, sc):
+		// So does a call that only an expected type can solve: ch ?? Channel.new().
+		r = c.check(x.Y, sc, nonNull)
 	default:
 		r = c.synth(x.Y, sc)
 	}
@@ -1520,7 +1543,9 @@ func (c *Checker) tryExpr(x *ast.Unary, sc *scope) types.Type {
 		if !isResult || !types.Assignable(errT, declaredErr) {
 			c.errorf(codes.Try, x.Pos, "try would return %s, but the function returns %s", types.String(errRec), types.String(fn.declared))
 		}
-	} else {
+	} else if !types.IsNever(errT) {
+		// An operand with no Err member, as an Ok[int], returns nothing early: an Err[never]
+		// would only spoil the inferred Result.
 		fn.returns = append(fn.returns, errRec)
 		fn.tries = append(fn.tries, x)
 	}

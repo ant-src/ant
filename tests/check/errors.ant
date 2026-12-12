@@ -46,3 +46,10 @@ func inferredOk(s: string) {
   let n = try one()
   Result.ok(n * 2) // returns an Ok[int]: Result.ok builds an Ok, as Ok{ value: n * 2 } does
 }
+func alwaysOk() { Result.ok(1) }
+func tryOk(limit: int) {
+  let n = try alwaysOk() // an Ok[int] has no Err to return early
+  if n > limit { return Result.fail("over") }
+  Result.ok(n)
+}
+let checked: Result[int, Error] = tryOk(0)

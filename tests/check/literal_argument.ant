@@ -16,6 +16,9 @@ type Square[T] = { side: T }
 func count[T](xs: Array[Circle[T] | Square[T]]): int { len(xs) }
 let circles = count([Circle{ r: 1 }, Circle{ r: 2 }])
 
+func maybeFirst[T](rs: Array[Result[T, Error]] | null): T | null { null }
+let three: int | null = maybeFirst([Result.ok(3)])
+
 func size[V](m: Map[string, Result[V, Error]]): int { len(m) }
 let entries = size(Map{ a: Result.ok(1), b: Result.fail("b") })
 

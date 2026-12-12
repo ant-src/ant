@@ -1,7 +1,8 @@
 // spec: 4 Inference
 // A parameter type that is only partly solved, as Result[T, Error], is matched against the
 // argument's own type: Result.ok(1) is an Ok[int], which solves T. The sides of ?? join to
-// their union.
+// their union, except that a right side its arguments cannot solve, as Channel.new() or an empty
+// literal, takes the left side's type.
 let wrapped: Result[int, Error] = Result.wrapErr(Result.ok(1), "x")
 func g[T](r: Result[T, Error]): T | null {
   if r is Ok { r.value } else { null }
@@ -14,3 +15,9 @@ let c: Result[int, Error] = b
 let maybe: int | null = null
 let either: int | string | null = maybe ?? Array.first(["a"])
 let other = cached ?? Result.ok("s") // ERR: Ok[int] and Ok[string] are both tag Ok
+let ch: Channel[int] | null = null
+let made: Channel[int] = ch ?? Channel.new()
+func none[T](): Array[T] { [] }
+let names: Array[string] | null = null
+let some: Array[string] = names ?? none()
+let now: int | Time.Instant = maybe ?? Time.now()
