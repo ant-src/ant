@@ -1,0 +1,48 @@
+urn:repometry:schema:viewer-dependencies:2
+inputs	1
+input	1
+go.mod	Go			6	0	1
+facts	3
+direct
+integrity
+license
+sources	0
+groups	1
+indirect
+licenses	2
+BSD-3-Clause	osi
+MIT	osi
+losses	3
+edges
+licenses
+resolution
+group-counts	1
+indirect	3
+packages	7
+github.com/ncruces/go-sqlite3	v0.38.2			1	519	6	1
+github.com/ncruces/go-sqlite3-wasm/v6	v6.7.35401		0		517	13	1
+github.com/ncruces/julianday	v1.0.0		0	1	517	14	1
+golang.org/x/image	v0.48.0			0	519	7	1
+golang.org/x/mod	v0.42.0			0	519	8	1
+golang.org/x/sys	v0.50.0		0	0	517	15	1
+golang.org/x/text	v0.44.0			0	519	9	1
+extras	7
+0	pkg:golang/github.com/ncruces/go-sqlite3@v0.38.2	
+1	pkg:golang/github.com/ncruces/go-sqlite3-wasm/v6@v6.7.35401	
+2	pkg:golang/github.com/ncruces/julianday@v1.0.0	
+3	pkg:golang/golang.org/x/image@v0.48.0	
+4	pkg:golang/golang.org/x/mod@v0.42.0	
+5	pkg:golang/golang.org/x/sys@v0.50.0	
+6	pkg:golang/golang.org/x/text@v0.44.0	
+graph	1
+go	go
+roots	1
+pkg:golang/ant-lang.org
+edges	7
+-1	0
+-1	3
+-1	4
+-1	6
+-1	1
+-1	2
+-1	5
